@@ -2036,7 +2036,10 @@ export default function OpenCode({
                   }}
                 />
                 <button
-                  onClick={() => setShowPicker(true)}
+                  onClick={() => {
+                    if (!running) void startServer();
+                    setShowPicker(true);
+                  }}
                   className="flex h-9 shrink-0 items-center gap-1 rounded-xl px-2 font-mono text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 cursor-pointer"
                   title={selectedModel ? `Model: ${selectedModel.label}` : "Select model"}
                 >
