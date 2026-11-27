@@ -1,27 +1,30 @@
-import { describe, expect, it, vi } from "vitest";
-import { useActivityStore, anyTerminalBusy } from "./useActivityStore";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { anyTerminalBusy, useActivityStore } from "./useActivityStore.ts";
 
-describe("useActivityStore", () => {
-  it("marks terminal busy within window and idle after", () => {
-    vi.useFakeTimers();
-    useActivityStore.setState({ terminals: {} });
-    useActivityStore.getState().bumpTerminal("w1-t1");
-    expect(anyTerminalBusy(useActivityStore.getState().terminals)).toBe(true);
-    vi.advanceTimersByTime(4000);
-    expect(anyTerminalBusy(useActivityStore.getState().terminals)).toBe(false);
-    vi.useRealTimers();
-  });
+test("marks terminal busy within window and idle after", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  t.mock.timers.setTime(100_000);
+  useActivityStore.setState({ terminals: {} });
 
-  it("throttles bumps within 500ms", () => {
-    vi.useFakeTimers();
-    useActivityStore.setState({ terminals: {} });
-    useActivityStore.getState().bumpTerminal("w2-t1");
-    const first = useActivityStore.getState().terminals["w2-t1"];
-    useActivityStore.getState().bumpTerminal("w2-t1");
-    expect(useActivityStore.getState().terminals["w2-t1"]).toBe(first);
-    vi.advanceTimersByTime(600);
-    useActivityStore.getState().bumpTerminal("w2-t1");
-    expect(useActivityStore.getState().terminals["w2-t1"]).toBeGreaterThan(first);
-    vi.useRealTimers();
-  });
+  useActivityStore.getState().bumpTerminal("w1-t1");
+  assert.equal(anyTerminalBusy(useActivityStore.getState().terminals), true);
+
+  t.mock.timers.setTime(104_000);
+  assert.equal(anyTerminalBusy(useActivityStore.getState().terminals), false);
+});
+
+test("throttles bumps within 500ms", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  t.mock.timers.setTime(200_000);
+  useActivityStore.setState({ terminals: {} });
+
+  useActivityStore.getState().bumpTerminal("w2-t1");
+  const first = useActivityStore.getState().terminals["w2-t1"];
+  useActivityStore.getState().bumpTerminal("w2-t1");
+  assert.equal(useActivityStore.getState().terminals["w2-t1"], first);
+
+  t.mock.timers.setTime(200_600);
+  useActivityStore.getState().bumpTerminal("w2-t1");
+  assert.ok(useActivityStore.getState().terminals["w2-t1"] > first);
 });

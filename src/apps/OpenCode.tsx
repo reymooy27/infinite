@@ -46,6 +46,11 @@ import {
   type OcPart,
   type SessionFileDiff,
 } from "./opencode-parts";
+import {
+  buildModelCatalog,
+  type OcModel,
+  type ProviderCatalog,
+} from "./opencode-models";
 import type { Project } from "@/types";
 
 // Backend contract: /api/opencode/:projectId/{start,stop,status} + proxy to the
@@ -57,7 +62,7 @@ interface OcSession {
   title?: string;
   cost?: number;
   time?: { created?: number; updated?: number };
-  model?: { id?: string; providerID?: string };
+  model?: { id?: string; providerID?: string; variant?: string };
 }
 
 interface OcCommand {
@@ -65,17 +70,6 @@ interface OcCommand {
   description?: string;
   source?: string;
   hints?: string[];
-}
-
-interface OcModel {
-  providerID: string;
-  providerName: string;
-  modelID: string;
-  label: string;
-  name?: string;
-  isDefault?: boolean;
-  context?: number;
-  toolcall?: boolean;
 }
 
 const MODEL_HINT: OcCommand = {
@@ -195,7 +189,26 @@ function PatchView({ patch }: { patch: string }) {
   );
 }
 
-function SessionDiff({ diffs }: { diffs: SessionFileDiff[] }) {
+function trimToProject(file: string, root: string): string {
+  if (!root) return file;
+  const normalizedRoot = root.replace(/\/+$/, "");
+  if (file.startsWith(normalizedRoot + "/")) {
+    return file.slice(normalizedRoot.length + 1);
+  }
+  const lastSegment = normalizedRoot.split("/").pop();
+  if (lastSegment && file.includes(`/${lastSegment}/`)) {
+    return file.slice(file.indexOf(`/${lastSegment}/`) + 1);
+  }
+  return file;
+}
+
+function SessionDiff({
+  diffs,
+  root,
+}: {
+  diffs: SessionFileDiff[];
+  root?: string;
+}) {
   if (diffs.length === 0) {
     return (
       <div className="py-8 text-center text-sm text-neutral-500">
@@ -208,14 +221,16 @@ function SessionDiff({ diffs }: { diffs: SessionFileDiff[] }) {
       <div className="text-[10px] text-neutral-500">
         {diffs.length} file(s) edited in this session
       </div>
-      {diffs.map((d) => (
+      {diffs.map((d) => {
+        const display = root ? trimToProject(d.file, root) : d.file;
+        return (
         <details
           key={d.file}
           className="overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/60"
         >
           <summary className="flex cursor-pointer select-none items-center gap-2 px-2 py-1.5 text-xs hover:bg-neutral-800/60">
             <FileText size={12} className="shrink-0 text-neutral-500" />
-            <span className="min-w-0 flex-1 truncate font-mono text-neutral-100">{d.file}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-neutral-100">{display}</span>
             <span className="shrink-0 font-mono text-[10px] text-neutral-500">
               {d.edits.length} edit{d.edits.length > 1 ? "s" : ""}
             </span>
@@ -235,7 +250,8 @@ function SessionDiff({ diffs }: { diffs: SessionFileDiff[] }) {
             </div>
           ))}
         </details>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -640,6 +656,11 @@ export default function OpenCode({
   const [commands, setCommands] = useState<OcCommand[]>([]);
   const [models, setModels] = useState<OcModel[]>([]);
   const [selectedModel, setSelectedModel] = useState<OcModel | null>(null);
+  const [selectedVariant, setSelectedVariant] = useState<string | undefined>();
+  const activeVariant =
+    selectedVariant && selectedModel?.variants?.includes(selectedVariant)
+      ? selectedVariant
+      : undefined;
   const [showPicker, setShowPicker] = useState(false);
   const [showSessionPicker, setShowSessionPicker] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -838,6 +859,7 @@ export default function OpenCode({
     setError(null);
     setNotice(null);
     setSelectedModel(null);
+    setSelectedVariant(undefined);
     setTodos([]);
     setFiles([]);
     setMentions([]);
@@ -899,43 +921,10 @@ export default function OpenCode({
       .catch(() => setCommands([]))
       .finally(() => controllersRef.current.delete(ctrl));
     const ctrl2 = track(new AbortController());
-    ocReq<{
-      all?: {
-        id: string;
-        name?: string;
-        models?: Record<
-          string,
-          { name?: string; status?: string; limit?: { context?: number }; capabilities?: { toolcall?: boolean } }
-        >;
-      }[];
-      connected?: string[];
-      default?: Record<string, string>;
-    }>(`/api/opencode/${encodeURIComponent(projectId)}/proxy/provider`, { signal: ctrl2.signal })
-      .then((j) => {
-        // Only providers opencode actually has credentials for — "all" is the
-        // full models.dev catalog, not what this opencode install can use.
-        const connected = new Set(j.connected ?? []);
-        const defaults = j.default ?? {};
-        const list: OcModel[] = [];
-        for (const p of j.all ?? []) {
-          if (!connected.has(p.id)) continue;
-          const providerName = p.name || p.id;
-          for (const [mid, mm] of Object.entries(p.models ?? {})) {
-            if (mm?.status === "deprecated") continue;
-            list.push({
-              providerID: p.id,
-              providerName,
-              modelID: mid,
-              label: `${p.id}/${mid}`,
-              name: mm?.name,
-              isDefault: defaults[p.id] === mid,
-              context: mm?.limit?.context,
-              toolcall: mm?.capabilities?.toolcall,
-            });
-          }
-        }
-        setModels(list);
-      })
+    ocReq<ProviderCatalog>(`/api/opencode/${encodeURIComponent(projectId)}/proxy/provider`, {
+      signal: ctrl2.signal,
+    })
+      .then((catalog) => setModels(buildModelCatalog(catalog)))
       .catch(() => setModels([]))
       .finally(() => {
         controllersRef.current.delete(ctrl2);
@@ -951,6 +940,16 @@ export default function OpenCode({
     if (selectedModel || models.length === 0) return;
     const def = models.find((m) => m.isDefault);
     if (def) setSelectedModel(def);
+  }, [models, selectedModel]);
+
+  useEffect(() => {
+    if (!selectedModel || models.length === 0) return;
+    const known = models.find(
+      (model) =>
+        model.providerID === selectedModel.providerID &&
+        model.modelID === selectedModel.modelID,
+    );
+    if (known && known !== selectedModel) setSelectedModel(known);
   }, [models, selectedModel]);
 
   // Load history whenever the active session changes.
@@ -1282,15 +1281,23 @@ export default function OpenCode({
     activeSessionIdRef.current = id;
     stickRef.current = true;
     setTodos([]);
-    setSelectedModel(
-      sess?.model?.providerID && sess?.model?.id
-        ? models.find((m) => m.providerID === sess.model!.providerID && m.modelID === sess.model!.id) ?? {
-            providerID: sess.model.providerID,
-            providerName: sess.model.providerID,
-            modelID: sess.model.id,
-            label: `${sess.model.providerID}/${sess.model.id}`,
+    const sessionModel = sess?.model;
+    const nextModel =
+      sessionModel?.providerID && sessionModel.id
+        ? models.find(
+            (model) =>
+              model.providerID === sessionModel.providerID &&
+              model.modelID === sessionModel.id,
+          ) ?? {
+            providerID: sessionModel.providerID,
+            providerName: sessionModel.providerID,
+            modelID: sessionModel.id,
+            label: `${sessionModel.providerID}/${sessionModel.id}`,
           }
-        : null,
+        : null;
+    setSelectedModel(nextModel);
+    setSelectedVariant(
+      nextModel && sessionModel?.variant ? sessionModel.variant : undefined,
     );
     if (projectId) {
       void fetchMessages(projectId, id);
@@ -1364,6 +1371,7 @@ export default function OpenCode({
       activeSessionIdRef.current = null;
       setMessages([]);
       setSelectedModel(null);
+      setSelectedVariant(undefined);
       setPermission(null);
       setQuestion(null);
       return;
@@ -1455,7 +1463,9 @@ export default function OpenCode({
     const mc = /^\/model(?:\s+(\S*))?$/.exec(text);
     if (mc) {
       setInput("");
-      const arg = (mc[1] ?? "").toLowerCase();
+      const rawArg = (mc[1] ?? "").trim();
+      const [modelArg = "", variantArg] = rawArg.split("#", 2);
+      const arg = modelArg.toLowerCase();
       if (!arg) {
         if (models.length > 0) setShowPicker(true);
         else setNotice("No models loaded.");
@@ -1463,10 +1473,25 @@ export default function OpenCode({
       }
       const exact = models.find((m) => m.label.toLowerCase() === arg);
       const hits = exact ? [exact] : models.filter((m) => m.label.toLowerCase().includes(arg));
-      if (hits.length === 0) setNotice(`No model matches "${mc[1]}"`);
+      if (hits.length === 0) setNotice(`No model matches "${modelArg}"`);
       else if (exact || hits.length === 1) {
-        setSelectedModel(hits[0]);
-        setNotice(`Model → ${hits[0].label}`);
+        const match = hits[0];
+        setSelectedModel(match);
+        if (variantArg !== undefined) {
+          const variant = match.variants?.find(
+            (item) => item.toLowerCase() === variantArg.toLowerCase(),
+          );
+          if (variant) {
+            setSelectedVariant(variant);
+            setNotice(`Model → ${match.label} · ${variant}`);
+          } else {
+            setSelectedVariant(undefined);
+            setNotice(`Unknown variant "${variantArg}" for ${match.label}`);
+          }
+        } else {
+          setSelectedVariant(undefined);
+          setNotice(`Model → ${match.label}`);
+        }
       } else {
         setNotice(`${hits.length} matches: ${hits.slice(0, 8).map((m) => m.label).join(", ")}`);
       }
@@ -1507,7 +1532,12 @@ export default function OpenCode({
           `/api/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(sid)}/command`,
           {
             method: "POST",
-            body: JSON.stringify({ command: cmd.name, arguments: slash?.[2]?.trim() ?? "" }),
+            body: JSON.stringify({
+              command: cmd.name,
+              arguments: slash?.[2]?.trim() ?? "",
+              ...(selectedModel ? { model: selectedModel.label } : {}),
+              ...(activeVariant ? { variant: activeVariant } : {}),
+            }),
             signal: ctrl.signal,
           },
         );
@@ -1527,6 +1557,7 @@ export default function OpenCode({
               ...(selectedModel
                 ? { model: { providerID: selectedModel.providerID, modelID: selectedModel.modelID } }
                 : {}),
+              ...(activeVariant ? { variant: activeVariant } : {}),
             }),
             signal: ctrl.signal,
           },
@@ -1727,7 +1758,9 @@ export default function OpenCode({
             title={`Model: ${selectedModel.label} — click to change`}
           >
             <Cpu size={11} className="shrink-0" />
-            <span className="truncate">{selectedModel.name || selectedModel.label}</span>
+            <span className="truncate">
+              {selectedModel.name || selectedModel.label}
+            </span>
           </button>
         ) : (
           <button
@@ -1751,6 +1784,25 @@ export default function OpenCode({
               {modelsLoading ? "loading…" : models.length === 0 ? "no models" : "select model"}
             </span>
           </button>
+        )}
+        {selectedModel && (selectedModel.variants?.length ?? 0) > 0 && (
+          <select
+            value={activeVariant ?? ""}
+            onChange={(event) =>
+              setSelectedVariant(event.target.value || undefined)
+            }
+            disabled={!running}
+            title="Model variant"
+            aria-label="Model variant"
+            className="max-w-28 shrink-0 cursor-pointer truncate rounded-md border border-neutral-800 bg-neutral-900 px-1.5 py-0.5 font-mono text-[10px] text-neutral-300 outline-none disabled:opacity-40"
+          >
+            <option value="">default</option>
+            {selectedModel.variants?.map((variant) => (
+              <option key={variant} value={variant}>
+                {variant}
+              </option>
+            ))}
+          </select>
         )}
         <button
           onClick={() => void togglePower()}
@@ -1923,7 +1975,10 @@ export default function OpenCode({
                   : "Start the server, then pick a session."}
               </div>
             ) : showDiff ? (
-              <SessionDiff diffs={sessionDiffs} />
+              <SessionDiff
+                diffs={sessionDiffs}
+                root={projects.find((p) => p.id === projectId)?.directory}
+              />
             ) : loadingHistory ? (
               <div className="flex h-full items-center justify-center gap-2 text-sm text-neutral-500">
                 <Loader2 size={14} className="animate-spin" /> Loading conversation…
@@ -2053,7 +2108,8 @@ export default function OpenCode({
                 ))}
               </div>
             )}
-            <div className="relative flex items-end gap-2">
+            <div className="relative">
+              <div className="mb-1.5">
               {cmdList.length > 0 && (
                 <div className="absolute bottom-full left-0 z-10 mb-2 max-h-60 w-96 max-w-full overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-950 shadow-2xl">
                   {cmdList.map((c, i) => (
@@ -2102,7 +2158,7 @@ export default function OpenCode({
                   ))}
                 </div>
               )}
-              <div className="flex shrink-0 items-center gap-0.5">
+              <div className="mb-2 flex items-center gap-0.5">
                 {MODES.map((m) => (
                   <button
                     key={m.id}
@@ -2112,22 +2168,22 @@ export default function OpenCode({
                     title={
                       m.id === "plan" ? "Plan mode — read-only" : "Build mode"
                     }
-                    className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
                       mode === m.id
                         ? "bg-neutral-800 text-white"
                         : "text-neutral-500 hover:bg-neutral-800 hover:text-neutral-300"
                     }`}
                   >
-                    <m.icon size={15} />
+                    <m.icon size={14} />
                   </button>
                 ))}
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   disabled={!running || files.length >= MAX_FILES}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-500 transition-colors hover:bg-neutral-800 hover:text-neutral-300 disabled:opacity-40 cursor-pointer"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 transition-colors hover:bg-neutral-800 hover:text-neutral-300 disabled:opacity-40 cursor-pointer"
                   title="Attach files"
                 >
-                  <Paperclip size={15} />
+                  <Paperclip size={14} />
                 </button>
                 <input
                   ref={fileInputRef}
@@ -2139,62 +2195,68 @@ export default function OpenCode({
                     e.target.value = "";
                   }}
                 />
+                <span className="ml-auto font-mono text-[10px] text-neutral-600">
+                  {mode === "plan" ? "plan" : "build"}
+                </span>
               </div>
-              <textarea
-                ref={taRef}
-                rows={1}
-                value={input}
-                onChange={(e) => {
-                  setInput(e.target.value);
-                  setDismissed(false);
-                  setMentionDismissed(false);
-                  setCmdIdx(0);
-                }}
-                onKeyDown={handleKeyDown}
-                onPaste={(e) => {
-                  if (e.clipboardData.files.length > 0) {
-                    e.preventDefault();
-                    void addFiles(e.clipboardData.files);
+              <div className="flex items-end gap-2">
+                <textarea
+                  ref={taRef}
+                  rows={1}
+                  value={input}
+                  onChange={(e) => {
+                    setInput(e.target.value);
+                    setDismissed(false);
+                    setMentionDismissed(false);
+                    setCmdIdx(0);
+                  }}
+                  onKeyDown={handleKeyDown}
+                  onPaste={(e) => {
+                    if (e.clipboardData.files.length > 0) {
+                      e.preventDefault();
+                      void addFiles(e.clipboardData.files);
+                    }
+                  }}
+                  placeholder={
+                    running ? "Message…  (/ commands, @ files, Enter to send)" : "Start the server to chat…"
                   }
-                }}
-                placeholder={
-                  running ? "Message…  (/ commands, @ files, Enter to send)" : "Start the server to chat…"
-                }
-                disabled={!running || activeBusy}
-                className="flex-1 resize-none rounded-xl border border-neutral-800 bg-neutral-900 px-2.5 py-2 text-sm text-neutral-100 outline-none placeholder:text-neutral-600 focus:border-neutral-700 disabled:opacity-50"
-              />
-              <button
-                onClick={() => setVoiceOpen(true)}
-                disabled={!running}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-400 hover:text-sky-300 hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
-                title="Voice input"
-              >
-                <Mic size={15} />
-              </button>
-              {activeBusy ? (
+                  disabled={!running || activeBusy}
+                  className="flex-1 resize-none rounded-xl border border-neutral-800 bg-neutral-900 px-2.5 py-2 text-sm text-neutral-100 outline-none placeholder:text-xs placeholder:font-normal placeholder:text-neutral-600 focus:border-neutral-700 disabled:opacity-50"
+                />
                 <button
-                  onClick={() => void stop()}
-                  disabled={aborting}
-                  aria-busy={aborting}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-rose-300 hover:bg-neutral-800 disabled:cursor-wait disabled:opacity-60 cursor-pointer"
-                  title={aborting ? "Stopping…" : "Stop generating"}
+                  onClick={() => setVoiceOpen(true)}
+                  disabled={!running}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-400 hover:text-sky-300 hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
+                  title="Voice input"
                 >
-                  {aborting ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <Square size={14} />
-                  )}
+                  <Mic size={15} />
                 </button>
-              ) : (
-                <button
-                  onClick={() => void send()}
-                  disabled={!running || (!input.trim() && files.length === 0)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-950 hover:bg-white disabled:opacity-40 cursor-pointer"
-                  title="Send"
-                >
-                  <Send size={15} />
-                </button>
-              )}
+                {activeBusy ? (
+                  <button
+                    onClick={() => void stop()}
+                    disabled={aborting}
+                    aria-busy={aborting}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-rose-300 hover:bg-neutral-800 disabled:cursor-wait disabled:opacity-60 cursor-pointer"
+                    title={aborting ? "Stopping…" : "Stop generating"}
+                  >
+                    {aborting ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Square size={14} />
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => void send()}
+                    disabled={!running || (!input.trim() && files.length === 0)}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-950 hover:bg-white disabled:opacity-40 cursor-pointer"
+                    title="Send"
+                  >
+                    <Send size={15} />
+                  </button>
+                )}
+              </div>
+              </div>
             </div>
           </div>
         </div>
@@ -2234,6 +2296,7 @@ export default function OpenCode({
           selected={selectedModel}
           onSelect={(m) => {
             setSelectedModel(m);
+            setSelectedVariant(undefined);
             setShowPicker(false);
             setNotice(`Model → ${m.label}`);
           }}

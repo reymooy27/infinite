@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2, MessagesSquare, Plus, Search, Trash2, X } from "lucide-react";
 
 export interface PickableSession {
@@ -38,10 +38,8 @@ export default function SessionPicker({
   onClose,
 }: SessionPickerProps) {
   const [query, setQuery] = useState("");
-  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    searchRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
@@ -69,11 +67,10 @@ export default function SessionPicker({
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-neutral-800 px-3 py-2.5">
           <Search size={14} className="shrink-0 text-neutral-500" />
-          <input
-            ref={searchRef}
+<input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={`Search ${sessions.length} sessions…`}
+            placeholder={`Search ${sessions.length} sessions...`}
             className="min-w-0 flex-1 bg-transparent text-sm text-neutral-100 outline-none placeholder:text-neutral-600"
           />
           <button

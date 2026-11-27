@@ -28,7 +28,7 @@ interface WindowState {
     x?: number,
     y?: number,
     metadata?: Record<string, unknown>
-  ) => void;
+  ) => string;
   closeWindow: (id: string) => void;
   bringToFront: (id: string) => void;
   focusWindow: (id: string) => void;
@@ -114,6 +114,7 @@ export const useWindowStore = create<WindowState>((set, get) => ({
     }));
     get().saveLayout();
     get().focusWindow(id);
+    return id;
   },
 
   closeWindow: (id) => {

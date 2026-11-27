@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { api } from "@/lib/api";
-import { getBrowserId } from "@/lib/browserId";
+import { buildTerminalWindow } from "@/lib/terminalLaunch";
 import { useState, useEffect } from "react";
 import { useSSHStore } from "@/stores/useSSHStore";
 import { useWindowStore } from "@/stores/useWindowStore";
@@ -113,13 +113,8 @@ export default function SSHPanel() {
   };
 
   const handleConnect = (conn: { id: number; name: string }) => {
-    const tabId = getBrowserId("tab-");
-    useWindowStore.getState().openApp("ssh", undefined, undefined, {
-      connectionId: conn.id,
-      title: conn.name,
-      tabs: [{ id: tabId, label: "Tab 1", connectionId: conn.id }],
-      activeTabId: tabId,
-    });
+    const { metadata } = buildTerminalWindow(conn);
+    useWindowStore.getState().openApp("ssh", undefined, undefined, metadata);
   };
 
   const handleOpenDevBrowser = (conn: {
@@ -173,7 +168,7 @@ export default function SSHPanel() {
               <button
                 onClick={() => handleConnect(conn)}
                 className="shrink-0 px-2 py-1 text-xs bg-blue-600 hover:bg-blue-500 text-white rounded cursor-pointer transition-colors"
-                title="Connect & place on canvas"
+                title="Open terminal"
               >
                 Connect
               </button>
