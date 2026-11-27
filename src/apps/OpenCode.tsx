@@ -21,7 +21,6 @@ import {
   Mic,
   Plus,
   Square,
-  SquareTerminal,
   Trash2,
   X,
 } from "lucide-react";
@@ -627,7 +626,6 @@ const MessageRow = memo(function MessageRow({ entry }: { entry: OcMessageEntry }
 export default function OpenCode({
   fixedProjectId,
   autoStart,
-  onClose,
 }: {
   windowId?: string;
   fixedProjectId?: string;
@@ -1676,20 +1674,6 @@ export default function OpenCode({
 
   return (
     <div className="flex h-full w-full flex-col bg-neutral-950 text-neutral-100">
-      <div className="flex shrink-0 items-center gap-1.5 border-b border-neutral-800 px-2 py-1">
-        <SquareTerminal size={13} className="shrink-0 text-neutral-300" />
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-neutral-100">opencode</span>
-        {onClose && (
-          <button
-            onClick={onClose}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-800 hover:text-white cursor-pointer"
-            title="Close"
-          >
-            <X size={14} />
-          </button>
-        )}
-      </div>
-
       {running && (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-neutral-800 px-2 py-1 sm:hidden">
           <button

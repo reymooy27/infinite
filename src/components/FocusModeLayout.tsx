@@ -2,12 +2,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   LayoutGrid,
+  RefreshCw,
   Plus,
   Terminal,
   ChevronDown,
   ChevronUp,
   GitBranch,
-  Activity,
   FileCode2,
   Sparkles,
 } from "lucide-react";
@@ -436,7 +436,6 @@ export default function FocusModeLayout({
             isOpen={switcherOpen}
             onOpenChange={setSwitcherOpen}
             onOpenSection={onOpenSection}
-            onRefresh={() => setPaneRefreshKey((k) => k + 1)}
           />
         </div>
 
@@ -459,15 +458,12 @@ export default function FocusModeLayout({
 
         <div className="flex items-center gap-0.5 shrink-0">
           <button
-            onClick={toggleSysMonPanel}
-            title="System Monitor (Ctrl+Shift+M)"
-            className={`px-1.5 transition-colors cursor-pointer rounded ${
-              sysMonOpen
-                ? "text-white bg-neutral-800"
-                : "text-neutral-500 hover:text-white hover:bg-neutral-800"
-            }`}
+            onClick={() => setPaneRefreshKey((k) => k + 1)}
+            disabled={!activeWindow}
+            title="Refresh terminal (Ctrl+Shift+K)"
+            className="px-1.5 text-neutral-500 hover:text-white transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed rounded hover:bg-neutral-800"
           >
-            <Activity size={14} />
+            <RefreshCw size={14} />
           </button>
 
           <button
