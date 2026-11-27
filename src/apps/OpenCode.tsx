@@ -5,6 +5,7 @@ import hljs from "highlight.js/lib/common";
 import "highlight.js/styles/github-dark.css";
 import {
   AlertCircle,
+  ArrowUp,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -18,10 +19,8 @@ import {
   Loader2,
   MessageSquarePlus,
   Mic,
-  Paperclip,
   Plus,
   Power,
-  Send,
   Square,
   SquareTerminal,
   Trash2,
@@ -2077,7 +2076,7 @@ export default function OpenCode({
             />
           )}
 
-          <div className="shrink-0 border-t border-neutral-800 bg-neutral-950/95 p-3">
+          <div className="shrink-0 bg-neutral-950/95 px-3 pb-3 pt-2">
             {notice && !error && (
               <div className="px-1 pb-1.5 text-xs text-neutral-500">{notice}</div>
             )}
@@ -2109,7 +2108,6 @@ export default function OpenCode({
               </div>
             )}
             <div className="relative">
-              <div className="mb-1.5">
               {cmdList.length > 0 && (
                 <div className="absolute bottom-full left-0 z-10 mb-2 max-h-60 w-96 max-w-full overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-950 shadow-2xl">
                   {cmdList.map((c, i) => (
@@ -2158,32 +2156,14 @@ export default function OpenCode({
                   ))}
                 </div>
               )}
-              <div className="mb-2 flex items-center gap-0.5">
-                {MODES.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setMode(m.id)}
-                    aria-label={`${m.label} mode`}
-                    title={
-                      m.id === "plan" ? "Plan mode — read-only" : "Build mode"
-                    }
-                    className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
-                      mode === m.id
-                        ? "bg-neutral-800 text-white"
-                        : "text-neutral-500 hover:bg-neutral-800 hover:text-neutral-300"
-                    }`}
-                  >
-                    <m.icon size={14} />
-                  </button>
-                ))}
+              <div className="flex items-end gap-1.5 rounded-2xl border border-neutral-800 bg-neutral-900 p-1.5 shadow-lg transition-colors focus-within:border-neutral-700">
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   disabled={!running || files.length >= MAX_FILES}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 transition-colors hover:bg-neutral-800 hover:text-neutral-300 disabled:opacity-40 cursor-pointer"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 disabled:opacity-40 cursor-pointer"
                   title="Attach files"
                 >
-                  <Paperclip size={14} />
+                  <Plus size={17} />
                 </button>
                 <input
                   ref={fileInputRef}
@@ -2195,11 +2175,6 @@ export default function OpenCode({
                     e.target.value = "";
                   }}
                 />
-                <span className="ml-auto font-mono text-[10px] text-neutral-600">
-                  {mode === "plan" ? "plan" : "build"}
-                </span>
-              </div>
-              <div className="flex items-end gap-2">
                 <textarea
                   ref={taRef}
                   rows={1}
@@ -2221,12 +2196,32 @@ export default function OpenCode({
                     running ? "Message…  (/ commands, @ files, Enter to send)" : "Start the server to chat…"
                   }
                   disabled={!running || activeBusy}
-                  className="flex-1 resize-none rounded-xl border border-neutral-800 bg-neutral-900 px-2.5 py-2 text-sm text-neutral-100 outline-none placeholder:text-xs placeholder:font-normal placeholder:text-neutral-600 focus:border-neutral-700 disabled:opacity-50"
+                  className="min-h-9 flex-1 resize-none bg-transparent px-1.5 py-2 text-sm text-neutral-100 outline-none placeholder:text-xs placeholder:font-normal placeholder:text-neutral-600 disabled:opacity-50"
                 />
+                <button
+                  type="button"
+                  onClick={() => setMode(mode === "plan" ? "build" : "plan")}
+                  aria-label={`${mode} mode`}
+                  title={
+                    mode === "plan"
+                      ? "Plan mode — read-only (click for build)"
+                      : "Build mode (click for plan)"
+                  }
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                    mode === "plan"
+                      ? "bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
+                      : "bg-neutral-800 text-white hover:bg-neutral-700"
+                  }`}
+                >
+                  {MODES.map(
+                    (m) =>
+                      m.id === mode && <m.icon key={m.id} size={15} />,
+                  )}
+                </button>
                 <button
                   onClick={() => setVoiceOpen(true)}
                   disabled={!running}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-400 hover:text-sky-300 hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 hover:bg-neutral-800 hover:text-sky-300 disabled:opacity-40 cursor-pointer"
                   title="Voice input"
                 >
                   <Mic size={15} />
@@ -2236,7 +2231,7 @@ export default function OpenCode({
                     onClick={() => void stop()}
                     disabled={aborting}
                     aria-busy={aborting}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-rose-300 hover:bg-neutral-800 disabled:cursor-wait disabled:opacity-60 cursor-pointer"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 disabled:cursor-wait disabled:opacity-60 cursor-pointer"
                     title={aborting ? "Stopping…" : "Stop generating"}
                   >
                     {aborting ? (
@@ -2249,13 +2244,12 @@ export default function OpenCode({
                   <button
                     onClick={() => void send()}
                     disabled={!running || (!input.trim() && files.length === 0)}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-950 hover:bg-white disabled:opacity-40 cursor-pointer"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-950 hover:bg-white disabled:opacity-40 cursor-pointer"
                     title="Send"
                   >
-                    <Send size={15} />
+                    <ArrowUp size={17} />
                   </button>
                 )}
-              </div>
               </div>
             </div>
           </div>
