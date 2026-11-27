@@ -81,6 +81,10 @@ export default function FocusModeLayout({
     const project = s.projects.find((entry) => entry.id === s.activeProjectId);
     return project?.directory?.trim() ?? "";
   });
+  const activeProjectConnectionId = useProjectStore((s) => {
+    const project = s.projects.find((entry) => entry.id === s.activeProjectId);
+    return project?.connectionId ?? undefined;
+  });
   const previousProjectName = useProjectStore((s) => {
     if (!s.previousProjectId) return null;
     return s.projects.find((p) => p.id === s.previousProjectId)?.name ?? null;
@@ -152,7 +156,12 @@ export default function FocusModeLayout({
   );
   const workspaceDirectory =
     activeTerminalDirectory || activeProjectDirectory || undefined;
-  const workspaceConnectionId = activeWindowId ? connectionId : undefined;
+  // Projects saved before connectionId existed have none; with a single saved
+// connection there's no ambiguity, so use it instead of failing local access.
+  const workspaceConnectionId = activeWindowId
+    ? connectionId
+    : (activeProjectConnectionId ??
+      (sshConnections.length === 1 ? sshConnections[0].id : undefined));
   const getWindowLabel = (windowId: string) => {
     const win = sshWindows.find((item) => item.id === windowId);
     if (!win) return "Terminal";

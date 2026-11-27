@@ -21,7 +21,7 @@ router.get("/", async (_req, res) => {
     const projects = await prisma.project.findMany({
       where: { userId: LOCAL_USER_ID },
       orderBy: { createdAt: "asc" },
-      select: { id: true, name: true, directory: true, isDefault: true, createdAt: true, updatedAt: true },
+      select: { id: true, name: true, directory: true, connectionId: true, isDefault: true, createdAt: true, updatedAt: true },
     });
     res.json(projects);
   } catch {
@@ -32,7 +32,7 @@ router.get("/", async (_req, res) => {
 // POST /api/projects
 router.post("/", async (req, res) => {
   try {
-    const { name, directory } = req.body;
+    const { name, directory, connectionId } = req.body;
     if (!name || typeof name !== "string") {
       res.status(400).json({ error: "name is required" });
       return;
@@ -56,6 +56,7 @@ router.post("/", async (req, res) => {
         isDefault: existing === 0,
         canvasData,
         ...(directory && typeof directory === "string" && { directory }),
+        ...(typeof connectionId === "number" && { connectionId }),
       },
     });
 
@@ -84,7 +85,7 @@ router.get("/:id", async (req, res) => {
 // PATCH /api/projects/:id
 router.patch("/:id", async (req, res) => {
   try {
-    const { name, directory } = req.body;
+    const { name, directory, connectionId } = req.body;
     if (!name || typeof name !== "string") {
       res.status(400).json({ error: "name is required" });
       return;
@@ -94,6 +95,9 @@ router.patch("/:id", async (req, res) => {
       data: {
         name,
         ...(directory !== undefined && { directory: directory || null }),
+        ...(connectionId !== undefined && {
+          connectionId: typeof connectionId === "number" ? connectionId : null,
+        }),
       },
     });
     if (updated.count === 0) {

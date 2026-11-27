@@ -21,6 +21,7 @@ import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useTerminalSessionStore } from "@/stores/useTerminalSessionStore";
 import { useWindowStore } from "@/stores/useWindowStore";
 import { useProjectStore } from "@/stores/useProjectStore";
+import { useSSHStore } from "@/stores/useSSHStore";
 import { canvasTransform } from "@/lib/canvasTransform";
 import { getSSHMetadata } from "@/types";
 
@@ -30,6 +31,12 @@ export default function App() {
   const focusTargetId = useWindowStore((s) => s.focusTargetId);
   const fetchProjects = useProjectStore((s) => s.fetchProjects);
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
+  const activeProjectConnectionId = useProjectStore((s) => {
+    const project = s.projects.find((entry) => entry.id === s.activeProjectId);
+    return project?.connectionId ?? undefined;
+  });
+  const sshConnections = useSSHStore((s) => s.connections);
+  const fetchConnections = useSSHStore((s) => s.fetchConnections);
   const bgColor = useSettingsStore((s) => s.bgColor);
   const focusMode = useSettingsStore((s) => s.focusMode);
   const focusModeWindowId = useSettingsStore((s) => s.focusModeWindowId);
@@ -59,7 +66,9 @@ export default function App() {
     null;
   const gitConnectionId =
     activeSSHTab?.connectionId ??
-    (activeSSHWindow?.metadata?.connectionId as number | undefined);
+    (activeSSHWindow?.metadata?.connectionId as number | undefined) ??
+    activeProjectConnectionId ??
+    (sshConnections.length === 1 ? sshConnections[0].id : undefined);
   const gitSessionId =
     activeSSHWindow && activeSSHTab
       ? `${activeSSHWindow.id}-${activeSSHTab.id}`
@@ -85,6 +94,10 @@ export default function App() {
   useEffect(() => {
     fetchProjects();
   }, [fetchProjects]);
+
+  useEffect(() => {
+    void fetchConnections();
+  }, [fetchConnections]);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
