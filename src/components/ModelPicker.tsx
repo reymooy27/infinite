@@ -10,12 +10,15 @@ export interface PickableModel {
   isDefault?: boolean;
   context?: number;
   toolcall?: boolean;
+  variants?: string[];
 }
 
 interface ModelPickerProps {
   models: PickableModel[];
   selected: PickableModel | null;
   onSelect: (model: PickableModel) => void;
+  selectedVariant?: string;
+  onSelectVariant?: (variant: string | undefined) => void;
   onClose: () => void;
 }
 
@@ -26,7 +29,14 @@ function fmtContext(n?: number): string {
   return String(n);
 }
 
-export default function ModelPicker({ models, selected, onSelect, onClose }: ModelPickerProps) {
+export default function ModelPicker({
+  models,
+  selected,
+  onSelect,
+  selectedVariant,
+  onSelectVariant,
+  onClose,
+}: ModelPickerProps) {
   const [query, setQuery] = useState("");
 
   useEffect(() => {
@@ -97,7 +107,10 @@ export default function ModelPicker({ models, selected, onSelect, onClose }: Mod
               return (
                 <button
                   key={m.label}
-                  onClick={() => onSelect(m)}
+                  onClick={() => {
+                    onSelect(m);
+                    if ((m.variants?.length ?? 0) === 0) onClose();
+                  }}
                   className={`flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors cursor-pointer ${
                     active ? "bg-neutral-800" : "hover:bg-neutral-800/60"
                   }`}
@@ -133,6 +146,45 @@ export default function ModelPicker({ models, selected, onSelect, onClose }: Mod
             })
           )}
         </div>
+
+        {selected && (selected.variants?.length ?? 0) > 0 && onSelectVariant && (
+          <div className="shrink-0 border-t border-neutral-800 px-3 py-2">
+            <div className="mb-1.5 text-[10px] uppercase tracking-wide text-neutral-500">
+              Variant
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                onClick={() => {
+                  onSelectVariant(undefined);
+                  onClose();
+                }}
+                className={`rounded-md border px-2 py-1 font-mono text-[11px] transition-colors cursor-pointer ${
+                  !selectedVariant
+                    ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-300"
+                    : "border-neutral-700 text-neutral-300 hover:bg-neutral-800"
+                }`}
+              >
+                default
+              </button>
+              {selected.variants?.map((variant) => (
+                <button
+                  key={variant}
+                  onClick={() => {
+                    onSelectVariant(variant);
+                    onClose();
+                  }}
+                  className={`rounded-md border px-2 py-1 font-mono text-[11px] transition-colors cursor-pointer ${
+                    selectedVariant === variant
+                      ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-300"
+                      : "border-neutral-700 text-neutral-300 hover:bg-neutral-800"
+                  }`}
+                >
+                  {variant}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

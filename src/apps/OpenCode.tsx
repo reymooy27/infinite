@@ -20,7 +20,6 @@ import {
   MessageSquarePlus,
   Mic,
   Plus,
-  Power,
   Square,
   SquareTerminal,
   Trash2,
@@ -1013,20 +1012,7 @@ export default function OpenCode({
     setQuestion(null);
   }, [fixedProjectId]);
 
-  const autoStartedRef = useRef<string | null>(null);
   const autoSelectedRef = useRef(false);
-  useEffect(() => {
-    if (!autoStart || !projectId || autoStartedRef.current === projectId) return;
-    autoStartedRef.current = projectId;
-    if (running) return;
-    void (async () => {
-      if (await startServer()) {
-        const data = await fetchSessions(projectId);
-        if (data.length === 0) void newSession();
-      }
-    })();
-  }, [autoStart, projectId, running, startServer, fetchSessions]);
-
   useEffect(() => {
     if (!autoStart || autoSelectedRef.current) return;
     if (!running || !projectId || sessions.length === 0) return;
@@ -1349,38 +1335,6 @@ export default function OpenCode({
     taRef.current?.focus();
   };
 
-  const togglePower = async () => {
-    if (!projectId) return;
-    if (running) {
-      const ctrl = track(new AbortController());
-      try {
-        await ocReq(`/api/opencode/${encodeURIComponent(projectId)}/stop`, {
-          method: "POST",
-          signal: ctrl.signal,
-        });
-      } catch {
-        // ignore — status poll will reconcile
-      } finally {
-        controllersRef.current.delete(ctrl);
-      }
-      setRunning(false);
-      setSessions([]);
-      setSessionBusy({});
-      setActiveSessionId(null);
-      activeSessionIdRef.current = null;
-      setMessages([]);
-      setSelectedModel(null);
-      setSelectedVariant(undefined);
-      setPermission(null);
-      setQuestion(null);
-      return;
-    }
-    if (await startServer()) {
-      const data = await fetchSessions(projectId);
-      if (data.length > 0) selectSession(data[0]);
-    }
-  };
-
   const deleteSession = async (s: OcSession) => {
     if (!projectId) return;
     const ctrl = track(new AbortController());
@@ -1406,8 +1360,8 @@ export default function OpenCode({
     }
   };
 
-  const newSession = async () => {
-    if (!projectId || !running) return;
+  const newSession = async (force = false) => {
+    if (!projectId || (!running && !force)) return;
     setCreatingSession(true);
     const ctrl = track(new AbortController());
     try {
@@ -1457,8 +1411,9 @@ export default function OpenCode({
 
   const send = async () => {
     const text = input.trim();
-    const sid = activeSessionId;
-    if ((!text && files.length === 0) || !projectId || !sid || sendingFor === sid) return;
+    if ((!text && files.length === 0) || !projectId) return;
+    if (!running && starting) return;
+    if (!running && !(await startServer())) return;
     const mc = /^\/model(?:\s+(\S*))?$/.exec(text);
     if (mc) {
       setInput("");
@@ -1496,6 +1451,12 @@ export default function OpenCode({
       }
       return;
     }
+    let sid = activeSessionIdRef.current;
+    if (!sid) {
+      await newSession(true);
+      sid = activeSessionIdRef.current;
+    }
+    if (!sid || sendingFor === sid) return;
     const slash = /^\/([A-Za-z0-9][\w.:-]*)(?:\s+([\s\S]*))?$/.exec(text);
     const cmd = slash ? commands.find((c) => c.name === slash[1]) : undefined;
     setInput("");
@@ -1717,108 +1678,7 @@ export default function OpenCode({
     <div className="flex h-full w-full flex-col bg-neutral-950 text-neutral-100">
       <div className="flex shrink-0 items-center gap-1.5 border-b border-neutral-800 px-2 py-1">
         <SquareTerminal size={13} className="shrink-0 text-neutral-300" />
-        <span className="shrink-0 text-xs font-medium text-neutral-100">OpenCode</span>
-        {fixedProjectId ? (
-          <p className="min-w-0 flex-1 truncate text-[10px] text-neutral-500">
-            {projects.find((p) => p.id === fixedProjectId)?.name ??
-              "Active project"}
-          </p>
-        ) : (
-          <select
-            className="min-w-0 max-w-full flex-1 cursor-pointer truncate bg-transparent text-[10px] text-neutral-500 outline-none"
-            value={projectId ?? ""}
-            onChange={(e) => {
-              setProjectId(e.target.value || null);
-              setActiveSessionId(null);
-              activeSessionIdRef.current = null;
-              setMessages([]);
-              setSessions([]);
-              setPermission(null);
-              setQuestion(null);
-            }}
-          >
-            {projects.length === 0 && <option value="">No projects</option>}
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        )}
-        <span
-          className={`h-2 w-2 shrink-0 rounded-full ${running ? "bg-emerald-400" : "bg-neutral-600"}`}
-          title={running ? "Running" : "Stopped"}
-        />
-        {selectedModel ? (
-          <button
-            onClick={() => setShowPicker(true)}
-            disabled={!running}
-            className="flex max-w-40 shrink-0 items-center gap-1 truncate rounded-md border border-neutral-800 bg-neutral-900 px-1.5 py-0.5 font-mono text-[10px] text-neutral-300 hover:text-neutral-100 disabled:opacity-40 cursor-pointer"
-            title={`Model: ${selectedModel.label} — click to change`}
-          >
-            <Cpu size={11} className="shrink-0" />
-            <span className="truncate">
-              {selectedModel.name || selectedModel.label}
-            </span>
-          </button>
-        ) : (
-          <button
-            onClick={() => setShowPicker(true)}
-            disabled={!running || modelsLoading || models.length === 0}
-            className="flex max-w-40 shrink-0 items-center gap-1 rounded-md border border-neutral-800 bg-neutral-900 px-1.5 py-0.5 font-mono text-[10px] text-neutral-500 hover:text-neutral-200 disabled:opacity-40 cursor-pointer"
-            title={
-              modelsLoading
-                ? "Loading models…"
-                : models.length === 0
-                  ? "No models loaded"
-                  : "Select model"
-            }
-          >
-            {modelsLoading ? (
-              <Loader2 size={11} className="shrink-0 animate-spin" />
-            ) : (
-              <Cpu size={11} className="shrink-0" />
-            )}
-            <span className="truncate">
-              {modelsLoading ? "loading…" : models.length === 0 ? "no models" : "select model"}
-            </span>
-          </button>
-        )}
-        {selectedModel && (selectedModel.variants?.length ?? 0) > 0 && (
-          <select
-            value={activeVariant ?? ""}
-            onChange={(event) =>
-              setSelectedVariant(event.target.value || undefined)
-            }
-            disabled={!running}
-            title="Model variant"
-            aria-label="Model variant"
-            className="max-w-28 shrink-0 cursor-pointer truncate rounded-md border border-neutral-800 bg-neutral-900 px-1.5 py-0.5 font-mono text-[10px] text-neutral-300 outline-none disabled:opacity-40"
-          >
-            <option value="">default</option>
-            {selectedModel.variants?.map((variant) => (
-              <option key={variant} value={variant}>
-                {variant}
-              </option>
-            ))}
-          </select>
-        )}
-        <button
-          onClick={() => void togglePower()}
-          disabled={starting || !projectId}
-          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors cursor-pointer disabled:opacity-30 ${
-            running
-              ? "text-rose-300 hover:bg-neutral-800"
-              : "text-neutral-500 hover:bg-neutral-800 hover:text-white"
-          }`}
-          title={running ? "Stop server" : "Start server"}
-        >
-          {starting ? (
-            <Loader2 size={14} className="animate-spin" />
-          ) : (
-            <Power size={14} />
-          )}
-        </button>
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-neutral-100">opencode</span>
         {onClose && (
           <button
             onClick={onClose}
@@ -1886,7 +1746,7 @@ export default function OpenCode({
               </div>
             ) : !running ? (
               <div className="px-3 py-2.5 text-xs text-neutral-500">
-                Start the server to see sessions.
+                Send a message to start.
               </div>
             ) : sessions.length === 0 ? (
               <div className="px-3 py-2.5 text-xs text-neutral-500">
@@ -2159,7 +2019,7 @@ export default function OpenCode({
               <div className="flex items-end gap-1.5 rounded-2xl border border-neutral-800 bg-neutral-900 p-1.5 shadow-lg transition-colors focus-within:border-neutral-700">
                 <button
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={!running || files.length >= MAX_FILES}
+                  disabled={files.length >= MAX_FILES}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 disabled:opacity-40 cursor-pointer"
                   title="Attach files"
                 >
@@ -2175,6 +2035,24 @@ export default function OpenCode({
                     e.target.value = "";
                   }}
                 />
+                <button
+                  onClick={() => setShowPicker(true)}
+                  className="flex h-9 shrink-0 items-center gap-1 rounded-xl px-2 font-mono text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 cursor-pointer"
+                  title={selectedModel ? `Model: ${selectedModel.label}` : "Select model"}
+                >
+                  {modelsLoading ? (
+                    <Loader2 size={13} className="shrink-0 animate-spin" />
+                  ) : (
+                    <Cpu size={13} className="shrink-0" />
+                  )}
+                  <span className="hidden max-w-28 truncate sm:inline">
+                    {selectedModel
+                      ? selectedModel.name || selectedModel.label
+                      : modelsLoading
+                        ? "loading..."
+                        : "model"}
+                  </span>
+                </button>
                 <textarea
                   ref={taRef}
                   rows={1}
@@ -2192,10 +2070,8 @@ export default function OpenCode({
                       void addFiles(e.clipboardData.files);
                     }
                   }}
-                  placeholder={
-                    running ? "Message…  (/ commands, @ files, Enter to send)" : "Start the server to chat…"
-                  }
-                  disabled={!running || activeBusy}
+                  placeholder="Ask anything"
+                  disabled={activeBusy}
                   className="min-h-9 flex-1 resize-none bg-transparent px-1.5 py-2 text-sm text-neutral-100 outline-none placeholder:text-xs placeholder:font-normal placeholder:text-neutral-600 disabled:opacity-50"
                 />
                 <button
@@ -2220,7 +2096,6 @@ export default function OpenCode({
                 </button>
                 <button
                   onClick={() => setVoiceOpen(true)}
-                  disabled={!running}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 hover:bg-neutral-800 hover:text-sky-300 disabled:opacity-40 cursor-pointer"
                   title="Voice input"
                 >
@@ -2243,7 +2118,7 @@ export default function OpenCode({
                 ) : (
                   <button
                     onClick={() => void send()}
-                    disabled={!running || (!input.trim() && files.length === 0)}
+                    disabled={!input.trim() && files.length === 0}
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-950 hover:bg-white disabled:opacity-40 cursor-pointer"
                     title="Send"
                   >
@@ -2288,10 +2163,14 @@ export default function OpenCode({
         <ModelPicker
           models={models}
           selected={selectedModel}
+          selectedVariant={activeVariant}
+          onSelectVariant={(variant) => {
+            setSelectedVariant(variant);
+            setNotice(variant ? `Variant → ${variant}` : "Variant → default");
+          }}
           onSelect={(m) => {
             setSelectedModel(m);
             setSelectedVariant(undefined);
-            setShowPicker(false);
             setNotice(`Model → ${m.label}`);
           }}
           onClose={() => setShowPicker(false)}

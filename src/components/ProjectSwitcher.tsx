@@ -1,16 +1,19 @@
 // @ts-nocheck
 import { useEffect, useRef, useState, useCallback } from "react";
+import { Boxes, RefreshCw } from "lucide-react";
 import { api, API_BASE } from "@/lib/api";
 import { normalizeRouterUsageBaseUrl } from "@/lib/routerUsage";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useActivityStore, anyTerminalBusy } from "@/stores/useActivityStore";
+import { useDockerStore } from "@/stores/useDockerStore";
 import type { Project } from "@/types";
 
 interface ProjectSwitcherProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onOpenSection: (section: string) => void;
+  onRefresh?: () => void;
   embedded?: boolean;
 }
 
@@ -156,6 +159,7 @@ export default function ProjectSwitcher({
   isOpen,
   onOpenChange,
   onOpenSection,
+  onRefresh,
   embedded = false,
 }: ProjectSwitcherProps) {
   const projects = useProjectStore((s) => s.projects);
@@ -645,6 +649,32 @@ export default function ProjectSwitcher({
                 </button>
               );
             })}
+
+            <button
+              type="button"
+              onClick={() => {
+                onOpenChange(false);
+                useDockerStore.getState().togglePanel();
+              }}
+              className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[12px] text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 transition-colors cursor-pointer"
+            >
+              <Boxes size={14} className="shrink-0" />
+              Docker Manager
+            </button>
+
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenChange(false);
+                  onRefresh();
+                }}
+                className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[12px] text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 transition-colors cursor-pointer"
+              >
+                <RefreshCw size={14} className="shrink-0" />
+                Refresh terminal
+              </button>
+            )}
 
             <button
               type="button"
