@@ -481,9 +481,6 @@ export default function FocusModeLayout({
           <div className="order-3 flex min-w-0 items-center gap-0.5">
             {WORKSPACE_PANELS.map((panel) => {
               const Icon = panel.icon;
-              const disabled =
-                (panel.id === "git" || panel.id === "code") &&
-                !workspaceDirectory;
               const isActive = workspacePanel === panel.id;
               return (
                 <button
@@ -491,10 +488,9 @@ export default function FocusModeLayout({
                   onClick={() =>
                     setWorkspacePanel(isActive ? "agent" : panel.id)
                   }
-                  disabled={disabled}
                   aria-pressed={isActive}
                   title={panel.label}
-                  className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-30 ${
+                  className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs transition-colors cursor-pointer ${
                     isActive
                       ? "bg-neutral-800 text-white"
                       : "text-neutral-300 hover:bg-neutral-800 hover:text-white"
