@@ -1688,6 +1688,24 @@ export default function OpenCode({
             </span>
           </button>
           <button
+            onClick={() => setShowDiff((v) => !v)}
+            disabled={!activeSessionId}
+            className={`flex h-7 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10px] transition-colors disabled:opacity-40 cursor-pointer ${
+              showDiff
+                ? "border-neutral-700 bg-neutral-800 text-white"
+                : "border-neutral-800 bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
+            }`}
+            title="View files edited in this session"
+          >
+            <GitCompare size={12} />
+            Changes
+            {showDiff === false && sessionDiffs.length > 0 && (
+              <span className="rounded bg-neutral-700 px-1 font-mono text-[9px] text-neutral-200">
+                {sessionDiffs.length}
+              </span>
+            )}
+          </button>
+          <button
             onClick={() => void newSession()}
             disabled={!running || creatingSession}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-neutral-800 bg-neutral-900 text-neutral-200 hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
