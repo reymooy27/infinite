@@ -1710,6 +1710,24 @@ export default function OpenCode({
               Sessions
             </span>
             <button
+              onClick={() => setShowDiff((v) => !v)}
+              disabled={!activeSessionId}
+              className={`flex items-center gap-1 rounded-md border px-1.5 py-1 text-[10px] transition-colors disabled:opacity-40 cursor-pointer ${
+                showDiff
+                  ? "border-neutral-700 bg-neutral-800 text-white"
+                  : "border-neutral-800 bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
+              }`}
+              title="View files edited in this session"
+            >
+              <GitCompare size={12} />
+              Changes
+              {showDiff === false && sessionDiffs.length > 0 && (
+                <span className="rounded bg-neutral-700 px-1 font-mono text-[9px] text-neutral-200">
+                  {sessionDiffs.length}
+                </span>
+              )}
+            </button>
+            <button
               onClick={() => void newSession()}
               disabled={!running || creatingSession}
               className="rounded p-1 text-neutral-500 transition-colors hover:bg-neutral-800 hover:text-white disabled:opacity-40 cursor-pointer"
@@ -1779,29 +1797,6 @@ export default function OpenCode({
 
         {/* Thread + composer */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex shrink-0 items-center gap-2 border-b border-neutral-800 px-3 py-2">
-            <span className="flex-1 truncate text-[11px] font-medium uppercase tracking-wider text-neutral-500">
-              {showDiff ? "Changes" : "Conversation"}
-            </span>
-            <button
-              onClick={() => setShowDiff((v) => !v)}
-              disabled={!activeSessionId}
-              className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors disabled:opacity-40 cursor-pointer ${
-                showDiff
-                  ? "border-neutral-700 bg-neutral-800 text-white"
-                  : "border-neutral-800 bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
-              }`}
-              title="View files edited in this session"
-            >
-              <GitCompare size={12} />
-              Changes
-              {showDiff === false && sessionDiffs.length > 0 && (
-                <span className="rounded bg-neutral-700 px-1 font-mono text-[9px] text-neutral-200">
-                  {sessionDiffs.length}
-                </span>
-              )}
-            </button>
-          </div>
           <div
             ref={scrollRef}
             onScroll={handleScroll}
