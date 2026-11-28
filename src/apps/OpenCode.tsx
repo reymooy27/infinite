@@ -48,6 +48,7 @@ import {
   type OcModel,
   type ProviderCatalog,
 } from "./opencode-models";
+import { markModelUsed } from "@/lib/modelPrefs";
 import type { Project } from "@/types";
 
 // Backend contract: /api/opencode/:projectId/{start,stop,status} + proxy to the
@@ -1429,6 +1430,7 @@ export default function OpenCode({
       else if (exact || hits.length === 1) {
         const match = hits[0];
         setSelectedModel(match);
+        markModelUsed(match.label);
         if (variantArg !== undefined) {
           const variant = match.variants?.find(
             (item) => item.toLowerCase() === variantArg.toLowerCase(),
@@ -2171,6 +2173,7 @@ export default function OpenCode({
           onSelect={(m) => {
             setSelectedModel(m);
             setSelectedVariant(undefined);
+            markModelUsed(m.label);
             setNotice(`Model → ${m.label}`);
           }}
           onClose={() => setShowPicker(false)}
