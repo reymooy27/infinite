@@ -112,6 +112,14 @@ body {
 }
 
 .markdown-body { overflow-wrap: break-word; }
+.markdown-body,
+.markdown-body p,
+.markdown-body li,
+.markdown-body code,
+.markdown-body pre {
+  -webkit-user-select: text;
+  user-select: text;
+}
 .markdown-body pre, .markdown-body pre code { overflow-wrap: normal; }
 .markdown-body h1 { font-size: 1.5rem; font-weight: 700; margin: 1rem 0 0.5rem; }
 .markdown-body h2 { font-size: 1.25rem; font-weight: 600; margin: 0.875rem 0 0.5rem; }
@@ -131,6 +139,7 @@ body {
   padding: 0.125rem 0.375rem;
   border-radius: 0.25rem;
   font-size: 0.8125rem;
+  overflow-wrap: anywhere;
 }
 .markdown-body pre {
   background: #18181b;

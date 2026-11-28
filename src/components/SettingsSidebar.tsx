@@ -5,11 +5,13 @@ import SettingsPanel from "./SettingsPanel";
 interface SettingsSidebarProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
+  onOpenSection?: (section: string) => void;
 }
 
 export default function SettingsSidebar({
   isOpen,
   onOpenChange,
+  onOpenSection,
 }: SettingsSidebarProps) {
   const [page, setPage] = useState<"root" | "terminal">("root");
   const panelRef = useRef<HTMLDivElement>(null);
@@ -94,6 +96,7 @@ export default function SettingsSidebar({
         <SettingsPanel
           currentPage={page}
           onOpenTerminal={() => setPage("terminal")}
+          onOpenSection={onOpenSection}
         />
       </div>
     </div>

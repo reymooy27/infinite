@@ -324,11 +324,11 @@ function CodePre({ children }: { children?: React.ReactNode }) {
   const copy = () => copyText(raw, flash);
   const cls = `hljs${lang ? ` language-${lang}` : ""}`;
   return (
-    <pre className="group relative">
+    <pre className="group relative select-text">
       <button
         onClick={copy}
         title="Copy code"
-        className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/90 px-1.5 py-0.5 text-[10px] text-neutral-300 opacity-0 transition-opacity group-hover:opacity-100 cursor-pointer"
+        className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/90 px-1.5 py-0.5 text-[10px] text-neutral-300 opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer"
       >
         {copied ? <Check size={10} /> : <Copy size={10} />}
         {copied ? "Copied" : "Copy"}
@@ -349,7 +349,7 @@ const PartView = memo(function PartView({ part, isUser = false }: { part: OcPart
   if (part.type === "text") {
     return (
       <div
-        className={`markdown-body leading-relaxed ${isUser ? "text-[#FFC799]" : "text-neutral-200"}`}
+        className={`markdown-body select-text leading-relaxed ${isUser ? "text-[#FFC799]" : "text-neutral-200"}`}
         style={{ fontSize: `${chatFontSize}px` }}
       >
         <Markdown remarkPlugins={[remarkGfm]} components={{ pre: CodePre }}>
@@ -370,85 +370,150 @@ const PartView = memo(function PartView({ part, isUser = false }: { part: OcPart
     }
     return (
       <div
-        className={`my-1 inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-xs ${
+        className={`my-1 inline-flex max-w-full select-text items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${
           isUser
             ? "border-[#EC5B2B]/30 bg-[#EC5B2B]/10 text-[#FFC799]"
-            : "border-neutral-800 bg-neutral-900 text-neutral-300"
+            : "border-neutral-800 bg-neutral-900/60 text-neutral-300"
         }`}
       >
         <FileText size={12} className="shrink-0" />
-        <span className="truncate">{part.filename ?? "file"}</span>
+        <span className="min-w-0 truncate">{part.filename ?? "file"}</span>
         {part.mime && <span className="shrink-0 text-neutral-500">{part.mime}</span>}
       </div>
     );
   }
-  if (part.type === "reasoning") {
-    return (
-      <details className="my-1">
-        <summary className="text-xs text-neutral-500 italic cursor-pointer select-none">
-          Reasoning
-        </summary>
-        <div className="text-xs text-neutral-500 italic mt-1 pl-2 border-l border-neutral-800 whitespace-pre-wrap">
-          {part.text}
-        </div>
-      </details>
-    );
-  }
-  if (part.type === "tool") {
-    return <ToolPartView part={part} />;
-  }
   return null;
 });
+
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${Math.max(1, Math.round(ms))}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
+}
+
+function ReasoningPart({ part }: { part: OcPart }) {
+  if (!part.text) return null;
+  return (
+    <div className="min-w-0 select-text">
+      <div className="text-[10px] uppercase tracking-wider text-neutral-600">Reasoning</div>
+      <div className="whitespace-pre-wrap break-words text-xs italic leading-relaxed text-neutral-500">
+        {part.text}
+      </div>
+    </div>
+  );
+}
 
 function ToolPartView({ part }: { part: OcPart }) {
   const [open, setOpen] = useState(false);
   const state = part.state;
   const status = state?.status;
   return (
-    <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/80 my-1.5">
+    <div className="min-w-0">
       <button
+        type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-neutral-300 transition-colors hover:bg-neutral-800/60 cursor-pointer"
+        className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800/50 hover:text-neutral-200 cursor-pointer"
       >
         <ChevronRight
-          size={12}
-          className={`shrink-0 text-neutral-500 transition-transform ${open ? "rotate-90" : ""}`}
+          size={11}
+          className={`shrink-0 text-neutral-600 transition-transform ${open ? "rotate-90" : ""}`}
         />
-        <span className="font-mono text-neutral-100">{part.tool}</span>
+        <span className="shrink-0 font-mono text-neutral-200">{part.tool}</span>
         {status === "pending" && (
-          <span className="w-2 h-2 rounded-full bg-neutral-500 shrink-0" />
+          <span className="h-2 w-2 shrink-0 rounded-full bg-neutral-500" />
         )}
         {status === "running" && (
-          <Loader2 size={12} className="animate-spin text-sky-300 shrink-0" />
+          <Loader2 size={11} className="shrink-0 animate-spin text-sky-300" />
         )}
         {status === "completed" && (
-          <CheckCircle2 size={12} className="text-emerald-300 shrink-0" />
+          <CheckCircle2 size={11} className="shrink-0 text-emerald-300/80" />
         )}
         {status === "error" && (
-          <AlertCircle size={12} className="text-rose-300 shrink-0" />
+          <AlertCircle size={11} className="shrink-0 text-rose-300" />
         )}
         {state?.title && (
-          <span className="truncate text-neutral-500">{state.title}</span>
+          <span className="min-w-0 truncate text-neutral-500">{state.title}</span>
         )}
       </button>
       {open && (
-        <div className="space-y-1.5 border-t border-neutral-800 bg-neutral-950/50 px-3 py-2">
-          <pre className="whitespace-pre-wrap break-all font-mono text-[11px] text-neutral-400">
+        <div className="ml-4 mt-0.5 space-y-1 select-text border-l border-neutral-800 pl-2">
+          <pre className="whitespace-pre-wrap break-all font-mono text-[10px] text-neutral-500">
             {JSON.stringify(state?.input ?? {}, null, 2)}
           </pre>
           {status === "completed" && state?.output && (
-            <pre className="whitespace-pre-wrap break-all font-mono text-[11px] text-neutral-400">
+            <pre className="whitespace-pre-wrap break-all font-mono text-[10px] text-neutral-500">
               {state.output}
             </pre>
           )}
           {status === "error" && state?.error && (
-            <pre className="whitespace-pre-wrap break-all font-mono text-[11px] text-rose-400">
+            <pre className="whitespace-pre-wrap break-all font-mono text-[10px] text-rose-400">
               {state.error}
             </pre>
           )}
         </div>
       )}
     </div>
+  );
+}
+
+function ActivityGroup({ parts }: { parts: OcPart[] }) {
+  const [open, setOpen] = useState(false);
+  const tools = parts.filter((p) => p.type === "tool");
+  const reasoning = parts.filter((p) => p.type === "reasoning");
+  const running = tools.some(
+    (p) => p.state?.status === "running" || p.state?.status === "pending",
+  );
+  const failed = tools.some((p) => p.state?.status === "error");
+  let start: number | undefined;
+  let end: number | undefined;
+  for (const p of tools) {
+    const t = p.state?.time;
+    if (typeof t?.start === "number")
+      start = start == null ? t.start : Math.min(start, t.start);
+    if (typeof t?.end === "number") end = end == null ? t.end : Math.max(end, t.end);
+  }
+  const duration =
+    start != null && end != null && end >= start ? formatDuration(end - start) : null;
+  const label = [
+    reasoning.length > 0 ? `${reasoning.length} reasoning` : "",
+    tools.length > 0 ? `${tools.length} tool call${tools.length === 1 ? "" : "s"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <details
+      className="my-1 select-text"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary className="flex list-none cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-[11px] text-neutral-500 transition-colors hover:bg-neutral-800/40 hover:text-neutral-300 [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          size={12}
+          className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
+        />
+        {failed ? (
+          <AlertCircle size={12} className="shrink-0 text-rose-300" />
+        ) : running ? (
+          <Loader2 size={12} className="shrink-0 animate-spin text-sky-300" />
+        ) : (
+          <CheckCircle2 size={12} className="shrink-0 text-emerald-300/70" />
+        )}
+        <span className="shrink-0 font-medium uppercase tracking-wider">Worked</span>
+        <span className="min-w-0 truncate text-neutral-600">{label}</span>
+        <span className="ml-auto shrink-0 font-mono text-[10px] normal-case tracking-normal text-neutral-600">
+          {failed ? "failed" : running ? "running" : duration ?? "done"}
+        </span>
+      </summary>
+      <div className="ml-1.5 mt-1 space-y-1.5 border-l border-neutral-800 pl-3">
+        {parts.map((p) =>
+          p.type === "reasoning" ? (
+            <ReasoningPart key={p.id} part={p} />
+          ) : (
+            <ToolPartView key={p.id} part={p} />
+          ),
+        )}
+      </div>
+    </details>
   );
 }
 
@@ -581,13 +646,41 @@ const MessageRow = memo(function MessageRow({ entry }: { entry: OcMessageEntry }
     .map((p) => p.text ?? "")
     .filter(Boolean)
     .join("\n\n");
+  const blocks = useMemo(() => {
+    const out: Array<
+      { kind: "part"; part: OcPart } | { kind: "activity"; parts: OcPart[] }
+    > = [];
+    let run: OcPart[] = [];
+    const flush = () => {
+      if (run.length > 0) out.push({ kind: "activity", parts: run });
+      run = [];
+    };
+    for (const p of entry.parts) {
+      if (p.type === "reasoning" || p.type === "tool") {
+        run.push(p);
+        continue;
+      }
+      if (p.type === "text" && !p.text) continue;
+      if (p.type !== "text" && p.type !== "file") continue;
+      flush();
+      out.push({ kind: "part", part: p });
+    }
+    flush();
+    return out;
+  }, [entry.parts]);
   return (
     <div
-      className={`overflow-hidden rounded-xl border ${
-        isUser ? "border-[#EC5B2B]/25 bg-[#EC5B2B]/[0.07]" : "border-neutral-800 bg-neutral-900/80"
+      className={`select-text ${
+        isUser
+          ? "overflow-hidden rounded-xl border border-[#EC5B2B]/25 bg-[#EC5B2B]/[0.07]"
+          : "py-1"
       }`}
     >
-      <div className="group/head flex items-center gap-2 border-b border-neutral-800 px-3 py-1.5 text-[10px] uppercase tracking-[0.16em] text-neutral-500">
+      <div
+        className={`group/head flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-neutral-500 ${
+          isUser ? "border-b border-[#EC5B2B]/15 px-3 py-1.5" : "px-0 py-1"
+        }`}
+      >
         <span className={isUser ? "text-[#FFC799]" : "text-neutral-300"}>
           {isUser ? "You" : "OpenCode"}
         </span>
@@ -606,14 +699,18 @@ const MessageRow = memo(function MessageRow({ entry }: { entry: OcMessageEntry }
           </button>
         )}
       </div>
-      <div className="space-y-1 px-3 py-2">
-        {entry.parts.map((p) => (
-          <PartView key={p.id} part={p} isUser={isUser} />
-        ))}
+      <div className={isUser ? "space-y-1 px-3 py-2" : "space-y-1"}>
+        {blocks.map((b, i) =>
+          b.kind === "activity" ? (
+            <ActivityGroup key={`activity-${i}`} parts={b.parts} />
+          ) : (
+            <PartView key={b.part.id} part={b.part} isUser={isUser} />
+          ),
+        )}
         {!isUser && entry.info.error && (
           <div className="flex items-start gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1.5 text-xs text-rose-300">
             <AlertCircle size={12} className="mt-0.5 shrink-0" />
-            <span className="break-words whitespace-pre-wrap">
+            <span className="break-words whitespace-pre-wrap select-text">
               {ocErrorMessage(entry.info.error) ?? "Model error"}
             </span>
           </div>
@@ -1818,7 +1915,7 @@ export default function OpenCode({
           <div
             ref={scrollRef}
             onScroll={handleScroll}
-            className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-2.5"
+            className="flex-1 select-text touch-auto space-y-3 overflow-y-auto overflow-x-hidden px-3 py-2.5"
           >
             {statusLoading && !running ? (
               <div className="flex h-full items-center justify-center gap-2 text-sm text-neutral-500">

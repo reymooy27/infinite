@@ -209,7 +209,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-    <div className="h-[100dvh] overflow-hidden relative select-none touch-none" style={{ backgroundColor: bgColor }}>
+    <div className="h-[100dvh] overflow-hidden relative touch-none" style={{ backgroundColor: bgColor }}>
       <NavigationBlockModal />
       {showOnboarding && (
         <div className="fixed inset-0 z-[99997] bg-black/70 flex items-center justify-center p-6">
@@ -316,6 +316,10 @@ export default function App() {
       <SettingsSidebar
         isOpen={settingsOpen}
         onOpenChange={setSettingsOpen}
+        onOpenSection={(section) => {
+          setSettingsOpen(false);
+          openSection(section);
+        }}
       />
     </div>
     </ErrorBoundary>
