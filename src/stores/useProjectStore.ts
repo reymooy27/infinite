@@ -43,9 +43,18 @@ interface ProjectState {
   error: string | null;
 
   fetchProjects: () => Promise<void>;
-  createProject: (name: string, directory?: string) => Promise<Project | null>;
+  createProject: (
+    name: string,
+    directory?: string,
+    connectionId?: number | null,
+  ) => Promise<Project | null>;
   deleteProject: (id: string) => Promise<void>;
-  renameProject: (id: string, name: string, directory?: string) => Promise<void>;
+  renameProject: (
+    id: string,
+    name: string,
+    directory?: string,
+    connectionId?: number | null,
+  ) => Promise<void>;
   switchProject: (id: string) => Promise<void>;
   toggleLastProject: () => Promise<void>;
   saveCurrentProject: () => Promise<void>;
@@ -91,9 +100,13 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     }
   },
 
-  createProject: async (name, directory) => {
+  createProject: async (name, directory, connectionId) => {
     try {
-      const project = await api.post<Project>("/api/projects", { name, ...(directory && { directory }) });
+      const project = await api.post<Project>("/api/projects", {
+        name,
+        ...(directory && { directory }),
+        ...(typeof connectionId === "number" && { connectionId }),
+      });
       set((state) => ({ projects: [...state.projects, project] }));
       return project;
     } catch {
@@ -125,14 +138,25 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     }
   },
 
-  renameProject: async (id, name, directory) => {
+  renameProject: async (id, name, directory, connectionId) => {
     set((state) => ({
       projects: state.projects.map((p) =>
-        p.id === id ? { ...p, name, ...(directory !== undefined && { directory: directory || undefined }) } : p
+        p.id === id
+          ? {
+              ...p,
+              name,
+              ...(directory !== undefined && { directory: directory || undefined }),
+              ...(connectionId !== undefined && { connectionId }),
+            }
+          : p
       ),
     }));
     try {
-      await api.patch(`/api/projects/${id}`, { name, ...(directory !== undefined && { directory }) });
+      await api.patch(`/api/projects/${id}`, {
+        name,
+        ...(directory !== undefined && { directory }),
+        ...(connectionId !== undefined && { connectionId }),
+      });
     } catch {
       const projects = await api.get<Project[]>("/api/projects");
       set({ projects });

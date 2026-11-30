@@ -1,25 +1,31 @@
 # Infinite
 
-> A browser-based spatial workspace: an infinite canvas with draggable windows
-> for SSH terminals, a dev browser, notes, and project context.
+> A browser-based developer tool belt: an OpenCode agent first, with SSH
+> terminals, Docker / system-monitor / git / code-editor panels, and project
+> context — opening in a distraction-free agent workspace by default, with an
+> optional infinite canvas for spatial layouts.
 
 ## What It Does
 
-- **Canvas** — infinite pan/zoom, draggable/resizable windows, persistent layouts
+- **Agent-first workspace (default)** — OpenCode opens as the primary surface;
+  add an SSH terminal from its header, then keep the agent and terminal side by
+  side while git, file explorer, Docker, and system monitor stay one tap away
 - **SSH terminals** — multi-tab xterm.js with tmux support
-- **Relay agent** — reach private-network, Tailscale, or LAN-only SSH hosts
-- **Dev browser** — tunnel a localhost port on the SSH host
-- **File transfer** — SFTP upload/download over a saved connection
+- **OpenCode agent** — per-project `opencode serve` sessions (plan/build
+  modes, slash commands, model switching, inline permission/Ask prompts,
+  voice input)
 - **Docker manager** — control containers, images, and volumes over SSH
 - **System monitor** — btop-style CPU/memory/net/disk; kill processes or free ports
 - **Git view** — status, diff, commit/push/pull, AI commit messages
-- **OpenCode chat** — per-project `opencode serve` sessions in a window
-  (plan/build modes, slash commands, model switching, inline
-  permission/Ask prompts, voice input)
 - **Code editor** — Monaco with git diff overlay
+- **Relay agent** — reach private-network, Tailscale, or LAN-only SSH hosts
+- **Dev browser** — tunnel a localhost port on the SSH host
+- **File transfer** — SFTP upload/download over a saved connection
 - **Usage analytics** — live [9router](https://9router.dev) dashboard (requests, tokens, cost, errors)
 - **Projects, notes & bookmarks** — workspace state in a local SQLite file
-- **Focus mode & mobile UX** — quick bar, tmux keypad, voice input, shortcuts
+- **Canvas (optional)** — infinite pan/zoom, draggable/resizable windows,
+  persistent layouts; switch to it from focus mode
+- **Mobile UX** — quick bar, tmux keypad, voice input, shortcuts
 - **Docker deploy** — nginx frontend + Node.js backend
 
 ## Stack
@@ -36,11 +42,18 @@
 
 ## Features
 
-### Canvas & layouts
+### Agent-first workspace (default) & canvas
 
-An infinite, pannable/zoomable canvas. Windows (SSH terminals, browsers, notes,
-file transfer, Docker manager) are draggable and resizable. Layout state is
-saved automatically and restored on reload.
+**OpenCode is the first view** when the app opens. The workspace panel bar
+switches between **Agent**, **Terminal**, **Git**, and **Code**; on wide screens
+the selected panel stays beside the agent, while mobile switches the full
+viewport to the selected panel. Use **New terminal** in the OpenCode header to
+attach an SSH terminal. Docker and system monitor stay one tap (or
+`Ctrl+Shift+G/E/B/M/O`) away. Switch to the **canvas** with the layout-grid
+button or `Cmd+Shift+F` for an infinite, pannable/zoomable canvas — windows
+(SSH terminals, browsers, notes, file transfer, Docker manager) are draggable
+and resizable, and layout state is saved automatically and restored on reload.
+The mode you chose is remembered across reloads.
 
 ### SSH terminals
 
@@ -264,10 +277,12 @@ When many windows are spread across the infinite canvas:
 - **Notes** are canvas note windows, persisted.
 - **Bookmarks** are saved URLs, used as quick-links in the Dev browser.
 
-### Focus mode & mobile UX
+### Agent-first focus mode & mobile UX
 
-- **Focus mode** (Cmd+Shift+F) hides the canvas and shows a single terminal plus
-  the git sidebar and the Docker / system-monitor toggles.
+- **Focus mode** (the default view) opens OpenCode first; the panel bar switches
+  Terminal, Git, and Code beside the agent. Terminals are opened from the agent
+  header and can be hidden without leaving the agent. The canvas is one toggle
+  (`Cmd+Shift+F`) away.
 - **Quick bar** and **shortcut drawer** surface copy/paste and terminal/tmux/nav
   key pads for touch devices.
 - **`j` / `k` history navigation** in Focus Mode steps through the terminal
@@ -527,7 +542,8 @@ per project — a full chat UI over the opencode HTTP API:
 - **Slash commands** — autocompleted from the server's command list, with
   inline `/model` suggestions
 - **Model picker** — reads the live catalog of providers opencode is
-  authenticated for; switch model per session
+  authenticated for; switch model per session, including model variants such
+  as reasoning effort levels
 - **Permission prompts** — approve once / always / reject inline when
   opencode asks to run a tool
 - **Ask prompts** — answer opencode's `question` prompts inline (single or
@@ -543,6 +559,8 @@ per project — a full chat UI over the opencode HTTP API:
 - **Voice input** — dictate a message (Web Speech API; HTTPS or localhost)
 - **Live streaming** — SSE event stream updates the thread as parts arrive
 - **Chat font size** — adjustable in Settings → Terminal (10–24px)
+- **New terminal** — opens a saved SSH connection in the workspace without
+  leaving the agent session
 
 #### Host setup
 
@@ -616,7 +634,9 @@ In the SSH panel:
    reachable from the relay server
 4. Save and click `Connect`
 
-This opens an SSH terminal window on the canvas.
+This opens an SSH terminal — in focus mode it appears beside OpenCode; on the
+canvas it becomes a window. You can also start from **New terminal** in the
+OpenCode header.
 
 ### 2. Open a browser window
 
@@ -638,9 +658,10 @@ logs, and inspect.
 
 ### 5. Use Git
 
-Enter Focus Mode (Cmd+Shift+F), then open the git sidebar. For the active
-project you can view the status tree, open a diff, and stage / unstage /
-discard / commit / branch / push / pull / stash.
+Focus mode is on by default, so open the git sidebar (git icon or
+`Ctrl+Shift+G`). For the active project you can view the status tree, open a
+diff, and stage / unstage / discard / commit / branch / push / pull / stash.
+On the canvas the git panel is still available from the Dock.
 
 ### 6. Projects, notes & bookmarks
 

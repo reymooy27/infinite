@@ -97,6 +97,7 @@ export interface Project {
   id: string;
   name: string;
   directory?: string;
+  connectionId?: number | null;
   isDefault: boolean;
   createdAt: string;
   updatedAt: string;

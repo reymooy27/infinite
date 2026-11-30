@@ -69,6 +69,7 @@ model Project {
   name            String
   userId          String   @default("local-user") @map("user_id")
   directory       String?  @map("directory")
+  connectionId    Int?     @map("connection_id")
   canvasData      Json
   canvasTransform Json?    @map("canvas_transform")
   isDefault       Boolean  @default(false) @map("is_default")

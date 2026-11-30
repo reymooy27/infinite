@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, Search, Star, Wrench, X } from "lucide-react";
+import { getBookmarks, getLastUsed, toggleBookmark } from "@/lib/modelPrefs";
 
 export interface PickableModel {
   providerID: string;
@@ -10,12 +11,15 @@ export interface PickableModel {
   isDefault?: boolean;
   context?: number;
   toolcall?: boolean;
+  variants?: string[];
 }
 
 interface ModelPickerProps {
   models: PickableModel[];
   selected: PickableModel | null;
   onSelect: (model: PickableModel) => void;
+  selectedVariant?: string;
+  onSelectVariant?: (variant: string | undefined) => void;
   onClose: () => void;
 }
 
@@ -26,18 +30,27 @@ function fmtContext(n?: number): string {
   return String(n);
 }
 
-export default function ModelPicker({ models, selected, onSelect, onClose }: ModelPickerProps) {
+export default function ModelPicker({
+  models,
+  selected,
+  onSelect,
+  selectedVariant,
+  onSelectVariant,
+  onClose,
+}: ModelPickerProps) {
   const [query, setQuery] = useState("");
-  const searchRef = useRef<HTMLInputElement>(null);
+  const [bookmarks, setBookmarks] = useState<string[]>(() => getBookmarks());
+  const lastUsed = useMemo(() => getLastUsed(), []);
 
   useEffect(() => {
-    searchRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  const bookmarked = useMemo(() => new Set(bookmarks), [bookmarks]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -49,14 +62,30 @@ export default function ModelPicker({ models, selected, onSelect, onClose }: Mod
             m.providerName.toLowerCase().includes(q),
         )
       : models;
-    return [...list].sort((a, b) =>
-      a.isDefault === b.isDefault
-        ? a.providerName.localeCompare(b.providerName) || a.label.localeCompare(b.label)
-        : a.isDefault
-          ? -1
-          : 1,
+    return [...list].sort((a, b) => {
+      const aSelected = selected?.label === a.label;
+      const bSelected = selected?.label === b.label;
+      if (aSelected !== bSelected) return aSelected ? -1 : 1;
+
+      const aBookmarked = bookmarked.has(a.label);
+      const bBookmarked = bookmarked.has(b.label);
+      if (aBookmarked !== bBookmarked) return aBookmarked ? -1 : 1;
+
+      const aLast = lastUsed[a.label] ?? 0;
+      const bLast = lastUsed[b.label] ?? 0;
+      if (aLast !== bLast) return bLast - aLast;
+
+      if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+      return a.providerName.localeCompare(b.providerName) || a.label.localeCompare(b.label);
+    });
+  }, [models, query, selected, bookmarks, lastUsed]);
+
+  const onToggleBookmark = (label: string) => {
+    const bookmarked = toggleBookmark(label);
+    setBookmarks((prev) =>
+      bookmarked ? [...prev, label] : prev.filter((item) => item !== label),
     );
-  }, [models, query]);
+  };
 
   return (
     <div className="fixed inset-0 z-[10020] flex items-start justify-center p-4 pt-16">
@@ -73,11 +102,10 @@ export default function ModelPicker({ models, selected, onSelect, onClose }: Mod
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-neutral-800 px-3 py-2.5">
           <Search size={14} className="shrink-0 text-neutral-500" />
-          <input
-            ref={searchRef}
+<input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={`Search ${models.length} models…`}
+            placeholder={`Search ${models.length} models...`}
             className="min-w-0 flex-1 bg-transparent text-sm text-neutral-100 outline-none placeholder:text-neutral-600"
           />
           <button
@@ -97,45 +125,111 @@ export default function ModelPicker({ models, selected, onSelect, onClose }: Mod
           ) : (
             filtered.map((m) => {
               const active = selected?.label === m.label;
+              const isBookmarked = bookmarked.has(m.label);
               return (
-                <button
+                <div
                   key={m.label}
-                  onClick={() => onSelect(m)}
-                  className={`flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors cursor-pointer ${
+                  className={`flex w-full items-center transition-colors ${
                     active ? "bg-neutral-800" : "hover:bg-neutral-800/60"
                   }`}
                 >
-                  <Check
-                    size={13}
-                    className={`shrink-0 ${active ? "text-emerald-400" : "text-transparent"}`}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="truncate text-sm text-neutral-100">
-                        {m.name || m.modelID}
-                      </span>
-                      {m.isDefault && (
-                        <Star size={11} className="shrink-0 fill-amber-400 text-amber-400" />
-                      )}
-                    </span>
-                    <span className="mt-0.5 flex items-center gap-2 truncate text-[10px] text-neutral-500">
-                      <span className="truncate">{m.providerName}</span>
-                      {m.context ? <span>· {fmtContext(m.context)} ctx</span> : null}
-                      {m.toolcall ? (
-                        <span className="inline-flex items-center gap-0.5">
-                          · <Wrench size={9} /> tools
+                  <button
+                    onClick={() => {
+                      onSelect(m);
+                      if ((m.variants?.length ?? 0) === 0) onClose();
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left cursor-pointer"
+                  >
+                    <Check
+                      size={13}
+                      className={`shrink-0 ${active ? "text-emerald-400" : "text-transparent"}`}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate text-sm text-neutral-100">
+                          {m.name || m.modelID}
                         </span>
-                      ) : null}
+                        {m.isDefault && (
+                          <span className="shrink-0 rounded bg-amber-400/15 px-1 py-px text-[9px] uppercase tracking-wide text-amber-300">
+                            default
+                          </span>
+                        )}
+                      </span>
+                      <span className="mt-0.5 flex items-center gap-2 truncate text-[10px] text-neutral-500">
+                        <span className="truncate">{m.providerName}</span>
+                        {m.context ? <span>· {fmtContext(m.context)} ctx</span> : null}
+                        {m.toolcall ? (
+                          <span className="inline-flex items-center gap-0.5">
+                            · <Wrench size={9} /> tools
+                          </span>
+                        ) : null}
+                      </span>
                     </span>
-                  </span>
-                  <span className="shrink-0 truncate font-mono text-[10px] text-neutral-600">
-                    {m.modelID}
-                  </span>
-                </button>
+                    <span className="shrink-0 truncate font-mono text-[10px] text-neutral-600">
+                      {m.modelID}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleBookmark(m.label)}
+                    aria-label={
+                      isBookmarked ? `Remove bookmark ${m.label}` : `Bookmark ${m.label}`
+                    }
+                    aria-pressed={isBookmarked}
+                    title={isBookmarked ? "Remove bookmark" : "Bookmark model"}
+                    className="mr-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-700 hover:text-neutral-200 cursor-pointer"
+                  >
+                    <Star
+                      size={13}
+                      className={
+                        isBookmarked ? "fill-amber-400 text-amber-400" : "text-neutral-600"
+                      }
+                    />
+                  </button>
+                </div>
               );
             })
           )}
         </div>
+
+        {selected && (selected.variants?.length ?? 0) > 0 && onSelectVariant && (
+          <div className="shrink-0 border-t border-neutral-800 px-3 py-2">
+            <div className="mb-1.5 text-[10px] uppercase tracking-wide text-neutral-500">
+              Variant
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                onClick={() => {
+                  onSelectVariant(undefined);
+                  onClose();
+                }}
+                className={`rounded-md border px-2 py-1 font-mono text-[11px] transition-colors cursor-pointer ${
+                  !selectedVariant
+                    ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-300"
+                    : "border-neutral-700 text-neutral-300 hover:bg-neutral-800"
+                }`}
+              >
+                default
+              </button>
+              {selected.variants?.map((variant) => (
+                <button
+                  key={variant}
+                  onClick={() => {
+                    onSelectVariant(variant);
+                    onClose();
+                  }}
+                  className={`rounded-md border px-2 py-1 font-mono text-[11px] transition-colors cursor-pointer ${
+                    selectedVariant === variant
+                      ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-300"
+                      : "border-neutral-700 text-neutral-300 hover:bg-neutral-800"
+                  }`}
+                >
+                  {variant}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

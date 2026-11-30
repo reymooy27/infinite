@@ -98,7 +98,7 @@ export const useSettingsStore = create<SettingsState>()(
       routerUsageBaseUrl: DEFAULT_ROUTER_USAGE_BASE_URL,
       ninerouterApiKey: "",
       ninerouterModel: "gpt-4o-mini",
-      focusMode: false,
+      focusMode: true,
       focusModeWindowId: null,
       micButtonPos: null,
       setShowTerminalShortcuts: (value) =>
@@ -122,6 +122,14 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: "infinite-settings",
+      version: 1,
+      migrate: (persisted) => {
+        const state = persisted as Partial<SettingsState> | undefined;
+        if (state && typeof state.focusMode === "boolean") {
+          return { ...state, focusMode: true };
+        }
+        return state as SettingsState;
+      },
     },
   ),
 );

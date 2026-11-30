@@ -4,6 +4,7 @@ export interface OcToolState {
   output?: string;
   error?: string;
   title?: string;
+  time?: { start?: number; end?: number };
   metadata?: { diff?: string };
 }
 

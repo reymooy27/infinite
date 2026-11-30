@@ -11,6 +11,7 @@ import { DEFAULT_ROUTER_USAGE_BASE_URL, normalizeRouterUsageBaseUrl } from "@/li
 interface SettingsPanelProps {
   currentPage: "root" | "terminal";
   onOpenTerminal: () => void;
+  onOpenSection?: (section: string) => void;
 }
 
 function ToggleRow({
@@ -56,6 +57,7 @@ function ToggleRow({
 export default function SettingsPanel({
   currentPage,
   onOpenTerminal,
+  onOpenSection,
 }: SettingsPanelProps) {
   const showTerminalShortcuts = useSettingsStore(
     (s) => s.showTerminalShortcuts,
@@ -102,32 +104,52 @@ export default function SettingsPanel({
   if (currentPage === "root") {
     return (
       <div className="space-y-2.5 p-2.5">
-        <button
-          onClick={onOpenTerminal}
-          className="flex w-full items-center justify-between rounded-lg border border-neutral-700 bg-neutral-800/70 px-3 py-2.5 text-left transition-colors cursor-pointer hover:border-neutral-600 hover:bg-neutral-800"
-        >
-          <div>
-            <div className="text-[13px] font-medium text-neutral-100">
-              Terminal
-            </div>
-            <div className="mt-0.5 text-[11px] text-neutral-400">
-              Shortcut rows, tmux controls, and terminal UI options.
-            </div>
-          </div>
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="shrink-0 text-neutral-500"
+        {[
+          {
+            title: "Projects",
+            description: "Manage project workspaces.",
+            onClick: () => onOpenSection?.("projects"),
+          },
+          {
+            title: "SSH Manager",
+            description: "Saved SSH connections and credentials.",
+            onClick: () => onOpenSection?.("ssh"),
+          },
+          {
+            title: "Terminal",
+            description:
+              "Shortcut rows, tmux controls, and terminal UI options.",
+            onClick: onOpenTerminal,
+          },
+        ].map((item) => (
+          <button
+            key={item.title}
+            onClick={item.onClick}
+            className="flex w-full items-center justify-between rounded-lg border border-neutral-700 bg-neutral-800/70 px-3 py-2.5 text-left transition-colors cursor-pointer hover:border-neutral-600 hover:bg-neutral-800"
           >
-            <path d="M9 18l6-6-6-6" />
-          </svg>
-        </button>
+            <div>
+              <div className="text-[13px] font-medium text-neutral-100">
+                {item.title}
+              </div>
+              <div className="mt-0.5 text-[11px] text-neutral-400">
+                {item.description}
+              </div>
+            </div>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0 text-neutral-500"
+            >
+              <path d="M9 18l6-6-6-6" />
+            </svg>
+          </button>
+        ))}
 
         <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 px-3 py-2.5">
           <div className="text-[13px] font-medium text-neutral-100">

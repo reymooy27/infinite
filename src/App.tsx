@@ -12,6 +12,7 @@ import CodeEditorPanel from "@/components/CodeEditorPanel";
 import NavigationBlockModal from "@/components/NavigationBlockModal";
 import NavigationIndicator from "@/components/NavigationIndicator";
 import Sidebar from "@/components/Sidebar";
+import SettingsSidebar from "@/components/SettingsSidebar";
 import ProjectSwitcher from "@/components/ProjectSwitcher";
 import WindowFrame from "@/components/WindowFrame";
 import { getVisibleSSHWindows } from "@/lib/sshWindowNavigation";
@@ -20,6 +21,7 @@ import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useTerminalSessionStore } from "@/stores/useTerminalSessionStore";
 import { useWindowStore } from "@/stores/useWindowStore";
 import { useProjectStore } from "@/stores/useProjectStore";
+import { useSSHStore } from "@/stores/useSSHStore";
 import { canvasTransform } from "@/lib/canvasTransform";
 import { getSSHMetadata } from "@/types";
 
@@ -29,14 +31,29 @@ export default function App() {
   const focusTargetId = useWindowStore((s) => s.focusTargetId);
   const fetchProjects = useProjectStore((s) => s.fetchProjects);
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
+  const activeProjectConnectionId = useProjectStore((s) => {
+    const project = s.projects.find((entry) => entry.id === s.activeProjectId);
+    return project?.connectionId ?? undefined;
+  });
+  const sshConnections = useSSHStore((s) => s.connections);
+  const fetchConnections = useSSHStore((s) => s.fetchConnections);
   const bgColor = useSettingsStore((s) => s.bgColor);
   const focusMode = useSettingsStore((s) => s.focusMode);
   const focusModeWindowId = useSettingsStore((s) => s.focusModeWindowId);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [pendingSection, setPendingSection] = useState<string | null>(null);
   const savedTransformRef = useRef<{ x: number; y: number; scale: number } | null>(null);
   const prevFocusModeRef = useRef(focusMode);
+  const openSection = (section: string) => {
+    if (section === "settings") {
+      setPendingSection(null);
+      setSettingsOpen(true);
+      return;
+    }
+    setPendingSection(section);
+  };
   const visibleSSHWindows = getVisibleSSHWindows(windows);
   const activeSSHWindow =
     visibleSSHWindows.find((win) => win.id === focusTargetId) ??
@@ -49,7 +66,9 @@ export default function App() {
     null;
   const gitConnectionId =
     activeSSHTab?.connectionId ??
-    (activeSSHWindow?.metadata?.connectionId as number | undefined);
+    (activeSSHWindow?.metadata?.connectionId as number | undefined) ??
+    activeProjectConnectionId ??
+    (sshConnections.length === 1 ? sshConnections[0].id : undefined);
   const gitSessionId =
     activeSSHWindow && activeSSHTab
       ? `${activeSSHWindow.id}-${activeSSHTab.id}`
@@ -75,6 +94,10 @@ export default function App() {
   useEffect(() => {
     fetchProjects();
   }, [fetchProjects]);
+
+  useEffect(() => {
+    void fetchConnections();
+  }, [fetchConnections]);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -174,10 +197,6 @@ export default function App() {
         if (e.key === "p" || e.key === "P") {
           e.preventDefault();
           setSwitcherOpen((prev) => !prev);
-        } else if (e.key === "o" || e.key === "O") {
-          if (!useSettingsStore.getState().focusMode) return;
-          e.preventDefault();
-          void useProjectStore.getState().toggleLastProject();
         } else if (e.key === "f" || e.key === "F") {
           e.preventDefault();
           useSettingsStore.getState().setFocusMode(!useSettingsStore.getState().focusMode);
@@ -190,16 +209,16 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-    <div className="h-[100dvh] overflow-hidden relative select-none touch-none" style={{ backgroundColor: bgColor }}>
+    <div className="h-[100dvh] overflow-hidden relative touch-none" style={{ backgroundColor: bgColor }}>
       <NavigationBlockModal />
       {showOnboarding && (
         <div className="fixed inset-0 z-[99997] bg-black/70 flex items-center justify-center p-6">
           <div className="bg-neutral-900 border border-neutral-700 rounded-2xl p-6 max-w-sm w-full space-y-4 text-center">
             <h2 className="text-lg font-semibold text-white">Welcome to Infinite</h2>
             <div className="text-sm text-neutral-400 space-y-2 text-left">
-              <p>• <strong className="text-neutral-200">Click apps</strong> in the dock to place windows on the canvas</p>
-              <p>• <strong className="text-neutral-200">Pan & zoom</strong> the infinite canvas with scroll/pinch</p>
-              <p>• <strong className="text-neutral-200">SSH</strong> — Add connections in the sidebar to open terminals</p>
+              <p>• <strong className="text-neutral-200">OpenCode</strong> is your primary workspace and starts with the active project</p>
+              <p>• <strong className="text-neutral-200">Workspace panels</strong> — switch Agent, Terminal, Git, and Code from the panel bar</p>
+              <p>• <strong className="text-neutral-200">Canvas</strong> — switch to the spatial workspace with Cmd/Ctrl+Shift+F</p>
             </div>
             <button
               onClick={() => { setShowOnboarding(false); localStorage.setItem("infinite-onboarded", "1"); }}
@@ -214,7 +233,9 @@ export default function App() {
         <FocusModeLayout
           switcherOpen={switcherOpen}
           setSwitcherOpen={setSwitcherOpen}
-          onOpenSection={(section) => setPendingSection(section)}
+          settingsOpen={settingsOpen}
+          onSettingsOpenChange={setSettingsOpen}
+          onOpenSection={openSection}
         />
       ) : (
         <>
@@ -271,7 +292,7 @@ export default function App() {
           <ProjectSwitcher
             isOpen={switcherOpen}
             onOpenChange={setSwitcherOpen}
-            onOpenSection={(section) => setPendingSection(section)}
+            onOpenSection={openSection}
           />
           <Dock />
           <GitPanel
@@ -291,6 +312,14 @@ export default function App() {
       <Sidebar
         openSection={pendingSection}
         onOpenSectionConsumed={() => setPendingSection(null)}
+      />
+      <SettingsSidebar
+        isOpen={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        onOpenSection={(section) => {
+          setSettingsOpen(false);
+          openSection(section);
+        }}
       />
     </div>
     </ErrorBoundary>

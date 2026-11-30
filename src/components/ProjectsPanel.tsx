@@ -40,10 +40,12 @@ export default function ProjectsPanel() {
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDir, setNewDir] = useState("");
+  const [newConnId, setNewConnId] = useState<number | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editDir, setEditDir] = useState("");
+  const [editConnId, setEditConnId] = useState<number | null>(null);
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
@@ -179,13 +181,15 @@ export default function ProjectsPanel() {
   const applyPickedDirectory = useCallback((directory: string) => {
     if (browserTarget === "new") {
       setNewDir(directory);
+      setNewConnId(resolvedBrowserConnectionId);
       setNewName((current) => current.trim() || projectNameFromPath(directory));
     } else {
       setEditDir(directory);
+      setEditConnId(resolvedBrowserConnectionId);
       setEditName((current) => current.trim() || projectNameFromPath(directory));
     }
     closeRemotePicker();
-  }, [browserTarget, closeRemotePicker]);
+  }, [browserTarget, resolvedBrowserConnectionId, closeRemotePicker]);
 
   const openRemotePicker = useCallback((target: PickerTarget) => {
     const initialPath = (target === "new" ? newDir : editDir).trim() || ".";
@@ -213,14 +217,15 @@ export default function ProjectsPanel() {
     setCreating(false);
     setNewName("");
     setNewDir("");
-    await createProject(name, newDir.trim() || undefined);
+    await createProject(name, newDir.trim() || undefined, newConnId);
+    setNewConnId(null);
   };
 
   const handleEditSubmit = async () => {
     if (!editingId) return;
     const name = editName.trim();
     if (!name) return;
-    await renameProject(editingId, name, editDir.trim() || "");
+    await renameProject(editingId, name, editDir.trim() || "", editConnId);
     setEditingId(null);
   };
 
@@ -230,6 +235,7 @@ export default function ProjectsPanel() {
     setEditingId(id);
     setEditName(project.name);
     setEditDir(project.directory ?? "");
+    setEditConnId(project.connectionId ?? null);
     setDeletingId(null);
   };
 

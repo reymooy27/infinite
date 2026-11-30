@@ -14,7 +14,14 @@
 
 - Commit after EVERY change, no exceptions. No partial or staged commits — commit all changes in one shot.
 - Always create feature branch for feature made and push
-- Commit message: conventional commits format, subject ≤50 chars.
+- Commit message: conventional commits format, subject ≤50 chars. PR title must also follow conventional commits (enforced by `.github/workflows/conventional-commits.yml`).
+
+### Release
+
+- Versioning driven by `release-please` from conventional commits on `master`: `fix:` → patch, `feat:` → minor, `feat!:`/`BREAKING CHANGE:` → major.
+- Push/merge to `master` triggers release-please → creates Release PR → merge Release PR → GitHub Release + git tag.
+- Docker image built & pushed to `ghcr.io/reymooy27/infinite:<tag>` + `latest` only when a new release is created (`.github/workflows/docker-release.yml`).
+- Do not bypass release-please for version bumps; let it generate changelog + tag.
 
 ### Key Files
 

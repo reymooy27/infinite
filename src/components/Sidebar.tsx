@@ -293,6 +293,9 @@ export default function Sidebar({
                       activePage === "settings-terminal" ? "terminal" : "root"
                     }
                     onOpenTerminal={() => setActivePage("settings-terminal")}
+                    onOpenSection={(section) => {
+                      if (isSidebarPage(section)) setActivePage(section);
+                    }}
                   />
                 )}
               </div>

@@ -1,10 +1,13 @@
 // @ts-nocheck
 import { useEffect, useRef, useState, useCallback } from "react";
+import { Boxes, Activity } from "lucide-react";
 import { api, API_BASE } from "@/lib/api";
 import { normalizeRouterUsageBaseUrl } from "@/lib/routerUsage";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useActivityStore, anyTerminalBusy } from "@/stores/useActivityStore";
+import { useDockerStore } from "@/stores/useDockerStore";
+import { useSysMonStore } from "@/stores/useSysMonStore";
 import type { Project } from "@/types";
 
 interface ProjectSwitcherProps {
@@ -15,7 +18,6 @@ interface ProjectSwitcherProps {
 }
 
 const SIDEBAR_SECTIONS = [
-  { id: "ssh", label: "SSH Manager", icon: "ssh" },
   { id: "settings", label: "Settings", icon: "settings" },
 ] as const;
 
@@ -376,7 +378,7 @@ export default function ProjectSwitcher({
   const handleDropdownKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       const items = nonActiveProjects;
-      const totalItems = items.length + SIDEBAR_SECTIONS.length + 2;
+      const totalItems = items.length + SIDEBAR_SECTIONS.length + 1;
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setFocusedIdx((prev) => Math.min(prev + 1, totalItems - 1));
@@ -391,10 +393,8 @@ export default function ProjectSwitcher({
           handleSwitch(items[focusedIdx].id);
         } else if (focusedIdx < usageIdx) {
           handleOpenSection(SIDEBAR_SECTIONS[focusedIdx - sectionIdx].id);
-        } else if (focusedIdx === usageIdx) {
-          handleOpenSection("usage");
         } else {
-          handleOpenSection("projects");
+          handleOpenSection("usage");
         }
       }
     },
@@ -597,37 +597,20 @@ export default function ProjectSwitcher({
                     "flex w-full items-center gap-2 px-3 py-2.5 text-left text-[12px] text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 transition-colors cursor-pointer",
                   )}
                 >
-                  {section.icon === "ssh" ? (
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="shrink-0"
-                    >
-                      <path d="M4 17l6-6-6-6" />
-                      <path d="M10 17l6-6-6-6" />
-                    </svg>
-                  ) : (
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="shrink-0"
-                    >
-                      <circle cx="12" cy="12" r="3" />
-                      <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33h.01A1.65 1.65 0 009 3.09V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51h.01a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
-                    </svg>
-                  )}
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="shrink-0"
+                  >
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33h.01A1.65 1.65 0 009 3.09V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51h.01a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
+                  </svg>
                   {section.label}
                   <svg
                     width="12"
@@ -645,6 +628,30 @@ export default function ProjectSwitcher({
                 </button>
               );
             })}
+
+            <button
+              type="button"
+              onClick={() => {
+                onOpenChange(false);
+                useDockerStore.getState().togglePanel();
+              }}
+              className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[12px] text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 transition-colors cursor-pointer"
+            >
+              <Boxes size={14} className="shrink-0" />
+              Docker Manager
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onOpenChange(false);
+                useSysMonStore.getState().togglePanel();
+              }}
+              className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[12px] text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 transition-colors cursor-pointer"
+            >
+              <Activity size={14} className="shrink-0" />
+              System Monitor
+            </button>
 
             <button
               type="button"
@@ -683,34 +690,6 @@ export default function ProjectSwitcher({
                   ))}
                 </div>
               )}
-            </button>
-
-            <button
-              role="option"
-              aria-selected={
-                focusedIdx ===
-                nonActiveProjects.length + SIDEBAR_SECTIONS.length + 1
-              }
-              onClick={() => handleOpenSection("projects")}
-              className={itemClassName(
-                nonActiveProjects.length + SIDEBAR_SECTIONS.length + 1,
-                "flex w-full items-center gap-2 border-t border-neutral-800 px-3 py-2.5 text-left text-[12px] text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 transition-colors cursor-pointer",
-              )}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="shrink-0"
-              >
-                <path d="M2 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V7z" />
-              </svg>
-              Manage projects...
             </button>
           </div>
         </div>
