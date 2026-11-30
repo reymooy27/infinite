@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.9.0](https://github.com/reymooy27/infinite/compare/infinite-v1.8.0...infinite-v1.9.0) (2026-11-30)
+
+
+### Features
+
+* add docker release workflow ([028603a](https://github.com/reymooy27/infinite/commit/028603a7df7418897e4d2cdb6fc941d60d22c8b9))
+* add docker release workflow ([cec8ce3](https://github.com/reymooy27/infinite/commit/cec8ce3d477517cee3534d3fff6f7f0119a29411))
+* agent-first workspace with settings sidebar ([1afd054](https://github.com/reymooy27/infinite/commit/1afd05449f7964addd7457f1b52b9f78939291fe))
+* **opencode:** bookmark and sort models ([70885e6](https://github.com/reymooy27/infinite/commit/70885e6dca8b0eaf35d9ee8311a96d12ce112f06))
+* **opencode:** floating pill composer ([1e172d9](https://github.com/reymooy27/infinite/commit/1e172d9b5fdcf3c99083d22dee8e000c34a952cc))
+* **opencode:** lazy start, inline model picker ([a9551aa](https://github.com/reymooy27/infinite/commit/a9551aa0c9e7ed11475fddc2b1ac8b71fc876750))
+* sort git branches by date, widen panel, richer docker stats ([3310123](https://github.com/reymooy27/infinite/commit/331012392ade93c3a91daeacce7b2b4ef62ed10e))
+* **sysmon:** cache stats per koneksi ([6c1969d](https://github.com/reymooy27/infinite/commit/6c1969dd68134bfac63e427632d47761b93c4727))
+* **sysmon:** cache stats per koneksi ([3621488](https://github.com/reymooy27/infinite/commit/3621488bd7e5f2f3cf1a899ef9a6c591b1b2288e))
+* **ui:** flat selectable agent stream ([012a6b5](https://github.com/reymooy27/infinite/commit/012a6b5abf9a61e52e3d72ad5dcb5aef2fe715d7))
+
+
+### Bug Fixes
+
+* **focus:** allow git/code panels without terminal ([645ff52](https://github.com/reymooy27/infinite/commit/645ff52c72a9386a0b88e616755176804e085b40))
+* match docker stats by short container id ([cbf4d4f](https://github.com/reymooy27/infinite/commit/cbf4d4fe814abdf81d854b7e2abf7ee305dfe0b9))
+* **opencode:** drop header, move sysmon to menu ([105f94c](https://github.com/reymooy27/infinite/commit/105f94c752cde5a97683816f838edc27907b6b0e))
+* **opencode:** move Changes into session header ([e1e6c8f](https://github.com/reymooy27/infinite/commit/e1e6c8ff91319245fc0ced635e303510b4f0f9d1))
+* **opencode:** show Changes in mobile session bar ([bd14d6a](https://github.com/reymooy27/infinite/commit/bd14d6acfa2f3cecb5c90059adaa9b06177b8966))
+* **opencode:** start server when opening model picker ([f59b5d0](https://github.com/reymooy27/infinite/commit/f59b5d0cdff9df07aa15eaeaf53418fc6bd5fde5))
+* **projects:** persist ssh connection for panels ([90e30f0](https://github.com/reymooy27/infinite/commit/90e30f0133b0f9da15f1e99adaf7bbbe8c6b6c53))
+
 ## [1.8.0](https://github.com/reymooy27/infinite/compare/infinite-v1.7.0...infinite-v1.8.0) (2026-11-05)
 
 
