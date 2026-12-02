@@ -11,6 +11,7 @@ interface CodeEditorProps {
   onSave?: () => void;
   readOnly?: boolean;
   height?: string;
+  startEditing?: boolean;
 }
 
 const LANGUAGE_MAP: Record<string, string> = {
@@ -97,6 +98,7 @@ export default function CodeEditor({
   onSave,
   readOnly = false,
   height = "100%",
+  startEditing = false,
 }: CodeEditorProps) {
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<any>(null);
@@ -125,6 +127,12 @@ export default function CodeEditor({
   // On mobile the editor starts read-only so tapping/scrolling to read code
   // doesn't summon the on-screen keyboard. Tapping "Edit" opts into typing.
   const [mobileEdit, setMobileEdit] = useState(false);
+  useEffect(() => {
+    if (startEditing) {
+      setMobileEdit(true);
+      if (mounted) editorRef.current?.focus();
+    }
+  }, [startEditing, mounted]);
   const effectiveReadOnly = readOnly || (isMobile && !mobileEdit);
 
   // Monaco keeps a hidden <textarea class="inputarea"> that steals focus on tap;

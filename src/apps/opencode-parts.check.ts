@@ -5,6 +5,7 @@ import {
   buildMentionParts,
   collectSessionDiffs,
   extractLastTodos,
+  FILE_PATH_RE,
   ocErrorMessage,
   upsertInfoIn,
   upsertPartIn,
@@ -111,5 +112,16 @@ assert.equal(ocErrorMessage({ name: "ApiError", data: { message: "Request timed 
 assert.equal(ocErrorMessage({ name: "MessageAbortedError" }), "MessageAbortedError");
 assert.equal(ocErrorMessage("boom"), null);
 assert.equal(ocErrorMessage(undefined), null);
+
+// FILE_PATH_RE: real file paths match, prose/dirs/URLs do not
+assert.ok(FILE_PATH_RE.test("src/apps/OpenCode.tsx"));
+assert.ok(FILE_PATH_RE.test("./package.json"));
+assert.ok(FILE_PATH_RE.test("opencode-parts.ts"));
+assert.ok(FILE_PATH_RE.test("server/prisma/schema.prisma"));
+assert.ok(!FILE_PATH_RE.test("v1.2"));
+assert.ok(!FILE_PATH_RE.test("example.com"));
+assert.ok(!FILE_PATH_RE.test("just prose here"));
+assert.ok(!FILE_PATH_RE.test("src/apps/"));
+assert.ok(!FILE_PATH_RE.test("README.docx"));
 
 console.log("opencode-parts: all checks passed");
