@@ -2015,11 +2015,12 @@ export default function OpenCode({
         </div>
 
         {/* Thread + composer */}
-        <div className="relative flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="relative flex min-h-0 flex-1 flex-col">
           <div
             ref={scrollRef}
             onScroll={handleScroll}
-            className="flex-1 select-text touch-auto space-y-3 overflow-y-auto overflow-x-hidden px-3 py-2.5"
+            className="min-h-0 flex-1 select-text touch-auto space-y-3 overflow-y-auto overflow-x-hidden px-3 py-2.5"
           >
             {statusLoading && !running ? (
               <div className="flex h-full items-center justify-center gap-2 text-sm text-neutral-500">
@@ -2069,6 +2070,7 @@ export default function OpenCode({
               <ArrowDown size={14} />
             </button>
           )}
+          </div>
 
           {activeSessionId && todos.length > 0 && (
             <details open className="shrink-0 border-t border-neutral-800 bg-neutral-900/95">
