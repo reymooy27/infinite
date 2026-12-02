@@ -5,6 +5,7 @@ import hljs from "highlight.js/lib/common";
 import "highlight.js/styles/github-dark.css";
 import {
   AlertCircle,
+  ArrowDown,
   ArrowUp,
   Check,
   CheckCircle2,
@@ -21,6 +22,7 @@ import {
   Mic,
   Plus,
   Square,
+  SquarePen,
   Trash2,
   X,
 } from "lucide-react";
@@ -28,6 +30,7 @@ import { api, API_BASE } from "@/lib/api";
 import { clip, notify } from "@/lib/notify";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
+import { useCodeEditorStore } from "@/stores/useCodeEditorStore";
 import ModelPicker from "@/components/ModelPicker";
 import SessionPicker, { type PickableSession } from "@/components/SessionPicker";
 import VoiceInputOverlay from "@/components/VoiceInputOverlay";
@@ -36,6 +39,7 @@ import {
   buildMentionParts,
   collectSessionDiffs,
   extractLastTodos,
+  FILE_PATH_RE,
   ocErrorMessage,
   upsertInfoIn,
   upsertPartIn,
@@ -236,6 +240,28 @@ function SessionDiff({
               <span className="text-emerald-300">+{d.additions}</span>{" "}
               <span className="text-rose-300">-{d.deletions}</span>
             </span>
+            <button
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openFileInEditor(d.file);
+              }}
+              title={`Open ${display} in editor`}
+              className="flex shrink-0 items-center gap-1 rounded border border-neutral-700 px-1.5 py-0.5 text-[10px] normal-case text-neutral-300 transition-colors hover:bg-neutral-800 hover:text-white cursor-pointer"
+            >
+              <FileText size={10} /> Open
+            </button>
+            <button
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openFileInEditor(d.file, true);
+              }}
+              title={`Edit ${display} in editor`}
+              className="flex shrink-0 items-center gap-1 rounded border border-neutral-700 px-1.5 py-0.5 text-[10px] normal-case text-neutral-300 transition-colors hover:bg-neutral-800 hover:text-white cursor-pointer"
+            >
+              <SquarePen size={10} /> Edit
+            </button>
           </summary>
           {d.edits.map((e, i) => (
             <div key={`${e.messageID}_${i}`}>
@@ -280,23 +306,68 @@ function nodeText(node: unknown): string {
   return nodeText((node as { props?: { children?: unknown } })?.props?.children);
 }
 
-function copyText(raw: string, done: () => void) {
-  const fallback = () => {
+export function openFileInEditor(path: string, edit = false) {
+  const focusBridge = (window as any).__openWorkspaceFile;
+  if (focusBridge) focusBridge();
+  else useCodeEditorStore.getState().openPanel();
+  const tryOpen = (tries = 0) => {
+    const fn = (window as any).__focusExplorerOpenFile;
+    if (fn) fn(path, { edit });
+    else if (tries < 20) setTimeout(() => tryOpen(tries + 1), 50);
+  };
+  tryOpen();
+}
+
+function FilePathChip({ path }: { path: string }) {
+  return (
+    <button
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openFileInEditor(path);
+      }}
+      title={`Open ${path} in editor`}
+      className="inline-flex max-w-full cursor-pointer items-baseline gap-1 rounded bg-neutral-800/80 px-1 font-mono text-[0.85em] text-sky-300 transition-colors hover:bg-neutral-700 hover:text-sky-200"
+    >
+      <span className="truncate">{path}</span>
+    </button>
+  );
+}
+
+function copyText(raw: string, done: () => void, failed?: () => void) {
+  const legacy = () => {
+    // execCommand needs the textarea focused and selected; on iOS it also
+    // requires an explicit range. Report real success — a silent failure is
+    // what made pasted output come out empty.
     const ta = document.createElement("textarea");
     ta.value = raw;
+    ta.setAttribute("readonly", "");
     ta.style.position = "fixed";
-    ta.style.opacity = "0";
+    ta.style.top = "0";
+    ta.style.left = "-9999px";
     document.body.appendChild(ta);
+    const sel = document.getSelection();
+    const saved = sel?.rangeCount ? sel.getRangeAt(0) : null;
     ta.focus();
     ta.select();
-    document.execCommand("copy");
+    ta.setSelectionRange(0, raw.length);
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
     ta.remove();
-    done();
+    if (saved && sel) {
+      sel.removeAllRanges();
+      sel.addRange(saved);
+    }
+    ok ? done() : failed?.();
   };
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(raw).then(done, fallback);
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(raw).then(done, legacy);
   } else {
-    fallback();
+    legacy();
   }
 }
 
@@ -353,7 +424,21 @@ const PartView = memo(function PartView({ part, isUser = false }: { part: OcPart
         className={`markdown-body select-text leading-relaxed ${isUser ? "text-[#FFC799]" : "text-neutral-200"}`}
         style={{ fontSize: `${chatFontSize}px` }}
       >
-        <Markdown remarkPlugins={[remarkGfm]} components={{ pre: CodePre }}>
+        <Markdown
+          remarkPlugins={[remarkGfm]}
+          components={{
+            pre: CodePre,
+            code: ({ node: _n, className, children, ...props }) => {
+              if (className?.startsWith("language-")) return <code className={className} {...props}>{children}</code>;
+              const text = String(children ?? "").replace(/\n$/, "");
+              return FILE_PATH_RE.test(text) ? (
+                <FilePathChip path={text} />
+              ) : (
+                <code className={className} {...props}>{children}</code>
+              );
+            },
+          }}
+        >
           {part.text ?? ""}
         </Markdown>
       </div>
@@ -378,7 +463,13 @@ const PartView = memo(function PartView({ part, isUser = false }: { part: OcPart
         }`}
       >
         <FileText size={12} className="shrink-0" />
-        <span className="min-w-0 truncate">{part.filename ?? "file"}</span>
+        <button
+          onClick={() => openFileInEditor(part.filename ?? "")}
+          title={`Open ${part.filename ?? "file"} in editor`}
+          className="min-w-0 cursor-pointer truncate underline-offset-2 hover:underline"
+        >
+          {part.filename ?? "file"}
+        </button>
         {part.mime && <span className="shrink-0 text-neutral-500">{part.mime}</span>}
       </div>
     );
@@ -1686,10 +1777,21 @@ export default function OpenCode({
     if (activeSessionId) void fetchMessages(projectId, activeSessionId);
   };
 
+  const [scrolledUp, setScrolledUp] = useState(false);
+
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
     stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    setScrolledUp(!stickRef.current);
+  };
+
+  const scrollToBottom = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickRef.current = true;
+    setScrolledUp(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1911,7 +2013,7 @@ export default function OpenCode({
         </div>
 
         {/* Thread + composer */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-w-0 flex-1 flex-col">
           <div
             ref={scrollRef}
             onScroll={handleScroll}
@@ -1955,6 +2057,16 @@ export default function OpenCode({
               </>
             )}
           </div>
+
+          {scrolledUp && (
+            <button
+              onClick={scrollToBottom}
+              title="Scroll to bottom"
+              className="absolute bottom-2 right-4 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-neutral-700 bg-neutral-800/90 text-neutral-300 shadow-lg transition-colors hover:bg-neutral-700 hover:text-white cursor-pointer"
+            >
+              <ArrowDown size={14} />
+            </button>
+          )}
 
           {activeSessionId && todos.length > 0 && (
             <details open className="shrink-0 border-t border-neutral-800 bg-neutral-900/95">

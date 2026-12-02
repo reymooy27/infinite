@@ -116,6 +116,18 @@ export default function FocusModeLayout({
     void fetchConnections();
   }, [fetchConnections]);
 
+  // Agent output file links call this to bring the code panel forward; the
+  // explorer's own __focusExplorerOpenFile hook then opens the exact path.
+  useEffect(() => {
+    (window as any).__openWorkspaceFile = () => {
+      setInitialFilePath(null);
+      setWorkspacePanel("code");
+    };
+    return () => {
+      delete (window as any).__openWorkspaceFile;
+    };
+  }, []);
+
   const sshWindows = getVisibleSSHWindows(windows);
   const activeWindow =
     sshWindows.find((w) => w.id === focusModeWindowId) ?? sshWindows[0] ?? null;
