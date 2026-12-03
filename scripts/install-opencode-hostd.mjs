@@ -72,9 +72,11 @@ log(`opencode binary -> ${opencodeBin}`);
 const unitName = "infinite-opencode-hostd.service";
 const unitDir = path.join(os.homedir(), ".config", "systemd", "user");
 fs.mkdirSync(unitDir, { recursive: true });
+// The unit execs this launcher, which resolves node at start; never bake an
+// absolute node path into the unit (it goes stale on node upgrade/switch).
+fs.chmodSync(path.join(root, "hostd", "run-hostd.sh"), 0o755);
 const unit = fs
   .readFileSync(path.join(root, "hostd", unitName), "utf8")
-  .replaceAll("__NODE_BIN__", process.execPath)
   .replaceAll("__REPO_ROOT__", root)
   .replaceAll("__OPENCODE_DIR__", path.dirname(opencodeBin));
 fs.writeFileSync(path.join(unitDir, unitName), unit);
@@ -83,6 +85,20 @@ ok(run("systemctl", ["--user", "daemon-reload"])) ||
   die("systemctl --user unavailable — the daemon needs a Linux systemd user session");
 ok(run("systemctl", ["--user", "enable", "--now", unitName])) || die("systemctl --user enable --now failed");
 log("daemon enabled + started");
+
+// Fail loud here if the unit can't actually stay up (missing node, bad path),
+// instead of surfacing later as "opencode host daemon unreachable".
+let active = false;
+for (let i = 0; i < 20 && !active; i++) {
+  active = ok(run("systemctl", ["--user", "is-active", "--quiet", unitName]));
+  if (!active) await new Promise((r) => setTimeout(r, 300));
+}
+if (!active) {
+  const j = run("journalctl", ["--user", "-u", unitName, "-n", "20", "--no-pager"]);
+  process.stderr.write(j.stdout || j.stderr || "");
+  die(`daemon failed to stay running — see 'journalctl --user -u ${unitName}'`);
+}
+log("daemon is active");
 
 const envPath = path.join(root, ".env");
 let lines = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf8").split("\n") : [];

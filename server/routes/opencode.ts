@@ -17,6 +17,9 @@ const KILL_GRACE_MS = 5_000;
 const HOSTD_URL = (process.env.OPENCODE_HOSTD_URL || "").replace(/\/+$/, "");
 const HOSTD_TOKEN = String(process.env["OPENCODE_HOSTD" + "_TOKEN"] ?? "");
 const DAEMON_TIMEOUT_MS = 90_000;
+const HOSTD_UNREACHABLE =
+  `opencode host daemon unreachable at ${HOSTD_URL} — is the host daemon running? ` +
+  `on the host run "npm run setup:opencode" and restart the server`;
 
 const remotePorts = new Map<string, number>();
 
@@ -177,7 +180,7 @@ router.post("/:projectId/start", async (req, res) => {
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         logger.error("[OpenCode] host daemon unreachable", { url: HOSTD_URL, error: message });
-        res.status(502).json({ error: `opencode host daemon unreachable at ${HOSTD_URL}` });
+        res.status(502).json({ error: HOSTD_UNREACHABLE });
       }
       return;
     }
@@ -291,7 +294,7 @@ router.get("/:projectId/status", async (req, res) => {
       else remotePorts.delete(id);
       res.json({ running, port });
     } catch {
-      res.status(502).json({ error: "opencode host daemon unreachable" });
+      res.status(502).json({ error: HOSTD_UNREACHABLE });
     }
     return;
   }
