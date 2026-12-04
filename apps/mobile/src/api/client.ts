@@ -13,11 +13,16 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
+async function request<T>(
+  path: string,
+  options?: RequestInit,
+  timeoutMs = TIMEOUT_MS,
+): Promise<T> {
   const url = `${getApiBase()}${path}`;
   const method = options?.method ?? "GET";
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer =
+    timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
   const started = Date.now();
   console.log(`[api] -> ${method} ${url}`);
   try {
@@ -41,32 +46,44 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     if (e instanceof ApiError) throw e;
     const reason =
       e instanceof Error && e.name === "AbortError"
-        ? `timed out after ${TIMEOUT_MS}ms`
+        ? `timed out after ${timeoutMs}ms`
         : e instanceof Error
           ? e.message
           : String(e);
     console.log(`[api] !! ${method} ${url} -- ${reason}`);
     throw e;
   } finally {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
   }
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, body?: unknown) =>
-    request<T>(path, {
-      method: "POST",
-      body: body ? JSON.stringify(body) : undefined,
-    }),
-  patch: <T>(path: string, body?: unknown) =>
-    request<T>(path, {
-      method: "PATCH",
-      body: body ? JSON.stringify(body) : undefined,
-    }),
-  delete: <T>(path: string, body?: unknown) =>
-    request<T>(path, {
-      method: "DELETE",
-      body: body ? JSON.stringify(body) : undefined,
-    }),
+  get: <T>(path: string, timeoutMs?: number) => request<T>(path, undefined, timeoutMs),
+  post: <T>(path: string, body?: unknown, timeoutMs?: number) =>
+    request<T>(
+      path,
+      {
+        method: "POST",
+        body: body ? JSON.stringify(body) : undefined,
+      },
+      timeoutMs,
+    ),
+  patch: <T>(path: string, body?: unknown, timeoutMs?: number) =>
+    request<T>(
+      path,
+      {
+        method: "PATCH",
+        body: body ? JSON.stringify(body) : undefined,
+      },
+      timeoutMs,
+    ),
+  delete: <T>(path: string, body?: unknown, timeoutMs?: number) =>
+    request<T>(
+      path,
+      {
+        method: "DELETE",
+        body: body ? JSON.stringify(body) : undefined,
+      },
+      timeoutMs,
+    ),
 };

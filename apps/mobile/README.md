@@ -30,6 +30,8 @@ Empty → auto-uses the Metro packager host on port `7891`.
 
 ## Status
 
-Scaffold. Wiring in place: REST client, `/ws/ssh` socket, store, navigation,
-per-feature screens. Integration pending: `expo-libghostty` terminal surface
-(seam in `src/terminal/TerminalView.tsx`), OpenCode SSE chat, CodeMirror editor.
+Wiring in place: REST client, `/ws/ssh` socket, store, navigation, per-feature
+screens. Agent tab is live: OpenCode chat over SSE (sessions, streaming,
+permissions, questions, plan, model picker, slash commands, @mentions, session
+diff). Integration pending: `expo-libghostty` terminal surface (seam in
+`src/terminal/TerminalView.tsx`), CodeMirror editor.

@@ -56,6 +56,7 @@ export default function ProjectsScreen() {
     <ScrollView
       contentContainerStyle={styles.list}
       keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
     >
       <Pressable
         onPress={() => setShowForm((v) => !v)}

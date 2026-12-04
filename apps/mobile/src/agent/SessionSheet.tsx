@@ -1,0 +1,183 @@
+import { Ionicons } from "@expo/vector-icons";
+import { useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { Sheet } from "@/components/Sheet";
+import { theme } from "@/theme";
+import { relTime, type OcSession } from "./opencode";
+
+interface SessionSheetProps {
+  visible: boolean;
+  onClose: () => void;
+  sessions: OcSession[];
+  busy: Record<string, boolean>;
+  activeId: string | null;
+  loading?: boolean;
+  onSelect: (id: string) => void;
+  onNew: () => void;
+  onDelete: (id: string) => void;
+}
+
+export function SessionSheet({
+  visible,
+  onClose,
+  sessions,
+  busy,
+  activeId,
+  loading = false,
+  onSelect,
+  onNew,
+  onDelete,
+}: SessionSheetProps) {
+  const listRef = useRef<any>(null);
+  const [query, setQuery] = useState("");
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return sessions;
+    return sessions.filter((s) => (s.title ?? "").toLowerCase().includes(q));
+  }, [sessions, query]);
+
+  return (
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      detents={[0.7, 0.95]}
+      scrollableRef={listRef}
+    >
+      <View style={styles.container}>
+        <View style={styles.header}>
+          <Text style={styles.title}>Sessions</Text>
+          <Pressable style={styles.newBtn} onPress={onNew} hitSlop={8}>
+            <Ionicons name="add" size={16} color={theme.fg} />
+            <Text style={styles.newText}>New</Text>
+          </Pressable>
+          <Pressable onPress={onClose} hitSlop={10} style={styles.close}>
+            <Ionicons name="close" size={18} color={theme.fgDim} />
+          </Pressable>
+        </View>
+
+        <View style={styles.search}>
+          <Ionicons name="search" size={14} color={theme.fgDim} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder={`Search ${sessions.length} sessions…`}
+            placeholderTextColor={theme.fgDim}
+            style={styles.searchInput}
+          />
+        </View>
+
+        <ScrollView
+          ref={listRef}
+          style={styles.list}
+          contentContainerStyle={styles.listBody}
+        >
+          {filtered.length === 0 ? (
+            <View style={styles.empty}>
+              {loading ? (
+                <ActivityIndicator color={theme.fgDim} />
+              ) : (
+                <Text style={styles.emptyText}>
+                  {sessions.length === 0 ? "No sessions yet." : "No match."}
+                </Text>
+              )}
+            </View>
+          ) : (
+            filtered.map((s) => {
+              const active = s.id === activeId;
+              return (
+                <View key={s.id} style={[styles.row, active && styles.rowActive]}>
+                  <Pressable style={styles.rowMain} onPress={() => onSelect(s.id)}>
+                    {busy[s.id] ? (
+                      <ActivityIndicator size="small" color={theme.accent} />
+                    ) : (
+                      <Ionicons
+                        name={active ? "checkmark" : "chatbubble-outline"}
+                        size={14}
+                        color={active ? theme.ok : theme.fgDim}
+                      />
+                    )}
+                    <View style={styles.rowText}>
+                      <Text style={styles.rowTitle} numberOfLines={1}>
+                        {s.title || "Untitled"}
+                      </Text>
+                      <Text style={styles.rowMeta}>
+                        {relTime(s.time?.updated ?? s.time?.created)}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => onDelete(s.id)}
+                    hitSlop={10}
+                    style={styles.delete}
+                  >
+                    <Ionicons name="trash-outline" size={15} color={theme.fgDim} />
+                  </Pressable>
+                </View>
+              );
+            })
+          )}
+        </ScrollView>
+      </View>
+    </Sheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, paddingHorizontal: theme.pad },
+  header: { flexDirection: "row", alignItems: "center", gap: 10, paddingBottom: 10 },
+  title: { color: theme.fg, fontSize: 16, fontWeight: "700", flex: 1 },
+  newBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.radius,
+    backgroundColor: theme.bgElevated,
+  },
+  newText: { color: theme.fg, fontSize: 12, fontWeight: "600" },
+  close: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 10,
+    borderRadius: theme.radius,
+    backgroundColor: theme.bg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+    marginBottom: 8,
+  },
+  searchInput: { flex: 1, color: theme.fg, paddingVertical: 8, fontSize: 14 },
+  list: { flex: 1 },
+  listBody: { paddingBottom: 24, gap: 4 },
+  empty: { paddingVertical: 32, alignItems: "center" },
+  emptyText: { color: theme.fgDim, fontSize: 13 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: theme.radius,
+  },
+  rowActive: { backgroundColor: `${theme.accent}1f` },
+  rowMain: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+  },
+  rowText: { flex: 1 },
+  rowTitle: { color: theme.fg, fontSize: 14 },
+  rowMeta: { color: theme.fgDim, fontSize: 11, marginTop: 2 },
+  delete: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+});

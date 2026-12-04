@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Linking,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -393,9 +395,14 @@ export default function GitScreen() {
         </Pressable>
       }
     >
-      <View style={styles.flex}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
         <ScrollView
           contentContainerStyle={styles.content}
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
               refreshing={loading}
@@ -701,7 +708,7 @@ export default function GitScreen() {
             </Pressable>
           </View>
         )}
-      </View>
+      </KeyboardAvoidingView>
 
       <BranchPickerModal
         visible={branchOpen}

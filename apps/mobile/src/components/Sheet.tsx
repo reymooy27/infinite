@@ -1,5 +1,5 @@
 import { type SheetDetent, TrueSheet } from "@lodev09/react-native-true-sheet";
-import { type ReactNode, useCallback, useEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef } from "react";
 import { theme } from "@/theme";
 
 export interface SheetProps {
@@ -7,9 +7,16 @@ export interface SheetProps {
   onClose: () => void;
   children: ReactNode;
   detents: SheetDetent[];
+  scrollableRef?: RefObject<any>;
 }
 
-export function Sheet({ visible, onClose, children, detents }: SheetProps) {
+export function Sheet({
+  visible,
+  onClose,
+  children,
+  detents,
+  scrollableRef,
+}: SheetProps) {
   const ref = useRef<TrueSheet>(null);
   const presented = useRef(false);
 
@@ -39,6 +46,7 @@ export function Sheet({ visible, onClose, children, detents }: SheetProps) {
       backgroundColor={theme.bgAlt}
       dimColor="#000000"
       style={{ flex: 1 }}
+      scrollableRef={scrollableRef}
       onDidDismiss={handleDidDismiss}
     >
       {children}

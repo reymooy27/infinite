@@ -38,6 +38,7 @@ export default function SettingsScreen() {
     <ScrollView
       contentContainerStyle={styles.body}
       keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
     >
       <Text style={styles.label}>Server API URL</Text>
       <TextInput
