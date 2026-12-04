@@ -366,6 +366,7 @@ export default function FileExplorer({
   const [diffMode, setDiffMode] = useState(false);
   const [headContent, setHeadContent] = useState<string | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
+  const [startEditing, setStartEditing] = useState(false);
   // Recently-opened file paths (most-recent first) for the mobile quick-switch
   // strip. ponytail: in-memory only, capped at 6 — add persistence when needed.
   const [recentFiles, setRecentFiles] = useState<string[]>([]);
@@ -451,6 +452,7 @@ export default function FileExplorer({
       setEditContent(null);
       setDiffMode(false);
       setHeadContent(null);
+      setStartEditing(false);
       setRecentFiles((prev) => [path, ...prev.filter((p) => p !== path)].slice(0, 6));
 
       try {
@@ -954,7 +956,13 @@ export default function FileExplorer({
   // Expose fetchFile for git panel integration
   useEffect(() => {
     if (!open) return;
-    (window as any).__focusExplorerOpenFile = fetchFile;
+    (window as any).__focusExplorerOpenFile = (
+      path: string,
+      opts?: { edit?: boolean },
+    ) => {
+      void fetchFile(path);
+      if (opts?.edit) setStartEditing(true);
+    };
     return () => {
       delete (window as any).__focusExplorerOpenFile;
     };
@@ -1378,6 +1386,7 @@ export default function FileExplorer({
                     value={editContent ?? openFile.content}
                     onChange={(val) => setEditContent(val)}
                     onSave={saveFile}
+                    startEditing={startEditing}
                   />
                 </div>
               )}

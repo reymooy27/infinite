@@ -225,3 +225,8 @@ export function collectSessionDiffs(messages: OcMessageEntry[]): SessionFileDiff
   }
   return [...byFile.values()];
 }
+
+// Inline-code in agent output that names a file is made clickable. Anchored +
+// extension allow-list so prose like "v1.2" or "example.com" is not a match.
+export const FILE_PATH_RE =
+  /^(?:\.{1,2}\/)?(?:[\w@.-]+\/)*[\w@.-]+\.(?:ts|tsx|js|jsx|mjs|cjs|json|md|mdx|css|scss|html|py|go|rs|sh|bash|yml|yaml|toml|env|prisma|sql|svg|txt|lock)$/i;
