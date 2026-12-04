@@ -83,6 +83,14 @@ export function useFileTree(projectId: string | null, connectionId: number | nul
     [children, loadDir],
   );
 
+  const setExpandedPaths = useCallback(
+    (paths: string[]) => {
+      setExpanded(new Set(paths));
+      for (const path of paths) void loadDir(path, true);
+    },
+    [loadDir],
+  );
+
   const reload = useCallback(
     (path: string) => {
       void loadDir(path, true);
@@ -137,6 +145,7 @@ export function useFileTree(projectId: string | null, connectionId: number | nul
     error,
     ready,
     toggleDir,
+    setExpandedPaths,
     reload,
     refresh,
     createEntry,

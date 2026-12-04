@@ -33,5 +33,8 @@ Empty → auto-uses the Metro packager host on port `7891`.
 Wiring in place: REST client, `/ws/ssh` socket, store, navigation, per-feature
 screens. Agent tab is live: OpenCode chat over SSE (sessions, streaming,
 permissions, questions, plan, model picker, slash commands, @mentions, session
-diff). Integration pending: `expo-libghostty` terminal surface (seam in
-`src/terminal/TerminalView.tsx`), CodeMirror editor.
+diff). Code tab is live: lazy file tree (search, create/rename/delete), a
+CodeMirror 6 editor in a WebView (`npm run build:editor` regenerates
+`src/code/editorHtml.ts`), git diff overlay, and persisted session. Integration
+pending: `expo-libghostty` terminal surface (seam in
+`src/terminal/TerminalView.tsx`).

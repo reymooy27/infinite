@@ -1,6 +1,6 @@
 import type { FileEntry } from "@infinite/shared";
 import { Ionicons } from "@expo/vector-icons";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -22,6 +22,7 @@ import {
   type FileRow,
 } from "@/code/tree";
 import { useFileTree } from "@/code/useFileTree";
+import { loadCodeSession, saveCodeSession } from "@/code/session";
 import { DiffView } from "@/git/DiffView";
 import { Screen } from "@/components/Screen";
 import { Sheet } from "@/components/Sheet";
@@ -53,6 +54,7 @@ export default function CodeScreen() {
     error,
     ready,
     toggleDir,
+    setExpandedPaths,
     refresh,
     createEntry,
     renameEntry,
@@ -78,6 +80,11 @@ export default function CodeScreen() {
 
   const [menuRow, setMenuRow] = useState<FileRow | null>(null);
   const [prompt, setPrompt] = useState<PromptState | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  const restoredRef = useRef<string | null>(null);
+  const connectionIdRef = useRef(connectionId);
+  connectionIdRef.current = connectionId;
 
   const active = query.trim().length >= 2;
 
@@ -116,6 +123,54 @@ export default function CodeScreen() {
         : flattenTree(children, expanded, loading, ignored),
     [active, searchResults, query, children, expanded, loading, ignored],
   );
+
+  useEffect(() => {
+    if (!projectId) {
+      restoredRef.current = null;
+      setHydrated(true);
+      return;
+    }
+    if (restoredRef.current === projectId) return;
+    restoredRef.current = projectId;
+    setHydrated(false);
+    let live = true;
+    void loadCodeSession(projectId).then(async (s) => {
+      if (!live) return;
+      if (s.expanded.length > 0) setExpandedPaths(s.expanded);
+      if (s.openPath) {
+        try {
+          const res = await filesApi.read(
+            projectId,
+            s.openPath,
+            connectionIdRef.current,
+          );
+          if (live) {
+            const value = s.buffer != null ? s.buffer : res.content;
+            setOpenFile({ path: s.openPath, original: res.content, value });
+          }
+        } catch {
+          // path from a previous session no longer exists
+        }
+      }
+      if (live) setHydrated(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [projectId, setExpandedPaths]);
+
+  useEffect(() => {
+    if (!projectId || !hydrated) return;
+    const timer = setTimeout(() => {
+      void saveCodeSession(projectId, {
+        openPath: openFile?.path ?? null,
+        buffer:
+          openFile && openFile.value !== openFile.original ? openFile.value : null,
+        expanded: [...expanded],
+      });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [projectId, hydrated, openFile, expanded]);
 
   const openPath = useCallback(
     async (path: string) => {
