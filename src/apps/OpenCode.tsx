@@ -952,8 +952,6 @@ export default function OpenCode({
     setSessionBusy({});
     setError(null);
     setNotice(null);
-    setSelectedModel(null);
-    setSelectedVariant(undefined);
     setTodos([]);
     setFiles([]);
     setMentions([]);
