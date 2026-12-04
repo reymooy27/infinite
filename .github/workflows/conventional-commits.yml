@@ -3,8 +3,6 @@ name: Conventional Commits
 on:
   pull_request:
     types: [opened, reopened, edited, synchronize]
-  push:
-    branches: [master]
 
 jobs:
   conventional-commits:
