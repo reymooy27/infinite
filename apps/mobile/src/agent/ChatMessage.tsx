@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { CopyButton } from "@/components/CopyButton";
 import { theme } from "@/theme";
 import { Markdown } from "./Markdown";
 import {
@@ -187,6 +188,11 @@ export function ChatMessage({
   const isUser = entry.info.role === "user";
   const blocks = groupBlocks(entry.parts);
   const error = isUser ? null : entry.info.error;
+  const copyText = entry.parts
+    .filter((p) => p.type === "text")
+    .map((p) => p.text ?? "")
+    .filter(Boolean)
+    .join("\n\n");
   return (
     <View style={isUser ? styles.userRow : styles.assistantRow}>
       <View style={isUser ? styles.userBubble : undefined}>
@@ -221,6 +227,11 @@ export function ChatMessage({
           </View>
         ) : null}
       </View>
+      {copyText ? (
+        <View style={[styles.copyRow, isUser && styles.copyRowUser]}>
+          <CopyButton text={copyText} label="Copy" />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -278,7 +289,12 @@ const styles = StyleSheet.create({
   },
   reasoningText: { color: theme.fgDim, fontSize: 12, fontStyle: "italic" },
   fileChipRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  fileChip: { color: theme.accent, fontFamily: theme.mono, fontSize: 12 },
+  fileChip: {
+    color: theme.accent,
+    fontFamily: theme.mono,
+    fontSize: 12,
+    flexShrink: 1,
+  },
   errorBox: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -291,4 +307,6 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   errorText: { color: theme.danger, fontSize: 12, flex: 1 },
+  copyRow: { marginTop: 4, alignItems: "flex-start" },
+  copyRowUser: { alignItems: "flex-end" },
 });

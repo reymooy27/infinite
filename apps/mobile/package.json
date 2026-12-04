@@ -15,6 +15,7 @@
     "@lodev09/react-native-true-sheet": "^4.2.0",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.1",
+    "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
     "expo-dev-client": "~58.0.22",
     "expo-libghostty": "^0.8.1",

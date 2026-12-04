@@ -1,5 +1,6 @@
 import { type ReactNode, useMemo } from "react";
-import { Linking, StyleSheet, Text, View } from "react-native";
+import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
+import { CopyButton } from "@/components/CopyButton";
 import { theme } from "@/theme";
 import { parseInline, parseMarkdown, type InlineNode } from "./markdown";
 import { FILE_PATH_RE } from "./opencode";
@@ -81,10 +82,15 @@ export function Markdown({
         if (b.type === "code") {
           return (
             <View key={i} style={styles.code}>
-              {b.lang ? <Text style={styles.codeLang}>{b.lang}</Text> : null}
-              <Text style={styles.codeText} selectable>
-                {b.text}
-              </Text>
+              <View style={styles.codeHead}>
+                <Text style={styles.codeLang}>{b.lang || "code"}</Text>
+                <CopyButton text={b.text} />
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <Text style={styles.codeText} selectable>
+                  {b.text}
+                </Text>
+              </ScrollView>
             </View>
           );
         }
@@ -106,7 +112,7 @@ export function Markdown({
               <Text style={[styles.marker, { color }]}>
                 {b.type === "ordered" ? `${b.num}.` : "•"}
               </Text>
-              <Text selectable style={[styles.body, { color }]}>
+              <Text selectable style={[styles.body, styles.liBody, { color }]}>
                 {renderInline(parseInline(b.text), color, onOpenFile)}
               </Text>
             </View>
@@ -152,6 +158,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#1b1b1b",
   },
   liRow: { flexDirection: "row", gap: 8, paddingLeft: 2 },
+  liBody: { flex: 1 },
   marker: { fontSize: 15, lineHeight: 22, minWidth: 16 },
   quote: {
     borderLeftWidth: 2,
@@ -165,11 +172,17 @@ const styles = StyleSheet.create({
     borderColor: theme.border,
     borderRadius: 8,
     padding: 10,
+    overflow: "hidden",
+  },
+  codeHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 6,
   },
   codeLang: {
     color: theme.fgDim,
     fontSize: 10,
-    marginBottom: 6,
     textTransform: "uppercase",
     letterSpacing: 1,
   },

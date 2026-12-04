@@ -1,5 +1,6 @@
 import { type SheetDetent, TrueSheet } from "@lodev09/react-native-true-sheet";
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef } from "react";
+import { StyleSheet } from "react-native";
 import { theme } from "@/theme";
 
 export interface SheetProps {
@@ -41,11 +42,12 @@ export function Sheet({
     <TrueSheet
       ref={ref}
       detents={detents}
+      lazy={false}
       cornerRadius={16}
       grabber
       backgroundColor={theme.bgAlt}
       dimColor="#000000"
-      style={{ flex: 1 }}
+      style={styles.fill}
       scrollableRef={scrollableRef}
       onDidDismiss={handleDidDismiss}
     >
@@ -53,3 +55,7 @@ export function Sheet({
     </TrueSheet>
   );
 }
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+});
