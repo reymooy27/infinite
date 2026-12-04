@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.1](https://github.com/reymooy27/infinite/compare/infinite-v1.10.0...infinite-v1.10.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **master:** show delete session button on mobile ([a3e3e60](https://github.com/reymooy27/infinite/commit/a3e3e609d25f867a565abc525843059dec5ca9f3))
+* **master:** show delete session button on mobile ([14576a9](https://github.com/reymooy27/infinite/commit/14576a98abba473e6911bd05f39a265287193913))
+
 ## [1.10.0](https://github.com/reymooy27/infinite/compare/infinite-v1.9.0...infinite-v1.10.0) (2026-12-04)
 
 
