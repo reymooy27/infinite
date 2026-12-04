@@ -86,7 +86,7 @@ function openDoc(path, value) {
   });
 }
 
-window.addEventListener("message", (event) => {
+const onMessage = (event) => {
   let msg;
   try {
     msg = JSON.parse(event.data);
@@ -99,6 +99,9 @@ window.addEventListener("message", (event) => {
   } else if (msg.type === "focus" && view) {
     view.focus();
   }
-});
+};
+
+document.addEventListener("message", onMessage);
+window.addEventListener("message", onMessage);
 
 post({ type: "ready" });
