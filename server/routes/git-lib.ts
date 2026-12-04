@@ -636,7 +636,7 @@ export async function getGitStatus(options: {
       execGitOrThrow(ctx, ["status", "--short", "--branch", "--untracked-files=all"]),
       execGitOrThrow(ctx, ["branch", "--format=%(refname:short)%09%(committerdate:unix)"]).catch(() => ""),
       execGitOrThrow(ctx, ["log", "-1", "--pretty=format:%h%x09%s%x09%cr%x09%an"]).catch(() => ""),
-      execGitOrThrow(ctx, ["log", "-12", "--pretty=format:%h%x09%s%x09%cr%x09%an"]).catch(() => ""),
+      execGitOrThrow(ctx, ["log", "-50", "--pretty=format:%h%x09%s%x09%cr%x09%an"]).catch(() => ""),
       execGitOrThrow(ctx, ["stash", "list", "--format=%gd%x09%gs"]).catch(() => ""),
       execGitOrThrow(ctx, ["remote", "get-url", "origin"]).catch(() => ""),
     ]);

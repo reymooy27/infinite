@@ -1,4 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import {
+  type TerminalViewRef,
+  TerminalView as GhosttyTerminal,
+} from "expo-libghostty";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { theme } from "@/theme";
 import { buildSshUrl, SshSocket, type SshStatus } from "@/ws/sshClient";
@@ -11,25 +15,11 @@ export interface TerminalViewProps {
   useTmux?: boolean;
 }
 
-/**
- * SSH terminal surface.
- *
- * Transport is wired to `/ws/ssh` (same protocol as the web app). The render
- * surface is `expo-libghostty` (BYO-PTY: it renders bytes and reports
- * input/resize; we own the socket). The native view is not mounted yet — the
- * placeholder below is the single integration point.
- *
- * Integration (when landing):
- *   import { TerminalView as GhosttyTerminal, type TerminalViewRef } from "expo-libghostty";
- *   const termRef = useRef<TerminalViewRef>(null);
- *   onData      -> termRef.current?.write(toBase64(chunk))
- *   onInput     -> socket.write(e.nativeEvent.data)
- *   onResize    -> socket.resize(e.nativeEvent.cols, e.nativeEvent.rows)
- */
 export function TerminalView(props: TerminalViewProps) {
   const { connectionId, tabId, directory, projectId, useTmux } = props;
+  const termRef = useRef<TerminalViewRef>(null);
+  const socketRef = useRef<SshSocket | null>(null);
   const [status, setStatus] = useState<SshStatus>("connecting");
-  const [bytes, setBytes] = useState(0);
 
   const url = useMemo(
     () =>
@@ -45,33 +35,50 @@ export function TerminalView(props: TerminalViewProps) {
 
   useEffect(() => {
     const socket = new SshSocket(url, {
-      onData: (chunk) => setBytes((n) => n + chunk.byteLength),
+      onData: (base64) => void termRef.current?.write(base64),
       onStatus: setStatus,
       onError: () => setStatus("disconnected"),
     });
+    socketRef.current = socket;
     socket.connect();
-    return () => socket.close();
+    return () => {
+      socketRef.current = null;
+      socket.close();
+    };
   }, [url]);
 
   return (
     <View style={styles.root}>
-      <View style={styles.placeholder}>
-        <Text style={styles.mono}>expo-libghostty mounts here</Text>
-        <Text style={styles.dim}>status: {status}</Text>
-        <Text style={styles.dim}>pty bytes received: {bytes}</Text>
-      </View>
+      <GhosttyTerminal
+        ref={termRef}
+        style={styles.term}
+        fontSize={13}
+        theme={{
+          background: theme.bg,
+          foreground: theme.fg,
+          cursorColor: theme.accent,
+        }}
+        onInput={(e) => socketRef.current?.write(e.nativeEvent.text)}
+        onResize={(e) =>
+          socketRef.current?.resize(e.nativeEvent.cols, e.nativeEvent.rows)
+        }
+      />
+      {status !== "connected" ? (
+        <View style={styles.overlay} pointerEvents="none">
+          <Text style={styles.status}>status: {status}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#0a0a0a" },
-  placeholder: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
+  root: { flex: 1, backgroundColor: theme.bg },
+  term: { flex: 1 },
+  overlay: {
+    position: "absolute",
+    top: 6,
+    right: 8,
   },
-  mono: { color: theme.fg, fontFamily: theme.mono, fontSize: 14 },
-  dim: { color: theme.fgDim, fontFamily: theme.mono, fontSize: 12 },
+  status: { color: theme.fgDim, fontFamily: theme.mono, fontSize: 11 },
 });

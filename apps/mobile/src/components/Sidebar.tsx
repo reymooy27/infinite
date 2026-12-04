@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getApiBase } from "@/config";
+import { useAppStore } from "@/stores/useAppStore";
 import { useUiStore } from "@/stores/useUiStore";
 import { theme } from "@/theme";
 
@@ -33,6 +34,7 @@ const WORKSPACE: NavItem[] = [
 ];
 
 const SYSTEM: NavItem[] = [
+  { label: "Projects", path: "/projects", icon: "folder-outline" },
   { label: "System Monitor", path: "/monitor", icon: "speedometer-outline" },
   { label: "Docker", path: "/docker", icon: "cube-outline" },
   { label: "Connections", path: "/connections", icon: "server-outline" },
@@ -62,6 +64,9 @@ export function MenuButton() {
 export function Sidebar() {
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
   const closeSidebar = useUiStore((s) => s.closeSidebar);
+  const activeProject = useAppStore(
+    (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
+  );
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
@@ -159,6 +164,25 @@ export function Sidebar() {
           </ScrollView>
 
           <View style={styles.footer}>
+            <Pressable
+              onPress={() => go("/projects")}
+              accessibilityRole="button"
+              accessibilityLabel="Switch project"
+              style={({ pressed }) => [
+                styles.projectRow,
+                pressed && styles.rowPressed,
+              ]}
+            >
+              <Ionicons
+                name="folder-outline"
+                size={16}
+                color={theme.accent}
+              />
+              <Text style={styles.projectLabel} numberOfLines={1}>
+                {activeProject ? activeProject.name : "No project selected"}
+              </Text>
+              <Text style={styles.projectSwitch}>Switch</Text>
+            </Pressable>
             <Row
               item={SETTINGS}
               active={isActive(SETTINGS.path)}
@@ -310,6 +334,17 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     gap: 8,
   },
+  projectRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: theme.radius,
+    backgroundColor: theme.bgElevated,
+  },
+  projectLabel: { color: theme.fg, fontSize: 13, flex: 1 },
+  projectSwitch: { color: theme.accent, fontSize: 12, fontWeight: "600" },
   server: {
     color: theme.fgDim,
     fontSize: 11,

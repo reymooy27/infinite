@@ -1,3 +1,4 @@
+import { useRouter } from "expo-router";
 import { useCallback, useEffect } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { opencodeApi } from "@/api/endpoints";
@@ -6,6 +7,7 @@ import { useAppStore } from "@/stores/useAppStore";
 import { theme } from "@/theme";
 
 export default function AgentScreen() {
+  const router = useRouter();
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const project = useAppStore(
     (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
@@ -37,9 +39,14 @@ export default function AgentScreen() {
       title="Agent"
       subtitle={project ? project.name : "No project selected"}
       right={
-        <Pressable onPress={() => void fetchProjects()}>
-          <Text style={styles.link}>Reload</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable onPress={() => router.navigate("/projects")}>
+            <Text style={styles.link}>Switch</Text>
+          </Pressable>
+          <Pressable onPress={() => void fetchProjects()}>
+            <Text style={styles.link}>Reload</Text>
+          </Pressable>
+        </View>
       }
     >
       <View style={styles.body}>
@@ -61,6 +68,7 @@ export default function AgentScreen() {
 }
 
 const styles = StyleSheet.create({
+  headerActions: { flexDirection: "row", gap: 16, alignItems: "center" },
   body: { flex: 1, padding: theme.pad, gap: 12 },
   primary: {
     backgroundColor: theme.accent,

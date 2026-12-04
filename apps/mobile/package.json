@@ -12,6 +12,7 @@
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
     "@infinite/shared": "file:../../packages/shared",
+    "@lodev09/react-native-true-sheet": "^4.2.0",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.1",
     "expo-constants": "~58.0.16",
@@ -23,10 +24,13 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
+    "react-native-gesture-handler": "^3.5.1",
+    "react-native-reanimated": "^4.8.1",
     "react-native-safe-area-context": "^5.11.1",
     "react-native-screens": "^4.30.1",
     "react-native-sse": "^1.2.1",
     "react-native-webview": "^14.0.1",
+    "react-native-worklets": "^0.14.1",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

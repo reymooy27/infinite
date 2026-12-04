@@ -1,11 +1,14 @@
 import type {
   CreateConnectionInput,
+  CreateProjectInput,
+  UpdateProjectInput,
   DockerContainer,
   DockerImage,
   DockerNetwork,
   DockerVolume,
   GitAction,
   GitActionResult,
+  GitCommitDetails,
   GitStatusPayload,
   Project,
   SSHConnection,
@@ -30,6 +33,12 @@ export const connectionsApi = {
 
 export const projectsApi = {
   list: () => api.get<Project[]>("/api/projects"),
+  create: (input: CreateProjectInput) =>
+    api.post<Project>("/api/projects", input),
+  update: (id: string, input: UpdateProjectInput) =>
+    api.patch<{ ok: boolean }>(`/api/projects/${enc(id)}`, input),
+  remove: (id: string) =>
+    api.delete<{ ok: boolean }>(`/api/projects/${enc(id)}`),
 };
 
 export const sysmonApi = {
@@ -57,12 +66,74 @@ export const dockerApi = {
     api.get<{ logs: string }>(`/api/docker/${connectionId}/containers/${id}/logs`),
 };
 
+interface GitContext {
+  connectionId?: number | null;
+  directory?: string | null;
+}
+
+function gitQuery(ctx?: GitContext): string {
+  const params: string[] = [];
+  if (typeof ctx?.connectionId === "number" && Number.isFinite(ctx.connectionId)) {
+    params.push(`connectionId=${ctx.connectionId}`);
+  }
+  if (ctx?.directory?.trim()) {
+    params.push(`directory=${enc(ctx.directory.trim())}`);
+  }
+  return params.length > 0 ? `?${params.join("&")}` : "";
+}
+
+function withGitContext(url: string, ctx?: GitContext): string {
+  const extra = gitQuery(ctx);
+  if (!extra) return url;
+  return url.includes("?") ? `${url}&${extra.slice(1)}` : `${url}${extra}`;
+}
+
 export const gitApi = {
-  status: (projectId: string) =>
-    api.get<GitStatusPayload>(`/api/projects/${enc(projectId)}/git-status`),
+  status: (projectId: string, ctx?: GitContext) =>
+    api.get<GitStatusPayload>(
+      `/api/projects/${enc(projectId)}/git-status${gitQuery(ctx)}`,
+    ),
+  diff: (
+    projectId: string,
+    opts: { file: string; staged: boolean; hash?: string },
+    ctx?: GitContext,
+  ) =>
+    api.get<{ diff: string }>(
+      withGitContext(
+        `/api/projects/${enc(projectId)}/git/diff?file=${enc(opts.file)}&staged=${opts.staged}${
+          opts.hash ? `&hash=${enc(opts.hash)}` : ""
+        }`,
+        ctx,
+      ),
+    ),
+  commitDiff: (projectId: string, hash: string, ctx?: GitContext) =>
+    api.get<{ diff: string }>(
+      withGitContext(
+        `/api/projects/${enc(projectId)}/git/commit-diff?hash=${enc(hash)}`,
+        ctx,
+      ),
+    ),
+  commitDetails: (projectId: string, hash: string, ctx?: GitContext) =>
+    api.get<GitCommitDetails>(
+      withGitContext(
+        `/api/projects/${enc(projectId)}/git/commit-details?hash=${enc(hash)}`,
+        ctx,
+      ),
+    ),
+  generateCommitMessage: (projectId: string, ctx?: GitContext) =>
+    api.post<{ message: string }>(
+      `/api/projects/${enc(projectId)}/git/generate-commit-message`,
+      { directory: ctx?.directory ?? null, connectionId: ctx?.connectionId ?? null },
+    ),
   action: (
     projectId: string,
-    body: { action: GitAction; paths?: string[]; message?: string; branch?: string },
+    body: {
+      action: GitAction;
+      paths?: string[];
+      message?: string;
+      branch?: string;
+      hash?: string;
+    } & GitContext,
   ) =>
     api.post<GitActionResult>(
       `/api/projects/${enc(projectId)}/git/action`,

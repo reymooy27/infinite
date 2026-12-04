@@ -89,10 +89,17 @@ export type GitActionResult = {
 
 export type GitCommitFile = {
   path: string;
-  status: string;
+  status: "added" | "modified" | "deleted" | "renamed";
+  originalPath?: string;
 };
 
 export type GitCommitDetails = {
   hash: string;
+  subject: string;
+  authorName: string;
+  authorEmail: string;
+  relativeDate: string;
+  body: string;
   files: GitCommitFile[];
+  diff: string;
 };

@@ -34,6 +34,18 @@ export interface Project {
   updatedAt: string;
 }
 
+export interface CreateProjectInput {
+  name: string;
+  directory?: string;
+  connectionId?: number;
+}
+
+export interface UpdateProjectInput {
+  name: string;
+  directory?: string | null;
+  connectionId?: number | null;
+}
+
 // ── System monitor (server/lib/sysmon.ts) ──────────────────────────────────
 
 export interface SysStats {
