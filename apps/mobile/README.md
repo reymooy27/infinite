@@ -1,0 +1,35 @@
+# Infinite Mobile
+
+Android front end for Infinite **focus mode** (Agent · Terminal · Git · Code), no canvas.
+Pure client to the existing `server/` on `:7891`. See [`DESIGN.md`](./DESIGN.md).
+
+## Prerequisites
+
+- Node 20+ (nvm is fine)
+- JDK 17 + Android SDK (`ANDROID_HOME`) for the native build
+- Server running and reachable from the device (same Wi‑Fi / Tailscale)
+
+## Run
+
+```bash
+npm install
+npx expo prebuild -p android      # generates android/ (Hermes, New Arch)
+npx expo run:android              # build + install to emulator/device
+```
+
+Release APK:
+
+```bash
+cd android && ./gradlew assembleRelease
+```
+
+## Point at the server
+
+Settings → **Server API URL** (persisted), or set `EXPO_PUBLIC_API_URL`.
+Empty → auto-uses the Metro packager host on port `7891`.
+
+## Status
+
+Scaffold. Wiring in place: REST client, `/ws/ssh` socket, store, navigation,
+per-feature screens. Integration pending: `expo-libghostty` terminal surface
+(seam in `src/terminal/TerminalView.tsx`), OpenCode SSE chat, CodeMirror editor.

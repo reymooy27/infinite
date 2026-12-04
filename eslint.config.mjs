@@ -2,7 +2,7 @@ import js from "@eslint/js";
 import globals from "globals";
 
 const config = [
-  { ignores: ["dist/**", ".server-build/**", "server-build/**", "node_modules/**"] },
+  { ignores: ["dist/**", ".server-build/**", "server-build/**", "node_modules/**", "apps/**", "packages/**"] },
   js.configs.recommended,
   {
     languageOptions: {

@@ -96,6 +96,16 @@ app.use(
 // move the higher limit onto a path-scoped parser mounted before this line.
 app.use(express.json({ limit: "25mb" }));
 
+app.use((req, res, next) => {
+  const started = Date.now();
+  res.on("finish", () => {
+    logger.info(
+      `[HTTP] ${req.method} ${req.originalUrl} ${res.statusCode} ${Date.now() - started}ms`,
+    );
+  });
+  next();
+});
+
 // Domain routes
 app.use("/api/bookmarks", bookmarksRouter);
 app.use("/api/notes", notesRouter);

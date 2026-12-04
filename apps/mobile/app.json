@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "Infinite",
+    "slug": "infinite-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "infinite",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "android": {
+      "package": "dev.infinite.mobile"
+    },
+    "plugins": [
+      "expo-router",
+      "./plugins/withCleartextTraffic"
+    ],
+    "ios": {
+      "bundleIdentifier": "dev.infinite.mobile"
+    }
+  }
+}
