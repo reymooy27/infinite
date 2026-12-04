@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import {
   getApiBase,
   getApiBaseOverride,
@@ -27,7 +35,10 @@ export default function SettingsScreen() {
   };
 
   return (
-    <View style={styles.body}>
+    <ScrollView
+      contentContainerStyle={styles.body}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={styles.label}>Server API URL</Text>
       <TextInput
         style={styles.input}
@@ -38,20 +49,35 @@ export default function SettingsScreen() {
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="url"
+        accessibilityLabel="Server API URL"
       />
-      <Text style={styles.hint}>Effective now: {effective}</Text>
-      <Pressable style={styles.save} onPress={() => void save()}>
+      <View style={styles.effectiveRow}>
+        <Text style={styles.eyebrow}>Effective now</Text>
+        <Text style={styles.effective} numberOfLines={1}>
+          {effective}
+        </Text>
+      </View>
+
+      <Pressable
+        onPress={() => void save()}
+        accessibilityRole="button"
+        accessibilityLabel="Save server URL"
+        style={({ pressed }) => [styles.save, pressed && styles.pressed]}
+      >
         <Text style={styles.saveText}>Save</Text>
       </Pressable>
+
       <Text style={styles.hint}>
-        Leave empty to auto-use the Metro packager host on port 7891.
+        Leave empty on the same LAN (auto-uses the Metro host). For remote
+        access — Tailscale, VPN, or a public server — enter its address:
+        http://100.x.x.x:7891 or a MagicDNS name. http:// is added if omitted.
       </Text>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { flex: 1, padding: theme.pad, gap: 10 },
+  body: { padding: theme.pad, gap: 12 },
   label: { color: theme.fg, fontWeight: "600" },
   input: {
     borderWidth: 1,
@@ -60,13 +86,26 @@ const styles = StyleSheet.create({
     padding: 12,
     color: theme.fg,
     backgroundColor: theme.bgAlt,
+    minHeight: 46,
   },
-  hint: { color: theme.fgDim, fontSize: 12 },
+  effectiveRow: { gap: 4 },
+  eyebrow: {
+    color: theme.fgDim,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 1,
+    textTransform: "uppercase",
+  },
+  effective: { color: theme.fg, fontFamily: theme.mono, fontSize: 13 },
+  hint: { color: theme.fgDim, fontSize: 12, lineHeight: 18 },
   save: {
     backgroundColor: theme.accent,
     borderRadius: theme.radius,
     padding: 14,
     alignItems: "center",
+    justifyContent: "center",
+    minHeight: 48,
   },
   saveText: { color: "#fff", fontWeight: "600" },
+  pressed: { opacity: 0.8 },
 });

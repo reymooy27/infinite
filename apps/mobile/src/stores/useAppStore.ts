@@ -6,24 +6,32 @@ interface AppState {
   connections: SSHConnection[];
   projects: Project[];
   activeProjectId: string | null;
+  activeConnectionId: number | null;
   loading: boolean;
   error: string | null;
   fetchConnections: () => Promise<void>;
   fetchProjects: () => Promise<void>;
   setActiveProject: (id: string) => void;
+  setActiveConnection: (id: number) => void;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
   connections: [],
   projects: [],
   activeProjectId: null,
+  activeConnectionId: null,
   loading: false,
   error: null,
 
   fetchConnections: async () => {
     set({ loading: true, error: null });
     try {
-      set({ connections: await connectionsApi.list(), loading: false });
+      const connections = await connectionsApi.list();
+      const current = get().activeConnectionId;
+      const keep = connections.some((c) => c.id === current)
+        ? current
+        : (connections[0]?.id ?? null);
+      set({ connections, activeConnectionId: keep, loading: false });
     } catch (e) {
       set({ error: e instanceof Error ? e.message : String(e), loading: false });
     }
@@ -47,6 +55,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setActiveProject: (id) => set({ activeProjectId: id }),
+  setActiveConnection: (id) => set({ activeConnectionId: id }),
 }));
 
 export function selectActiveProject(): Project | null {

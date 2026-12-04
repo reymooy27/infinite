@@ -17,7 +17,12 @@ import { api } from "./client";
 const enc = encodeURIComponent;
 
 export const connectionsApi = {
-  list: () => api.get<SSHConnection[]>("/api/connections"),
+  list: async () => {
+    const res = await api.get<{ connections?: SSHConnection[] }>(
+      "/api/connections",
+    );
+    return res.connections ?? [];
+  },
   create: (input: CreateConnectionInput) =>
     api.post<SSHConnection>("/api/connections", input),
   remove: (id: number) => api.delete<{ ok: boolean }>(`/api/connections/${id}`),

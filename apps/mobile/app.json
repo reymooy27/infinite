@@ -8,9 +8,14 @@
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "android": {
-      "package": "dev.infinite.mobile",
-      "usesCleartextTraffic": true
+      "package": "dev.infinite.mobile"
     },
-    "plugins": ["expo-router"]
+    "plugins": [
+      "expo-router",
+      "./plugins/withCleartextTraffic"
+    ],
+    "ios": {
+      "bundleIdentifier": "dev.infinite.mobile"
+    }
   }
 }

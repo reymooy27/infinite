@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { MenuButton } from "@/components/Sidebar";
 import { theme } from "@/theme";
 
 interface ScreenProps {
@@ -16,6 +17,7 @@ export function Screen({ title, subtitle, right, children }: ScreenProps) {
     <View style={[styles.root, { paddingTop: insets.top }]}>
       {title ? (
         <View style={styles.header}>
+          <MenuButton />
           <View style={styles.headerText}>
             <Text style={styles.title}>{title}</Text>
             {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}

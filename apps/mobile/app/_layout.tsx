@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { MenuButton, Sidebar } from "@/components/Sidebar";
 import { initConfig } from "@/config";
 import { theme } from "@/theme";
 
@@ -18,6 +19,7 @@ export default function RootLayout() {
           headerStyle: { backgroundColor: theme.bgAlt },
           headerTintColor: theme.fg,
           contentStyle: { backgroundColor: theme.bg },
+          headerLeft: () => <MenuButton />,
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -26,6 +28,7 @@ export default function RootLayout() {
         <Stack.Screen name="connections" options={{ title: "Connections" }} />
         <Stack.Screen name="settings" options={{ title: "Settings" }} />
       </Stack>
+      <Sidebar />
     </SafeAreaProvider>
   );
 }

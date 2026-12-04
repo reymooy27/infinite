@@ -22,8 +22,14 @@ export function getWsBase(): string {
   return getApiBase().replace(/^http/, "ws");
 }
 
+function normalizeBase(url: string | null): string | null {
+  const value = url?.trim().replace(/\/+$/, "");
+  if (!value) return null;
+  return /^https?:\/\//i.test(value) ? value : `http://${value}`;
+}
+
 export async function setApiBaseOverride(url: string | null): Promise<void> {
-  override = url?.trim().replace(/\/+$/, "") || null;
+  override = normalizeBase(url);
   if (override) await AsyncStorage.setItem(OVERRIDE_KEY, override);
   else await AsyncStorage.removeItem(OVERRIDE_KEY);
 }

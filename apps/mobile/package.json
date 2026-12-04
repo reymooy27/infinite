@@ -10,15 +10,18 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@expo/vector-icons": "^15.0.2",
     "@infinite/shared": "file:../../packages/shared",
-    "@react-native-async-storage/async-storage": "^3.1.1",
+    "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.1",
     "expo-constants": "~58.0.16",
+    "expo-dev-client": "~58.0.22",
     "expo-libghostty": "^0.8.1",
     "expo-linking": "~58.0.17",
     "expo-router": "~58.0.34",
     "expo-status-bar": "~58.0.5",
-    "react": "19.3.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
     "react-native": "0.88.1",
     "react-native-safe-area-context": "^5.11.1",
     "react-native-screens": "^4.30.1",
@@ -30,5 +33,8 @@
     "@types/react": "~19.3.3",
     "babel-preset-expo": "~58.0.28",
     "typescript": "^5"
+  },
+  "allowScripts": {
+    "expo-libghostty@0.8.1": true
   }
 }

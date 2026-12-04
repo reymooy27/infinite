@@ -1,4 +1,3 @@
-import { useRouter } from "expo-router";
 import { useCallback, useEffect } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { opencodeApi } from "@/api/endpoints";
@@ -52,23 +51,12 @@ export default function AgentScreen() {
           Chat UI (SSE stream, markdown, permissions) ports here. See DESIGN §5.2.
         </Text>
 
-        <View style={styles.nav}>
-          <NavButton label="System Monitor" to="/monitor" />
-          <NavButton label="Docker" to="/docker" />
-          <NavButton label="Connections" to="/connections" />
-          <NavButton label="Settings" to="/settings" />
-        </View>
+        <Text style={styles.hint}>
+          System Monitor, Docker, Connections and Settings live in the sidebar
+          (top-left menu).
+        </Text>
       </View>
     </Screen>
-  );
-}
-
-function NavButton({ label, to }: { label: string; to: string }) {
-  const router = useRouter();
-  return (
-    <Pressable style={styles.navBtn} onPress={() => router.push(to as never)}>
-      <Text style={styles.navText}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -82,13 +70,5 @@ const styles = StyleSheet.create({
   },
   primaryText: { color: "#fff", fontWeight: "600" },
   hint: { color: theme.fgDim, fontSize: 12, lineHeight: 18 },
-  nav: { marginTop: "auto", gap: 8 },
-  navBtn: {
-    borderWidth: 1,
-    borderColor: theme.border,
-    borderRadius: theme.radius,
-    padding: 12,
-  },
-  navText: { color: theme.fg },
   link: { color: theme.accent },
 });

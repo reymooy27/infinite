@@ -6,7 +6,12 @@ import { theme } from "@/theme";
 import { TerminalView } from "@/terminal/TerminalView";
 
 export default function TerminalScreen() {
-  const connection = useAppStore((s) => s.connections[0] ?? null);
+  const connection = useAppStore(
+    (s) =>
+      s.connections.find((c) => c.id === s.activeConnectionId) ??
+      s.connections[0] ??
+      null,
+  );
   const project = useAppStore((s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null);
   const fetchConnections = useAppStore((s) => s.fetchConnections);
   const fetchProjects = useAppStore((s) => s.fetchProjects);
