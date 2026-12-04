@@ -1545,8 +1545,24 @@ export default function OpenCode({
     }
   };
 
-  const newSession = async (force = false) => {
-    if (!projectId || (!running && !force)) return;
+  // Local-only draft; the server session is created on first send so empty drafts never hit history.
+  const newSession = () => {
+    repairRef.current = false;
+    activeSessionIdRef.current = null;
+    setActiveSessionId(null);
+    setMessages([]);
+    setTodos([]);
+    setFiles([]);
+    setMentions([]);
+    setShowDiff(false);
+    setError(null);
+    setNotice(null);
+    setLoadingHistory(false);
+    stickRef.current = true;
+  };
+
+  const createSession = async (): Promise<string | null> => {
+    if (!projectId) return null;
     setCreatingSession(true);
     const ctrl = track(new AbortController());
     try {
@@ -1555,9 +1571,15 @@ export default function OpenCode({
         { method: "POST", body: "{}", signal: ctrl.signal },
       );
       setSessions((prev) => [s, ...prev]);
-      selectSession(s);
+      activeSessionIdRef.current = s.id;
+      setActiveSessionId(s.id);
+      setMessages([]);
+      setTodos([]);
+      stickRef.current = true;
+      return s.id;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create session");
+      return null;
     } finally {
       controllersRef.current.delete(ctrl);
       setCreatingSession(false);
@@ -1639,8 +1661,7 @@ export default function OpenCode({
     }
     let sid = activeSessionIdRef.current;
     if (!sid) {
-      await newSession(true);
-      sid = activeSessionIdRef.current;
+      sid = await createSession();
     }
     if (!sid || sendingFor === sid) return;
     const slash = /^\/([A-Za-z0-9][\w.:-]*)(?:\s+([\s\S]*))?$/.exec(text);
@@ -1883,7 +1904,7 @@ export default function OpenCode({
               <Loader2 size={11} className="shrink-0 animate-spin text-indigo-300" />
             )}
             <span className="truncate">
-              {sessions.find((s) => s.id === activeSessionId)?.title || "Select session"}
+              {sessions.find((s) => s.id === activeSessionId)?.title || "New session"}
             </span>
           </button>
           <button
@@ -1905,7 +1926,7 @@ export default function OpenCode({
             )}
           </button>
           <button
-            onClick={() => void newSession()}
+              onClick={newSession}
             disabled={!running || creatingSession}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-neutral-800 bg-neutral-900 text-neutral-200 hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
             title="New session"
@@ -1945,7 +1966,7 @@ export default function OpenCode({
               )}
             </button>
             <button
-              onClick={() => void newSession()}
+            onClick={newSession}
               disabled={!running || creatingSession}
               className="rounded p-1 text-neutral-500 transition-colors hover:bg-neutral-800 hover:text-white disabled:opacity-40 cursor-pointer"
               title="New session"
@@ -2027,8 +2048,8 @@ export default function OpenCode({
             ) : !activeSessionId ? (
               <div className="flex h-full items-center justify-center text-sm text-neutral-500">
                 {running
-                  ? "Select or create a session to start chatting."
-                  : "Start the server, then pick a session."}
+                  ? "New session — type a message below to start."
+                  : "Start the server, then type a message."}
               </div>
             ) : showDiff ? (
               <SessionDiff
@@ -2360,7 +2381,7 @@ export default function OpenCode({
           }}
           onNew={() => {
             setShowSessionPicker(false);
-            void newSession();
+            newSession();
           }}
           onDelete={(id) => {
             const s = sessions.find((x) => x.id === id);
