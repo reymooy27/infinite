@@ -46,6 +46,21 @@ export interface UpdateProjectInput {
   connectionId?: number | null;
 }
 
+// ── Files (server/routes/files.ts) ─────────────────────────────────────────
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+  mtime: string;
+}
+
+export interface FileListResponse {
+  path: string;
+  entries: FileEntry[];
+}
+
 // ── System monitor (server/lib/sysmon.ts) ──────────────────────────────────
 
 export interface SysStats {

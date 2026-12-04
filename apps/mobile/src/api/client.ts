@@ -68,6 +68,15 @@ export const api = {
       },
       timeoutMs,
     ),
+  put: <T>(path: string, body?: unknown, timeoutMs?: number) =>
+    request<T>(
+      path,
+      {
+        method: "PUT",
+        body: body ? JSON.stringify(body) : undefined,
+      },
+      timeoutMs,
+    ),
   patch: <T>(path: string, body?: unknown, timeoutMs?: number) =>
     request<T>(
       path,

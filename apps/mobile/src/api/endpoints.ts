@@ -6,6 +6,8 @@ import type {
   DockerImage,
   DockerNetwork,
   DockerVolume,
+  FileEntry,
+  FileListResponse,
   GitAction,
   GitActionResult,
   GitCommitDetails,
@@ -127,6 +129,13 @@ export const gitApi = {
         ctx,
       ),
     ),
+  fileHead: (projectId: string, path: string, ctx?: GitContext) =>
+    api.get<{ content: string }>(
+      withGitContext(
+        `/api/projects/${enc(projectId)}/git/file-head?path=${enc(path)}`,
+        ctx,
+      ),
+    ),
   generateCommitMessage: (projectId: string, ctx?: GitContext) =>
     api.post<{ message: string }>(
       `/api/projects/${enc(projectId)}/git/generate-commit-message`,
@@ -148,18 +157,64 @@ export const gitApi = {
     ),
 };
 
+function query(params: Record<string, string | number | null | undefined>): string {
+  const parts = Object.entries(params)
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => `${k}=${enc(String(v))}`);
+  return parts.length > 0 ? `?${parts.join("&")}` : "";
+}
+
 export const filesApi = {
+  list: (projectId: string, path = "", connectionId?: number | null) =>
+    api.get<FileListResponse>(
+      `/api/projects/${enc(projectId)}/files${query({ path, connectionId })}`,
+    ),
   read: (projectId: string, path: string, connectionId?: number | null) =>
     api.get<{ path: string; content: string }>(
-      `/api/projects/${enc(projectId)}/files/read?path=${enc(path)}${
-        typeof connectionId === "number" ? `&connectionId=${connectionId}` : ""
-      }`,
+      `/api/projects/${enc(projectId)}/files/read${query({ path, connectionId })}`,
     ),
-  write: (projectId: string, path: string, content: string) =>
-    api.post<{ ok: boolean }>(`/api/projects/${enc(projectId)}/files/write`, {
-      path,
-      content,
-    }),
+  write: (
+    projectId: string,
+    path: string,
+    content: string,
+    connectionId?: number | null,
+  ) =>
+    api.put<{ ok: boolean; path: string }>(
+      `/api/projects/${enc(projectId)}/files/write${query({ connectionId })}`,
+      { path, content },
+    ),
+  search: (projectId: string, q: string, connectionId?: number | null) =>
+    api.get<{ query: string; entries: FileEntry[] }>(
+      `/api/projects/${enc(projectId)}/files/search${query({ q, connectionId })}`,
+    ),
+  ignored: (projectId: string, connectionId?: number | null) =>
+    api.get<{ ignored: string[] }>(
+      `/api/projects/${enc(projectId)}/files/ignored${query({ connectionId })}`,
+    ),
+  create: (
+    projectId: string,
+    path: string,
+    isDir: boolean,
+    connectionId?: number | null,
+  ) =>
+    api.post<{ ok: boolean; path: string }>(
+      `/api/projects/${enc(projectId)}/files/create${query({ connectionId })}`,
+      { path, isDir },
+    ),
+  rename: (
+    projectId: string,
+    path: string,
+    newPath: string,
+    connectionId?: number | null,
+  ) =>
+    api.post<{ ok: boolean; path: string; from: string }>(
+      `/api/projects/${enc(projectId)}/files/rename${query({ connectionId })}`,
+      { path, newPath },
+    ),
+  remove: (projectId: string, path: string, connectionId?: number | null) =>
+    api.delete<{ ok: boolean; path: string }>(
+      `/api/projects/${enc(projectId)}/files${query({ path, connectionId })}`,
+    ),
 };
 
 export const opencodeApi = {

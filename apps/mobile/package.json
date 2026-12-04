@@ -7,13 +7,19 @@
     "start": "expo start",
     "android": "expo run:android",
     "prebuild": "expo prebuild -p android",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:editor": "node scripts/build-editor.mjs"
   },
   "dependencies": {
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/lang-python": "^6.2.1",
     "@expo/vector-icons": "^15.0.2",
     "@infinite/shared": "file:../../packages/shared",
     "@lodev09/react-native-true-sheet": "^4.2.0",
     "@react-native-async-storage/async-storage": "2.2.0",
+    "codemirror": "^6.0.2",
     "expo": "~58.1.1",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
@@ -37,6 +43,7 @@
   "devDependencies": {
     "@types/react": "~19.3.3",
     "babel-preset-expo": "~58.0.28",
+    "esbuild": "^0.28.2",
     "typescript": "^5"
   },
   "allowScripts": {
