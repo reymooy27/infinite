@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.2](https://github.com/reymooy27/infinite/compare/infinite-v1.10.1...infinite-v1.10.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ci:** run semantic-pr action only on pull_request ([857862d](https://github.com/reymooy27/infinite/commit/857862d3c8e6190b609818a39ac2ef30104fa9db))
+* **ci:** run semantic-pr action only on pull_request ([6a566ae](https://github.com/reymooy27/infinite/commit/6a566ae72e5fcc56a7557d4f4ca61d5d3b8863f6))
+
 ## [1.10.1](https://github.com/reymooy27/infinite/compare/infinite-v1.10.0...infinite-v1.10.1) (2026-12-04)
 
 
