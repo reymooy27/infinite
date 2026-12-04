@@ -1,0 +1,10 @@
+node_modules/
+.expo/
+dist/
+web-build/
+*.log
+android/
+ios/
+.expo-shared/
+keystore.properties
+*.keystore

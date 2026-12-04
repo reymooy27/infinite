@@ -30,6 +30,8 @@
   ],
   "exclude": [
     "node_modules",
-    "server"
+    "server",
+    "apps",
+    "packages"
   ]
 }

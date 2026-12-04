@@ -1,0 +1,34 @@
+{
+  "name": "infinite-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "prebuild": "expo prebuild -p android",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@infinite/shared": "file:../../packages/shared",
+    "@react-native-async-storage/async-storage": "^3.1.1",
+    "expo": "~58.1.1",
+    "expo-constants": "~58.0.16",
+    "expo-libghostty": "^0.8.1",
+    "expo-linking": "~58.0.17",
+    "expo-router": "~58.0.34",
+    "expo-status-bar": "~58.0.5",
+    "react": "19.3.1",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "^5.11.1",
+    "react-native-screens": "^4.30.1",
+    "react-native-sse": "^1.2.1",
+    "react-native-webview": "^14.0.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.3",
+    "babel-preset-expo": "~58.0.28",
+    "typescript": "^5"
+  }
+}
