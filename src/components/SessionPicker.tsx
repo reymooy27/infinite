@@ -141,7 +141,7 @@ export default function SessionPicker({
                   </button>
                   <button
                     onClick={() => onDelete(s.id)}
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-700 hover:text-rose-300 group-hover:opacity-100 cursor-pointer"
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-700 hover:text-rose-300 group-hover:opacity-100 [pointer:coarse]:opacity-100 cursor-pointer"
                     title="Delete session"
                   >
                     <Trash2 size={12} />
