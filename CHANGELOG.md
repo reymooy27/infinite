@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.10.0](https://github.com/reymooy27/infinite/compare/infinite-v1.9.0...infinite-v1.10.0) (2026-12-04)
+
+
+### Features
+
+* **opencode:** file links, copy + scroll fixes ([62a341c](https://github.com/reymooy27/infinite/commit/62a341c537a36aed8ecb2b37310d2b7919a7f1c1))
+* **opencode:** file links, editable-open, copy fix, scroll ([fab8ee5](https://github.com/reymooy27/infinite/commit/fab8ee5fe03f4c08bafc4779088ef6a22c4c4dd7))
+
+
+### Bug Fixes
+
+* **opencode:** resolve node at host daemon start ([32455ef](https://github.com/reymooy27/infinite/commit/32455ef2beb759336749686d04fca3e498dd6c35))
+* **opencode:** resolve node at host daemon start ([88325dc](https://github.com/reymooy27/infinite/commit/88325dc23cffee1c9cb7b1e12b449c635f98f687))
+* **opencode:** scroll button above input + plan ([5fd3bf7](https://github.com/reymooy27/infinite/commit/5fd3bf7438dc554f4cdb681635406cfe08350cfd))
+* reset model selection on open code clear ([c992f0b](https://github.com/reymooy27/infinite/commit/c992f0bcbaf5242851453fb0074aecf2137fc573))
+* reset model selection on open code clear ([413f36e](https://github.com/reymooy27/infinite/commit/413f36e2c9a6129428d5ce9d92da78e18d530d70))
+
 ## [1.9.0](https://github.com/reymooy27/infinite/compare/infinite-v1.8.0...infinite-v1.9.0) (2026-11-30)
 
 
