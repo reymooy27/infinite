@@ -69,6 +69,19 @@ function resolvePath(baseDir: string, requestedPath: string): string {
   return resolved;
 }
 
+// Clients may send project-relative paths, absolute host paths, or file:// URLs
+// (agent file chips/diffs are absolute). Remote reads build `baseDir + "/" + path`,
+// which doubles an absolute path; normalize to a base-relative path so local
+// (resolvePath) and remote (SFTP) agree.
+function requestedRelPath(baseDir: string, raw: string): string {
+  let p = (raw ?? "").trim();
+  if (p.startsWith("file://")) p = decodeURIComponent(p.slice("file://".length));
+  const base = baseDir.replace(/\/+$/, "");
+  if (p === base) return "";
+  if (p.startsWith(`${base}/`)) p = p.slice(base.length + 1);
+  return p.replace(/^\.\//, "");
+}
+
 const SEARCH_IGNORE_DIRS = new Set([
   "node_modules", ".git", "dist", "build", ".next", ".cache",
   ".venv", "venv", "__pycache__", "vendor", "target",
@@ -254,11 +267,11 @@ router.get("/:id/files", async (req, res) => {
 router.get("/:id/files/read", async (req, res) => {
   try {
     const project = await loadProject(req.params.id);
-    const relativePath = (req.query.path as string)?.trim();
+    const rawPath = (req.query.path as string)?.trim();
     const connectionIdParam = req.query.connectionId as string;
     const connectionId = connectionIdParam ? parseInt(connectionIdParam, 10) : null;
 
-    if (!relativePath) {
+    if (!rawPath) {
       res.status(400).json({ error: "File path is required" });
       return;
     }
@@ -266,6 +279,12 @@ router.get("/:id/files/read", async (req, res) => {
     const baseDir = project.directory;
     if (!baseDir) {
       res.status(400).json({ error: "Project directory not configured" });
+      return;
+    }
+
+    const relativePath = requestedRelPath(baseDir, rawPath);
+    if (!relativePath) {
+      res.status(400).json({ error: "File path is required" });
       return;
     }
 
@@ -340,11 +359,11 @@ router.get("/:id/files/read", async (req, res) => {
 router.put("/:id/files/write", async (req, res) => {
   try {
     const project = await loadProject(req.params.id);
-    const { path: relativePath, content } = req.body as { path?: string; content?: string };
+    const { path: rawPath, content } = req.body as { path?: string; content?: string };
     const connectionIdParam = req.query.connectionId as string;
     const connectionId = connectionIdParam ? parseInt(connectionIdParam, 10) : null;
 
-    if (!relativePath || typeof relativePath !== "string") {
+    if (!rawPath || typeof rawPath !== "string") {
       res.status(400).json({ error: "File path is required" });
       return;
     }
@@ -360,6 +379,12 @@ router.put("/:id/files/write", async (req, res) => {
     const baseDir = project.directory;
     if (!baseDir) {
       res.status(400).json({ error: "Project directory not configured" });
+      return;
+    }
+
+    const relativePath = requestedRelPath(baseDir, rawPath);
+    if (!relativePath) {
+      res.status(400).json({ error: "File path is required" });
       return;
     }
 
