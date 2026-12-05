@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.11.0](https://github.com/reymooy27/infinite/compare/infinite-v1.10.2...infinite-v1.11.0) (2026-12-05)
+
+
+### Features
+
+* **mobile:** code editor and file manager ([4fa4c34](https://github.com/reymooy27/infinite/commit/4fa4c346b68ddc92d68fa3b69b35a172aabfc118))
+* **mobile:** Infinite mobile app (focus mode) ([5c9c675](https://github.com/reymooy27/infinite/commit/5c9c675eae0667641b2c311cfec02ef905b37156))
+* **mobile:** multi-tab terminal and copy buttons ([1081282](https://github.com/reymooy27/infinite/commit/108128256a958137630ac19bc5ceca5c18e721b9))
+* **mobile:** opencode agent chat ([6e65a00](https://github.com/reymooy27/infinite/commit/6e65a00c71600e92eec4638020583a4c093b727d))
+* **mobile:** persist code editor session ([5c77b07](https://github.com/reymooy27/infinite/commit/5c77b0792fc155c2d1f4cc7c6a8030e8ffdc2be4))
+* **mobile:** projects list in sidebar, pin system section ([ff5d6a3](https://github.com/reymooy27/infinite/commit/ff5d6a373d1f0dfc194103f9f0881b259ca111af))
+* **mobile:** settings for terminal/chat font and tmux ([cac4019](https://github.com/reymooy27/infinite/commit/cac4019003b2ee5e136148fea4aeaef4fee161ef))
+
+
+### Bug Fixes
+
+* **files:** normalize file paths from mobile clients ([8d8bac1](https://github.com/reymooy27/infinite/commit/8d8bac1bc0ab11e1a5fc548e52c28e015cb40dcb))
+* **files:** normalize file paths from mobile clients ([6476e54](https://github.com/reymooy27/infinite/commit/6476e54d60effac691ff9b3aae0535062e64eae7))
+* **mobile:** chat scroll pins to latest, reliable jump button ([d6a5605](https://github.com/reymooy27/infinite/commit/d6a560578ed4375a0cfc4c709e34a7318c54a5bb))
+* **mobile:** code editor blank on Android ([4987f43](https://github.com/reymooy27/infinite/commit/4987f4311100e124e42689e4c05d04fa659afb4e))
+* **mobile:** unify tokens, tap targets, a11y ([b5e90e4](https://github.com/reymooy27/infinite/commit/b5e90e46fe98055dc837274eca7e458814750be6))
+
+
+### Performance Improvements
+
+* **mobile:** isolate composer, memo messages, drop logger ([35f5d85](https://github.com/reymooy27/infinite/commit/35f5d85841bf0f8326693ee5b4293156aa64c23b))
+
 ## [1.10.2](https://github.com/reymooy27/infinite/compare/infinite-v1.10.1...infinite-v1.10.2) (2026-12-04)
 
 
