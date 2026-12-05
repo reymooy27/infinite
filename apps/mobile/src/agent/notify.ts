@@ -1,5 +1,5 @@
 import * as Notifications from "expo-notifications";
-import { AppState, Platform } from "react-native";
+import { Platform } from "react-native";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 
 const CHANNEL_ID = "agent";
@@ -15,7 +15,6 @@ Notifications.setNotificationHandler({
 
 let ready = false;
 
-/** Ask for permission + create the Android channel. Idempotent. */
 export async function ensureNotifications(): Promise<boolean> {
   if (ready) return true;
   if (Platform.OS === "android") {
@@ -32,9 +31,8 @@ export async function ensureNotifications(): Promise<boolean> {
   return ready;
 }
 
-/** True only when notifications are enabled and the app is not on screen. */
 export function shouldNotify(): boolean {
-  return useSettingsStore.getState().notify && AppState.currentState !== "active";
+  return useSettingsStore.getState().notify;
 }
 
 export async function notify(title: string, body: string): Promise<void> {
@@ -44,6 +42,6 @@ export async function notify(title: string, body: string): Promise<void> {
       trigger: Platform.OS === "android" ? { channelId: CHANNEL_ID } : null,
     });
   } catch {
-    // best-effort; never let a failed notification break the stream
+    return;
   }
 }
