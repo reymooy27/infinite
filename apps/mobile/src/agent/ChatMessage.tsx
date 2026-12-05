@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useState } from "react";
+import { memo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -178,7 +178,7 @@ function FileChip({
   );
 }
 
-export function ChatMessage({
+export const ChatMessage = memo(function ChatMessage({
   entry,
   onOpenFile,
 }: {
@@ -234,7 +234,7 @@ export function ChatMessage({
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   userRow: { alignItems: "flex-end" },

@@ -19,12 +19,9 @@ async function request<T>(
   timeoutMs = TIMEOUT_MS,
 ): Promise<T> {
   const url = `${getApiBase()}${path}`;
-  const method = options?.method ?? "GET";
   const controller = new AbortController();
   const timer =
     timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
-  const started = Date.now();
-  console.log(`[api] -> ${method} ${url}`);
   try {
     const res = await rnFetch(url, {
       ...options,
@@ -32,9 +29,6 @@ async function request<T>(
       headers: { "Content-Type": "application/json", ...options?.headers },
     });
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    console.log(
-      `[api] <- ${res.status} ${Date.now() - started}ms [${res.constructor?.name}] ${method} ${url}`,
-    );
     if (!res.ok) {
       throw new ApiError(
         (body?.error as string) || `Request failed: ${res.status}`,
@@ -42,16 +36,6 @@ async function request<T>(
       );
     }
     return body as T;
-  } catch (e) {
-    if (e instanceof ApiError) throw e;
-    const reason =
-      e instanceof Error && e.name === "AbortError"
-        ? `timed out after ${timeoutMs}ms`
-        : e instanceof Error
-          ? e.message
-          : String(e);
-    console.log(`[api] !! ${method} ${url} -- ${reason}`);
-    throw e;
   } finally {
     if (timer) clearTimeout(timer);
   }

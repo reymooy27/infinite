@@ -1,0 +1,307 @@
+import { Ionicons } from "@expo/vector-icons";
+import { useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  buildMentionParts,
+  type OcCommand,
+  type OcFilePart,
+} from "@/agent/opencode";
+import { theme } from "@/theme";
+
+export interface ComposerProps {
+  mode: "plan" | "build";
+  onToggleMode: () => void;
+  modelLabel: string;
+  modelsLoading: boolean;
+  running: boolean;
+  onOpenModel: () => void;
+  busy: boolean;
+  sending: boolean;
+  aborting: boolean;
+  onSend: (text: string, parts: OcFilePart[]) => void;
+  onStop: () => void;
+  findFiles: (query: string) => Promise<string[]>;
+  directory: string | null;
+  commands: OcCommand[];
+  snack: string | null;
+}
+
+export const Composer = ({
+  mode,
+  onToggleMode,
+  modelLabel,
+  modelsLoading,
+  running,
+  onOpenModel,
+  busy,
+  sending,
+  aborting,
+  onSend,
+  onStop,
+  findFiles,
+  directory,
+  commands,
+  snack,
+}: ComposerProps) => {
+  const insets = useSafeAreaInsets();
+  const [input, setInput] = useState("");
+  const [mentions, setMentions] = useState<string[]>([]);
+  const [fileHits, setFileHits] = useState<string[]>([]);
+  const [mentionDismissed, setMentionDismissed] = useState(false);
+
+  const atQuery = /(?:^|\s)@([\w./@+-]*)$/.exec(input)?.[1];
+  const slashQuery = /^\/(\S*)$/.exec(input)?.[1];
+
+  const cmdList = useMemo(() => {
+    if (slashQuery === undefined) return [];
+    const q = slashQuery.toLowerCase();
+    return commands.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 30);
+  }, [slashQuery, commands]);
+
+  useEffect(() => {
+    if (atQuery === undefined || mentionDismissed) {
+      setFileHits([]);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      findFiles(atQuery)
+        .then((d) => {
+          if (live) setFileHits(d.slice(0, 30));
+        })
+        .catch(() => {
+          if (live) setFileHits([]);
+        });
+    }, 150);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [atQuery, mentionDismissed, findFiles]);
+
+  const applyMention = (path: string) => {
+    setInput((i) => i.replace(/@[\w./@+-]*$/, `@${path} `));
+    setMentions((prev) => (prev.includes(path) ? prev : [...prev, path]));
+    setFileHits([]);
+  };
+
+  const showSuggestions =
+    !mentionDismissed && atQuery !== undefined
+      ? fileHits
+      : slashQuery !== undefined
+        ? cmdList.map((c) => `/${c.name}`)
+        : [];
+
+  const submit = () => {
+    const text = input.trim();
+    if ((!text && mentions.length === 0) || busy) return;
+    const parts = buildMentionParts(input, mentions, directory);
+    setInput("");
+    setMentions([]);
+    setFileHits([]);
+    setMentionDismissed(false);
+    onSend(text, parts);
+  };
+
+  return (
+    <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      {showSuggestions.length > 0 ? (
+        <View style={styles.suggest}>
+          <ScrollView keyboardShouldPersistTaps="always" style={styles.suggestList}>
+            {showSuggestions.map((s) => (
+              <Pressable
+                key={s}
+                style={styles.suggestRow}
+                onPress={() =>
+                  atQuery !== undefined ? applyMention(s) : setInput(`${s} `)
+                }
+              >
+                <Ionicons
+                  name={atQuery !== undefined ? "document-outline" : "terminal-outline"}
+                  size={13}
+                  color={theme.fgDim}
+                />
+                <Text style={styles.suggestText} numberOfLines={1}>
+                  {s}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
+
+      {snack ? (
+        <View style={styles.snack}>
+          <Text style={styles.snackText}>{snack}</Text>
+        </View>
+      ) : null}
+
+      <View style={styles.composer}>
+        <Pressable
+          style={[styles.modeBtn, mode === "plan" && styles.modeBtnPlan]}
+          onPress={onToggleMode}
+          accessibilityRole="button"
+          accessibilityLabel={`Mode ${mode}`}
+        >
+          <Ionicons
+            name={mode === "plan" ? "list" : "hammer"}
+            size={16}
+            color={mode === "plan" ? theme.accent : theme.fgDim}
+          />
+        </Pressable>
+        <Pressable
+          style={styles.modelChip}
+          onPress={onOpenModel}
+          disabled={!running}
+          accessibilityRole="button"
+          accessibilityLabel={`Model ${modelLabel}`}
+        >
+          {modelsLoading ? (
+            <ActivityIndicator size="small" color={theme.fgDim} />
+          ) : (
+            <Ionicons name="cube-outline" size={16} color={theme.fgDim} />
+          )}
+        </Pressable>
+        <TextInput
+          value={input}
+          onChangeText={(v) => {
+            setInput(v);
+            setMentionDismissed(false);
+          }}
+          placeholder="Ask anything"
+          placeholderTextColor={theme.fgDim}
+          multiline
+          editable={!busy}
+          style={styles.input}
+        />
+        {busy ? (
+          <Pressable
+            style={styles.stopBtn}
+            onPress={onStop}
+            disabled={aborting}
+            accessibilityRole="button"
+            accessibilityLabel="Stop"
+          >
+            {aborting ? (
+              <ActivityIndicator size="small" color={theme.danger} />
+            ) : (
+              <Ionicons name="stop" size={18} color={theme.danger} />
+            )}
+          </Pressable>
+        ) : (
+          <Pressable
+            style={[styles.sendBtn, !input.trim() && styles.sendBtnDisabled]}
+            onPress={submit}
+            disabled={!input.trim() && mentions.length === 0}
+            accessibilityRole="button"
+            accessibilityLabel="Send"
+          >
+            <Ionicons name="arrow-up" size={18} color={theme.bg} />
+          </Pressable>
+        )}
+      </View>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  wrap: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.border,
+    backgroundColor: theme.bg,
+    paddingHorizontal: theme.pad,
+    paddingTop: 8,
+  },
+  suggest: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+    borderRadius: theme.radius,
+    backgroundColor: theme.bgAlt,
+    marginBottom: 6,
+    overflow: "hidden",
+  },
+  suggestList: { maxHeight: 168 },
+  suggestRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  suggestText: { color: theme.fg, fontFamily: theme.mono, fontSize: 12, flex: 1 },
+  snack: {
+    alignSelf: "center",
+    marginBottom: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 18,
+    backgroundColor: theme.bgElevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+  },
+  snackText: { color: theme.fg, fontSize: 12 },
+  composer: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+    backgroundColor: theme.bgAlt,
+    borderRadius: 18,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  modeBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    height: 40,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: theme.bg,
+  },
+  modeBtnPlan: { backgroundColor: `${theme.accent}1f` },
+  modelChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    height: 40,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: theme.bg,
+  },
+  input: {
+    flex: 1,
+    color: theme.fg,
+    fontSize: 15,
+    maxHeight: 120,
+    paddingTop: 6,
+    paddingBottom: 6,
+  },
+  sendBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.fg,
+  },
+  sendBtnDisabled: { opacity: 0.35 },
+  stopBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(239,68,68,0.15)",
+  },
+});

@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -11,16 +11,14 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChatMessage } from "@/agent/ChatMessage";
+import { Composer } from "@/agent/Composer";
 import { FilePreviewSheet } from "@/agent/FilePreviewSheet";
 import { ModelSheet } from "@/agent/ModelSheet";
 import { markModelUsed } from "@/agent/modelPrefs";
 import {
-  buildMentionParts,
   collectSessionDiffs,
   type OcMessageEntry,
   type OcModel,
@@ -80,7 +78,6 @@ function PlanBar({ todos }: { todos: OcTodo[] }) {
 
 export default function AgentScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const [headerHeight, setHeaderHeight] = useState(0);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const project = useAppStore(
@@ -95,10 +92,6 @@ export default function AgentScreen() {
   }, [fetchProjects]);
 
   const agent = useAgent(activeProjectId);
-  const [input, setInput] = useState("");
-  const [mentions, setMentions] = useState<string[]>([]);
-  const [fileHits, setFileHits] = useState<string[]>([]);
-  const [mentionDismissed, setMentionDismissed] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
@@ -124,8 +117,8 @@ export default function AgentScreen() {
 
   const activeSession = agent.sessions.find((s) => s.id === agent.activeSessionId);
   const sessionDiffs = useMemo(
-    () => collectSessionDiffs(agent.messages),
-    [agent.messages],
+    () => (diffOpen ? collectSessionDiffs(agent.messages) : []),
+    [diffOpen, agent.messages],
   );
 
   const scrollToLatest = (animated = true) => {
@@ -148,77 +141,29 @@ export default function AgentScreen() {
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [agent.activeSessionId]);
 
-  const atQuery = /(?:^|\s)@([\w./@+-]*)$/.exec(input)?.[1];
-  const slashQuery = /^\/(\S*)$/.exec(input)?.[1];
-
-  const cmdList = useMemo(() => {
-    if (slashQuery === undefined) return [];
-    const q = slashQuery.toLowerCase();
-    return agent.commands
-      .filter((c) => c.name.toLowerCase().includes(q))
-      .slice(0, 30);
-  }, [slashQuery, agent.commands]);
-
-  const findFiles = agent.findFiles;
-  useEffect(() => {
-    if (atQuery === undefined || mentionDismissed) {
-      setFileHits([]);
-      return;
-    }
-    let live = true;
-    const t = setTimeout(() => {
-      findFiles(atQuery)
-        .then((d) => {
-          if (live) setFileHits(d.slice(0, 30));
-        })
-        .catch(() => {
-          if (live) setFileHits([]);
-        });
-    }, 150);
-    return () => {
-      live = false;
-      clearTimeout(t);
-    };
-  }, [atQuery, mentionDismissed, findFiles]);
-
-  const applyMention = (path: string) => {
-    setInput((i) => i.replace(/@[\w./@+-]*$/, `@${path} `));
-    setMentions((prev) => (prev.includes(path) ? prev : [...prev, path]));
-    setFileHits([]);
-  };
-
-  const showSuggestions =
-    !mentionDismissed && atQuery !== undefined
-      ? fileHits
-      : slashQuery !== undefined
-        ? cmdList.map((c) => `/${c.name}`)
-        : [];
-
-  const submit = () => {
-    const text = input.trim();
-    if ((!text && mentions.length === 0) || agent.activeBusy) return;
-    const parts = buildMentionParts(input, mentions, project?.directory ?? null);
-    setInput("");
-    setMentions([]);
-    setFileHits([]);
-    setMentionDismissed(false);
-    scrollToLatest();
-    void agent.send(text, parts);
-  };
-
   const modelLabel =
     agent.selectedModel?.name ||
     agent.selectedModel?.modelID ||
     (agent.modelsLoading ? "loading…" : "model");
 
-  const openFile = (raw: string) => {
-    let p = raw.trim();
-    if (p.startsWith("file://")) p = decodeURIComponent(p.slice("file://".length));
-    const root = project?.directory?.replace(/\/+$/, "") ?? "";
-    if (root && p.startsWith(`${root}/`)) p = p.slice(root.length + 1);
-    p = p.replace(/^\.\//, "");
-    if (p) setFilePath(p);
-  };
+  const openFile = useCallback(
+    (raw: string) => {
+      let p = raw.trim();
+      if (p.startsWith("file://")) p = decodeURIComponent(p.slice("file://".length));
+      const root = project?.directory?.replace(/\/+$/, "") ?? "";
+      if (root && p.startsWith(`${root}/`)) p = p.slice(root.length + 1);
+      p = p.replace(/^\.\//, "");
+      if (p) setFilePath(p);
+    },
+    [project?.directory],
+  );
+
+  const renderMessage = useCallback(
+    ({ item }: { item: OcMessageEntry }) => (
+      <ChatMessage entry={item} onOpenFile={openFile} />
+    ),
+    [openFile],
+  );
 
   const toggleMode = () => {
     const next = agent.mode === "plan" ? "build" : "plan";
@@ -309,13 +254,16 @@ export default function AgentScreen() {
               inverted
               data={threadData}
               keyExtractor={(m) => m.info.id}
-              renderItem={({ item }) => (
-                <ChatMessage entry={item} onOpenFile={openFile} />
-              )}
+              renderItem={renderMessage}
               contentContainerStyle={styles.thread}
               keyboardShouldPersistTaps="handled"
               scrollEventThrottle={16}
               onScroll={onThreadScroll}
+              initialNumToRender={8}
+              maxToRenderPerBatch={8}
+              windowSize={11}
+              updateCellsBatchingPeriod={50}
+              removeClippedSubviews
               ListEmptyComponent={
                 <View style={styles.center}>
                   {agent.loadingHistory ? (
@@ -365,99 +313,26 @@ export default function AgentScreen() {
           />
         ) : null}
 
-        <View style={[styles.composerWrap, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-          {showSuggestions.length > 0 ? (
-            <View style={styles.suggest}>
-              <ScrollView keyboardShouldPersistTaps="always" style={styles.suggestList}>
-                {showSuggestions.map((s) => (
-                  <Pressable
-                    key={s}
-                    style={styles.suggestRow}
-                    onPress={() =>
-                      atQuery !== undefined ? applyMention(s) : setInput(`${s} `)
-                    }
-                  >
-                    <Ionicons
-                      name={atQuery !== undefined ? "document-outline" : "terminal-outline"}
-                      size={13}
-                      color={theme.fgDim}
-                    />
-                    <Text style={styles.suggestText} numberOfLines={1}>
-                      {s}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </View>
-          ) : null}
-
-          {snack ? (
-            <View style={styles.snack}>
-              <Text style={styles.snackText}>{snack}</Text>
-            </View>
-          ) : null}
-
-          <View style={styles.composer}>
-            <Pressable
-              style={[styles.modeBtn, agent.mode === "plan" && styles.modeBtnPlan]}
-              onPress={toggleMode}
-              accessibilityLabel={`Mode ${agent.mode}`}
-            >
-              <Ionicons
-                name={agent.mode === "plan" ? "list" : "hammer"}
-                size={16}
-                color={agent.mode === "plan" ? theme.accent : theme.fgDim}
-              />
-            </Pressable>
-            <Pressable
-              style={styles.modelChip}
-              onPress={() => setModelOpen(true)}
-              disabled={!agent.running}
-              accessibilityLabel={`Model ${modelLabel}`}
-            >
-              {agent.modelsLoading ? (
-                <ActivityIndicator size="small" color={theme.fgDim} />
-              ) : (
-                <Ionicons name="cube-outline" size={16} color={theme.fgDim} />
-              )}
-            </Pressable>
-            <TextInput
-              value={input}
-              onChangeText={(v) => {
-                setInput(v);
-                setMentionDismissed(false);
-              }}
-              placeholder="Ask anything"
-              placeholderTextColor={theme.fgDim}
-              multiline
-              editable={!agent.activeBusy}
-              style={styles.input}
-            />
-            {agent.activeBusy ? (
-              <Pressable
-                style={styles.stopBtn}
-                onPress={() => void agent.stop()}
-                disabled={agent.aborting}
-                accessibilityLabel="Stop"
-              >
-                {agent.aborting ? (
-                  <ActivityIndicator size="small" color={theme.danger} />
-                ) : (
-                  <Ionicons name="stop" size={18} color={theme.danger} />
-                )}
-              </Pressable>
-            ) : (
-              <Pressable
-                style={[styles.sendBtn, !input.trim() && styles.sendBtnDisabled]}
-                onPress={submit}
-                disabled={!input.trim() && mentions.length === 0}
-                accessibilityLabel="Send"
-              >
-                <Ionicons name="arrow-up" size={18} color={theme.bg} />
-              </Pressable>
-            )}
-          </View>
-        </View>
+        <Composer
+          mode={agent.mode}
+          onToggleMode={toggleMode}
+          modelLabel={modelLabel}
+          modelsLoading={agent.modelsLoading}
+          running={agent.running}
+          onOpenModel={() => setModelOpen(true)}
+          busy={agent.activeBusy}
+          sending={agent.sending}
+          aborting={agent.aborting}
+          onSend={(text, parts) => {
+            scrollToLatest();
+            void agent.send(text, parts);
+          }}
+          onStop={() => void agent.stop()}
+          findFiles={agent.findFiles}
+          directory={project?.directory ?? null}
+          commands={agent.commands}
+          snack={snack}
+        />
       </KeyboardAvoidingView>
 
       <SessionSheet
@@ -578,96 +453,6 @@ const styles = StyleSheet.create({
   planRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 3 },
   planItem: { color: theme.fg, fontSize: 12, flex: 1, lineHeight: 17 },
   planItemDone: { color: theme.fgDim, textDecorationLine: "line-through" },
-  composerWrap: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: theme.border,
-    backgroundColor: theme.bg,
-    paddingHorizontal: theme.pad,
-    paddingTop: 8,
-  },
-  suggest: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.border,
-    borderRadius: theme.radius,
-    backgroundColor: theme.bgAlt,
-    marginBottom: 6,
-    overflow: "hidden",
-  },
-  suggestList: { maxHeight: 168 },
-  suggestRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-  suggestText: { color: theme.fg, fontFamily: theme.mono, fontSize: 12, flex: 1 },
-  snack: {
-    alignSelf: "center",
-    marginBottom: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 18,
-    backgroundColor: theme.bgElevated,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.border,
-  },
-  snackText: { color: theme.fg, fontSize: 12 },
-  composer: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.border,
-    backgroundColor: theme.bgAlt,
-    borderRadius: 18,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-  },
-  modeBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    height: 40,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    backgroundColor: theme.bg,
-  },
-  modeBtnPlan: { backgroundColor: `${theme.accent}1f` },
-  modelChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    height: 40,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    backgroundColor: theme.bg,
-  },
-  input: {
-    flex: 1,
-    color: theme.fg,
-    fontSize: 15,
-    maxHeight: 120,
-    paddingTop: 6,
-    paddingBottom: 6,
-  },
-  sendBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.fg,
-  },
-  sendBtnDisabled: { opacity: 0.35 },
-  stopBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(239,68,68,0.15)",
-  },
   outlineBtn: {
     paddingHorizontal: 14,
     paddingVertical: 9,
