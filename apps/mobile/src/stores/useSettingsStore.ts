@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS: MobileSettings = {
   chatFontSize: 15,
   terminalBg: theme.bg,
   autoTmux: true,
-  notify: false,
+  notify: true,
 };
 
 interface SettingsState extends MobileSettings {
