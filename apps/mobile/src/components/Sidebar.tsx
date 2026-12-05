@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import { type Href, usePathname, useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Animated,
   Dimensions,
   Easing,
@@ -13,6 +14,8 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { relTime, type OcSession } from "@/agent/opencode";
+import { opencodeApi } from "@/api/endpoints";
 import { getApiBase } from "@/config";
 import { useAppStore } from "@/stores/useAppStore";
 import { useUiStore } from "@/stores/useUiStore";
@@ -26,15 +29,9 @@ interface NavItem {
   icon: IoniconName;
 }
 
-const WORKSPACE: NavItem[] = [
-  { label: "Agent", path: "/", icon: "sparkles-outline" },
-  { label: "Terminal", path: "/terminal", icon: "terminal-outline" },
-  { label: "Git", path: "/git", icon: "git-branch-outline" },
-  { label: "Code", path: "/code", icon: "code-slash-outline" },
-];
+const SESSIONS_PER_PROJECT = 3;
 
 const SYSTEM: NavItem[] = [
-  { label: "Projects", path: "/projects", icon: "folder-outline" },
   { label: "System Monitor", path: "/monitor", icon: "speedometer-outline" },
   { label: "Docker", path: "/docker", icon: "cube-outline" },
   { label: "Connections", path: "/connections", icon: "server-outline" },
@@ -64,9 +61,7 @@ export function MenuButton() {
 export function Sidebar() {
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
   const closeSidebar = useUiStore((s) => s.closeSidebar);
-  const activeProject = useAppStore(
-    (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
-  );
+  const fetchProjects = useAppStore((s) => s.fetchProjects);
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
@@ -75,25 +70,20 @@ export function Sidebar() {
   const width = Math.min(300, Dimensions.get("window").width * 0.82);
 
   useEffect(() => {
-    if (sidebarOpen) {
-      setRendered(true);
-      Animated.timing(anim, {
-        toValue: 1,
-        duration: 200,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start();
-      return;
-    }
+    if (sidebarOpen) setRendered(true);
     Animated.timing(anim, {
-      toValue: 0,
-      duration: 140,
-      easing: Easing.in(Easing.cubic),
+      toValue: sidebarOpen ? 1 : 0,
+      duration: sidebarOpen ? 200 : 140,
+      easing: sidebarOpen ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
       useNativeDriver: true,
     }).start(({ finished }) => {
-      if (finished) setRendered(false);
+      if (finished && !sidebarOpen) setRendered(false);
     });
   }, [sidebarOpen, anim]);
+
+  useEffect(() => {
+    if (sidebarOpen) void fetchProjects();
+  }, [sidebarOpen, fetchProjects]);
 
   if (!rendered) return null;
 
@@ -139,11 +129,7 @@ export function Sidebar() {
             },
           ]}
         >
-          <View style={styles.brand}>
-            <View style={styles.brandText}>
-              <Text style={styles.brandName}>Infinite</Text>
-              <Text style={styles.brandSub}>focus mode</Text>
-            </View>
+          <View style={styles.header}>
             <Pressable
               onPress={closeSidebar}
               hitSlop={12}
@@ -156,33 +142,21 @@ export function Sidebar() {
           </View>
 
           <ScrollView
+            style={styles.scroll}
             contentContainerStyle={styles.nav}
             showsVerticalScrollIndicator={false}
           >
-            <Section title="Workspace" items={WORKSPACE} isActive={isActive} onPress={go} />
-            <Section title="System" items={SYSTEM} isActive={isActive} onPress={go} />
+            <ProjectsSection
+              onClose={closeSidebar}
+              onManage={() => go("/projects")}
+            />
           </ScrollView>
 
+          <View style={styles.systemSection}>
+            <Section title="System" items={SYSTEM} isActive={isActive} onPress={go} />
+          </View>
+
           <View style={styles.footer}>
-            <Pressable
-              onPress={() => go("/projects")}
-              accessibilityRole="button"
-              accessibilityLabel="Switch project"
-              style={({ pressed }) => [
-                styles.projectRow,
-                pressed && styles.rowPressed,
-              ]}
-            >
-              <Ionicons
-                name="folder-outline"
-                size={16}
-                color={theme.accent}
-              />
-              <Text style={styles.projectLabel} numberOfLines={1}>
-                {activeProject ? activeProject.name : "No project selected"}
-              </Text>
-              <Text style={styles.projectSwitch}>Switch</Text>
-            </Pressable>
             <Row
               item={SETTINGS}
               active={isActive(SETTINGS.path)}
@@ -195,6 +169,176 @@ export function Sidebar() {
         </Animated.View>
       </View>
     </Modal>
+  );
+}
+
+function ProjectsSection({
+  onClose,
+  onManage,
+}: {
+  onClose: () => void;
+  onManage: () => void;
+}) {
+  const projects = useAppStore((s) => s.projects);
+  const activeProjectId = useAppStore((s) => s.activeProjectId);
+  const setActiveProject = useAppStore((s) => s.setActiveProject);
+  const router = useRouter();
+
+  const ordered = useMemo(() => {
+    const active = projects.find((p) => p.id === activeProjectId);
+    const rest = projects.filter((p) => p.id !== activeProjectId);
+    return active ? [active, ...rest] : rest;
+  }, [projects, activeProjectId]);
+
+  const openProject = (id: string) => {
+    if (id !== activeProjectId) setActiveProject(id);
+    onClose();
+  };
+
+  const openSession = (id: string) => {
+    if (id !== activeProjectId) setActiveProject(id);
+    onClose();
+    router.navigate("/" as Href);
+  };
+
+  return (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Projects</Text>
+        <Pressable
+          onPress={onManage}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Manage projects"
+          style={({ pressed }) => [styles.manageBtn, pressed && styles.pressed]}
+        >
+          <Ionicons name="add" size={16} color={theme.fgDim} />
+        </Pressable>
+      </View>
+      {ordered.length === 0 ? (
+        <Text style={styles.emptyProjects}>No projects yet</Text>
+      ) : (
+        <View style={styles.sectionItems}>
+          {ordered.map((p) => (
+            <ProjectRow
+              key={p.id}
+              project={p}
+              active={p.id === activeProjectId}
+              onOpenProject={() => openProject(p.id)}
+              onOpenSession={() => openSession(p.id)}
+            />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function ProjectRow({
+  project,
+  active,
+  onOpenProject,
+  onOpenSession,
+}: {
+  project: { id: string; name: string; directory?: string | null };
+  active: boolean;
+  onOpenProject: () => void;
+  onOpenSession: () => void;
+}) {
+  const [open, setOpen] = useState(active);
+  const [sessions, setSessions] = useState<OcSession[] | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setSessions(null);
+    opencodeApi
+      .sessions(project.id)
+      .then((data) => {
+        if (live) setSessions(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (live) setSessions([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [open, project.id]);
+
+  return (
+    <View>
+      <View style={[styles.projRow, active && styles.projRowActive]}>
+        <Pressable
+          onPress={() => setOpen((o) => !o)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={open ? "Hide sessions" : "Show sessions"}
+          style={({ pressed }) => [styles.projChevron, pressed && styles.pressed]}
+        >
+          <Ionicons
+            name={open ? "chevron-down" : "chevron-forward"}
+            size={15}
+            color={theme.fgDim}
+          />
+        </Pressable>
+        <Pressable
+          onPress={onOpenProject}
+          accessibilityRole="button"
+          accessibilityLabel={project.name}
+          style={({ pressed }) => [styles.projMain, pressed && styles.rowPressed]}
+        >
+          <View style={styles.projText}>
+            <Text
+              numberOfLines={1}
+              style={[styles.projName, active && styles.projNameActive]}
+            >
+              {project.name}
+            </Text>
+            {project.directory ? (
+              <Text numberOfLines={1} style={styles.projDir}>
+                {project.directory}
+              </Text>
+            ) : null}
+          </View>
+          {active ? <Text style={styles.activeTag}>active</Text> : null}
+        </Pressable>
+      </View>
+
+      {open ? (
+        <View style={styles.sessionList}>
+          {sessions === null ? (
+            <ActivityIndicator
+              size="small"
+              color={theme.fgDim}
+              style={styles.sessionLoading}
+            />
+          ) : sessions.length === 0 ? (
+            <Text style={styles.sessionEmpty}>No sessions</Text>
+          ) : (
+            sessions.slice(0, SESSIONS_PER_PROJECT).map((s) => (
+              <Pressable
+                key={s.id}
+                onPress={onOpenSession}
+                accessibilityRole="button"
+                accessibilityLabel={s.title || "Session"}
+                style={({ pressed }) => [
+                  styles.sessionRow,
+                  pressed && styles.rowPressed,
+                ]}
+              >
+                <View style={styles.sessionDot} />
+                <Text numberOfLines={1} style={styles.sessionTitle}>
+                  {s.title || "Untitled"}
+                </Text>
+                <Text style={styles.sessionTime}>
+                  {relTime(s.time?.updated ?? s.time?.created)}
+                </Text>
+              </Pressable>
+            ))
+          )}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -278,19 +422,11 @@ const styles = StyleSheet.create({
     borderRightColor: theme.border,
     paddingHorizontal: theme.pad,
   },
-  brand: {
+  header: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 16,
-    paddingHorizontal: 4,
-  },
-  brandText: { flex: 1 },
-  brandName: { color: theme.fg, fontSize: 20, fontWeight: "700" },
-  brandSub: {
-    color: theme.fgDim,
-    fontSize: 12,
-    marginTop: 2,
-    fontFamily: theme.mono,
+    justifyContent: "flex-end",
+    marginBottom: 8,
   },
   closeBtn: {
     width: 40,
@@ -299,8 +435,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: theme.radius,
   },
+  scroll: { flex: 1 },
   nav: { gap: 20, paddingBottom: 8 },
+  systemSection: { paddingTop: 16, paddingBottom: 8 },
   section: { gap: 8 },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 4,
+  },
   sectionTitle: {
     color: theme.fgDim,
     fontSize: 11,
@@ -308,6 +452,19 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
     textTransform: "uppercase",
     paddingHorizontal: 4,
+  },
+  manageBtn: {
+    width: 28,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: theme.radius,
+  },
+  emptyProjects: {
+    color: theme.fgDim,
+    fontSize: 13,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   sectionItems: { gap: 4 },
   row: {
@@ -328,23 +485,72 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: theme.accent,
   },
+  projRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: theme.radius,
+  },
+  projRowActive: { backgroundColor: `${theme.accent}1f` },
+  projChevron: {
+    width: 32,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  projMain: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 8,
+    paddingRight: 10,
+  },
+  projText: { flex: 1 },
+  projName: { color: theme.fg, fontSize: 14 },
+  projNameActive: { color: theme.accent, fontWeight: "600" },
+  projDir: {
+    color: theme.fgDim,
+    fontSize: 10,
+    fontFamily: theme.mono,
+    marginTop: 2,
+  },
+  activeTag: { color: theme.accent, fontSize: 10, fontWeight: "700" },
+  sessionList: {
+    marginLeft: 16,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: theme.border,
+    paddingLeft: 8,
+    paddingBottom: 4,
+  },
+  sessionLoading: { alignSelf: "flex-start", marginVertical: 8, marginLeft: 8 },
+  sessionEmpty: {
+    color: theme.fgDim,
+    fontSize: 11,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  sessionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    borderRadius: theme.radius,
+  },
+  sessionDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: theme.border,
+  },
+  sessionTitle: { color: theme.fg, fontSize: 12, flex: 1 },
+  sessionTime: { color: theme.fgDim, fontSize: 10 },
   footer: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: theme.border,
     paddingTop: 10,
     gap: 8,
   },
-  projectRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    minHeight: 40,
-    paddingHorizontal: 12,
-    borderRadius: theme.radius,
-    backgroundColor: theme.bgElevated,
-  },
-  projectLabel: { color: theme.fg, fontSize: 13, flex: 1 },
-  projectSwitch: { color: theme.accent, fontSize: 12, fontWeight: "600" },
   server: {
     color: theme.fgDim,
     fontSize: 11,
