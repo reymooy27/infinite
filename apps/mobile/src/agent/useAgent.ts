@@ -37,7 +37,7 @@ export function useAgent(projectId: string | null) {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<OcMessageEntry[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [sendingFor, setSendingFor] = useState<string | null>(null);
   const [aborting, setAborting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [todos, setTodos] = useState<OcTodo[]>([]);
@@ -58,8 +58,8 @@ export function useAgent(projectId: string | null) {
   sessionsRef.current = sessions;
   const modelsRef = useRef<OcModel[]>([]);
   modelsRef.current = models;
-  const sendingRef = useRef(false);
-  sendingRef.current = sending;
+  const sendingForRef = useRef<string | null>(null);
+  sendingForRef.current = sendingFor;
   const repairRef = useRef(false);
   const answeredRef = useRef<Set<string>>(new Set());
   const permissionRef = useRef<OcPermission | null>(null);
@@ -197,7 +197,7 @@ export function useAgent(projectId: string | null) {
     async (raw: string, mentionParts: OcFilePart[] = []) => {
       const pid = projectRef.current;
       const text = raw.trim();
-      if (!pid || (!text && mentionParts.length === 0) || sendingRef.current) return;
+      if (!pid || (!text && mentionParts.length === 0)) return;
       if (!running) {
         const ok = await startServer();
         if (!ok) return;
@@ -208,7 +208,7 @@ export function useAgent(projectId: string | null) {
         if (!created) return;
         sid = created.id;
       }
-      if (!sid) return;
+      if (!sid || sendingForRef.current === sid) return;
 
       const variant =
         selectedVariant && selectedModel?.variants?.includes(selectedVariant)
@@ -228,8 +228,8 @@ export function useAgent(projectId: string | null) {
         ],
       };
       setMessages((prev) => [...prev, optimistic]);
-      sendingRef.current = true;
-      setSending(true);
+      sendingForRef.current = sid;
+      setSendingFor(sid);
       setError(null);
       markBusy(sid, true);
 
@@ -276,8 +276,8 @@ export function useAgent(projectId: string | null) {
         }
         markBusy(sid, false);
       } finally {
-        sendingRef.current = false;
-        setSending(false);
+        if (sendingForRef.current === sid) sendingForRef.current = null;
+        setSendingFor((prev) => (prev === sid ? null : prev));
         if (sameSession()) void fetchMessages(pid, sid);
       }
     },
@@ -345,7 +345,8 @@ export function useAgent(projectId: string | null) {
     setSessionBusy({});
     setActiveSessionId(null);
     setMessages([]);
-    setSending(false);
+    sendingForRef.current = null;
+    setSendingFor(null);
     setError(null);
     setTodos([]);
     setPermission(null);
@@ -525,8 +526,8 @@ export function useAgent(projectId: string | null) {
       } else if (type === "session.idle") {
         if (sid) markBusy(sid, false);
         if (isActive) {
-          sendingRef.current = false;
-          setSending(false);
+          if (sendingForRef.current === sid) sendingForRef.current = null;
+          setSendingFor((prev) => (prev === sid ? null : prev));
           repairRef.current = false;
           refetch();
           void fetchSessions(projectId);
@@ -534,8 +535,8 @@ export function useAgent(projectId: string | null) {
       } else if (type === "session.error") {
         if (sid) markBusy(sid, false);
         if (isActive) {
-          sendingRef.current = false;
-          setSending(false);
+          if (sendingForRef.current === sid) sendingForRef.current = null;
+          setSendingFor((prev) => (prev === sid ? null : prev));
           const msg = ocErrorMessage(props.error);
           if (msg) setError(msg);
           refetch();
@@ -617,6 +618,7 @@ export function useAgent(projectId: string | null) {
     };
   }, [projectId, running]);
 
+  const sending = sendingFor !== null && sendingFor === activeSessionId;
   const activeBusy =
     sending || (activeSessionId !== null && !!sessionBusy[activeSessionId]);
 
