@@ -31,8 +31,8 @@ export default function RootLayout() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="monitor" options={{ title: "System Monitor" }} />
-        <Stack.Screen name="docker" options={{ title: "Docker" }} />
+        <Stack.Screen name="monitor" options={{ headerShown: false }} />
+        <Stack.Screen name="docker" options={{ headerShown: false }} />
         <Stack.Screen name="connections" options={{ title: "Connections" }} />
         <Stack.Screen name="projects" options={{ title: "Projects" }} />
         <Stack.Screen name="settings" options={{ title: "Settings" }} />

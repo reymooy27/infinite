@@ -746,7 +746,9 @@ export default function MonitorScreen() {
                 {stats.cpu.cores.map((c, i) => (
                   <View key={i} style={styles.core}>
                     <Text style={styles.coreLabel}>c{i}</Text>
-                    <Meter pct={c} />
+                    <View style={styles.coreMeter}>
+                      <Meter pct={c} />
+                    </View>
                     <Text style={styles.corePct}>{c.toFixed(0)}%</Text>
                   </View>
                 ))}
@@ -962,6 +964,7 @@ const styles = StyleSheet.create({
   meterFill: { borderRadius: 4 },
   cores: { flexDirection: "row", flexWrap: "wrap", marginTop: 4 },
   core: { flexDirection: "row", alignItems: "center", gap: 6, width: "50%", paddingVertical: 2 },
+  coreMeter: { flex: 1 },
   coreLabel: { color: theme.fgDim, fontFamily: theme.mono, fontSize: 10, width: 22 },
   corePct: {
     color: theme.fgDim,

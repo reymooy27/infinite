@@ -320,7 +320,12 @@ export default function DockerScreen() {
           <Text style={styles.link}>Change</Text>
         </Pressable>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.tabsBar}
+          contentContainerStyle={styles.tabs}
+        >
           {TABS.map((t) => (
             <Pressable
               key={t.id}
@@ -546,6 +551,7 @@ const styles = StyleSheet.create({
   serverText: { color: theme.fgDim, fontSize: 12, flex: 1 },
   link: { color: theme.accent, fontWeight: "600", fontSize: 12 },
   tabs: { paddingHorizontal: theme.pad, gap: 8, paddingBottom: 8 },
+  tabsBar: { flexGrow: 0, flexShrink: 0 },
   tab: {
     paddingHorizontal: 12,
     paddingVertical: 6,
