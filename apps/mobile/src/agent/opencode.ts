@@ -182,6 +182,14 @@ export function relTime(ts?: number): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
+export function formatElapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
 export function toQuestion(
   p: { id?: string; sessionID?: string; questions?: unknown } | undefined,
 ): OcQuestion | null {

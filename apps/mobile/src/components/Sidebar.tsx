@@ -14,9 +14,10 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { relTime, type OcSession } from "@/agent/opencode";
+import { formatElapsed, relTime, type OcSession } from "@/agent/opencode";
 import { opencodeApi } from "@/api/endpoints";
 import { getApiBase } from "@/config";
+import { Spinner } from "@/components/Spinner";
 import { useAppStore } from "@/stores/useAppStore";
 import { useUiStore } from "@/stores/useUiStore";
 import { theme } from "@/theme";
@@ -181,14 +182,24 @@ function ProjectsSection({
 }) {
   const projects = useAppStore((s) => s.projects);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
+  const recentProjectIds = useAppStore((s) => s.recentProjectIds);
   const setActiveProject = useAppStore((s) => s.setActiveProject);
   const router = useRouter();
 
   const ordered = useMemo(() => {
+    const rank = new Map<string, number>(
+      recentProjectIds.map((id, i): [string, number] => [id, i]),
+    );
     const active = projects.find((p) => p.id === activeProjectId);
-    const rest = projects.filter((p) => p.id !== activeProjectId);
+    const rest = projects
+      .filter((p) => p.id !== activeProjectId)
+      .sort(
+        (a, b) =>
+          (rank.get(a.id) ?? Number.POSITIVE_INFINITY) -
+          (rank.get(b.id) ?? Number.POSITIVE_INFINITY),
+      );
     return active ? [active, ...rest] : rest;
-  }, [projects, activeProjectId]);
+  }, [projects, activeProjectId, recentProjectIds]);
 
   const openProject = (id: string) => {
     if (id !== activeProjectId) setActiveProject(id);
@@ -247,6 +258,8 @@ function ProjectRow({
 }) {
   const [open, setOpen] = useState(active);
   const [sessions, setSessions] = useState<OcSession[] | null>(null);
+  const [busySince, setBusySince] = useState<Record<string, number>>({});
+  const [now, setNow] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -264,6 +277,54 @@ function ProjectRow({
       live = false;
     };
   }, [open, project.id]);
+
+  useEffect(() => {
+    if (!open) {
+      setBusySince({});
+      return;
+    }
+    let live = true;
+    const poll = async () => {
+      try {
+        const data = await opencodeApi.sessionStatus(project.id);
+        if (!live) return;
+        setBusySince((prev) => {
+          const stamp = Date.now();
+          const next: Record<string, number> = {};
+          for (const [sid, st] of Object.entries(data ?? {})) {
+            if (st?.type && st.type !== "idle") next[sid] = prev[sid] ?? stamp;
+          }
+          return next;
+        });
+      } catch {
+        /* best-effort */
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 3000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [open, project.id]);
+
+  const anyBusy = Object.keys(busySince).length > 0;
+  useEffect(() => {
+    if (!open || !anyBusy) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [open, anyBusy]);
+
+  const ordered = useMemo(
+    () =>
+      [...(sessions ?? [])].sort(
+        (a, b) =>
+          (b.time?.updated ?? b.time?.created ?? 0) -
+          (a.time?.updated ?? a.time?.created ?? 0),
+      ),
+    [sessions],
+  );
 
   return (
     <View>
@@ -315,26 +376,39 @@ function ProjectRow({
           ) : sessions.length === 0 ? (
             <Text style={styles.sessionEmpty}>No sessions</Text>
           ) : (
-            sessions.slice(0, SESSIONS_PER_PROJECT).map((s) => (
-              <Pressable
-                key={s.id}
-                onPress={onOpenSession}
-                accessibilityRole="button"
-                accessibilityLabel={s.title || "Session"}
-                style={({ pressed }) => [
-                  styles.sessionRow,
-                  pressed && styles.rowPressed,
-                ]}
-              >
-                <View style={styles.sessionDot} />
-                <Text numberOfLines={1} style={styles.sessionTitle}>
-                  {s.title || "Untitled"}
-                </Text>
-                <Text style={styles.sessionTime}>
-                  {relTime(s.time?.updated ?? s.time?.created)}
-                </Text>
-              </Pressable>
-            ))
+            ordered.slice(0, SESSIONS_PER_PROJECT).map((s) => {
+              const since = busySince[s.id];
+              return (
+                <Pressable
+                  key={s.id}
+                  onPress={onOpenSession}
+                  accessibilityRole="button"
+                  accessibilityLabel={s.title || "Session"}
+                  style={({ pressed }) => [
+                    styles.sessionRow,
+                    pressed && styles.rowPressed,
+                  ]}
+                >
+                  {since ? (
+                    <Spinner size={12} color={theme.accent} />
+                  ) : (
+                    <View style={styles.sessionDot} />
+                  )}
+                  <Text numberOfLines={1} style={styles.sessionTitle}>
+                    {s.title || "Untitled"}
+                  </Text>
+                  {since ? (
+                    <Text style={styles.sessionElapsed}>
+                      {formatElapsed(now - since)}
+                    </Text>
+                  ) : (
+                    <Text style={styles.sessionTime}>
+                      {relTime(s.time?.updated ?? s.time?.created)}
+                    </Text>
+                  )}
+                </Pressable>
+              );
+            })
           )}
         </View>
       ) : null}
@@ -545,6 +619,11 @@ const styles = StyleSheet.create({
   },
   sessionTitle: { color: theme.fg, fontSize: 12, flex: 1 },
   sessionTime: { color: theme.fgDim, fontSize: 10 },
+  sessionElapsed: {
+    color: theme.accent,
+    fontSize: 10,
+    fontFamily: theme.mono,
+  },
   footer: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: theme.border,
