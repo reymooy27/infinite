@@ -1,18 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import { type Href, usePathname, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Animated,
-  Dimensions,
-  Easing,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Text } from "@/components/Text";
+import { ActivityIndicator, Animated, Dimensions, Easing, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatElapsed, relTime, type OcSession } from "@/agent/opencode";
 import { opencodeApi } from "@/api/endpoints";

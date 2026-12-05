@@ -1,15 +1,7 @@
 import type { CreateProjectInput } from "@infinite/shared";
 import { type ComponentProps, useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Text, TextInput } from "@/components/Text";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { projectsApi } from "@/api/endpoints";
 import { useAppStore } from "@/stores/useAppStore";
 import { theme } from "@/theme";

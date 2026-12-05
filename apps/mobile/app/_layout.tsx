@@ -1,4 +1,5 @@
 import { Stack } from "expo-router";
+import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -9,6 +10,17 @@ import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
 
 export default function RootLayout() {
+  const [fontsLoaded] = useFonts([
+    {
+      fontFamily: theme.mono,
+      fontDefinitions: [
+        { path: require("../assets/fonts/JetBrainsMono-Regular.ttf"), weight: "400", style: "normal" },
+        { path: require("../assets/fonts/JetBrainsMono-Bold.ttf"), weight: "700", style: "normal" },
+        { path: require("../assets/fonts/JetBrainsMono-Italic.ttf"), weight: "400", style: "italic" },
+      ],
+    },
+  ]);
+
   useEffect(() => {
     void initConfig();
     void useSettingsStore
@@ -18,6 +30,8 @@ export default function RootLayout() {
         if (useSettingsStore.getState().notify) void ensureNotifications();
       });
   }, []);
+
+  if (!fontsLoaded) return null;
 
   return (
     <SafeAreaProvider>

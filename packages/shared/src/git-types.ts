@@ -103,3 +103,30 @@ export type GitCommitDetails = {
   files: GitCommitFile[];
   diff: string;
 };
+
+export type GitPullRequest = {
+  number: number;
+  title: string;
+  state: string;
+  isDraft: boolean;
+  author: string;
+  headRefName: string;
+  baseRefName: string;
+  url: string;
+  updatedAt: string;
+  mergeable: string | null;
+  additions: number;
+  deletions: number;
+};
+
+export type GitPullRequestList = {
+  available: boolean;
+  reason: string | null;
+  pullRequests: GitPullRequest[];
+};
+
+export type GitPullRequestMergeResult = {
+  ok: boolean;
+  stdout: string;
+  stderr: string;
+};

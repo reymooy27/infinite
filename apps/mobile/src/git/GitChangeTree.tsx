@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Text } from "@/components/Text";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import type { GitChange } from "@infinite/shared";
 import {
   type FlatRow,

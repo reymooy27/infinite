@@ -126,6 +126,7 @@ type GitExecutionContext = {
   project: GitProjectRecord;
   directory: string;
   runGit: (args: string[]) => Promise<GitCommandResult>;
+  runGh: (args: string[]) => Promise<GitCommandResult>;
 };
 
 export class GitActionError extends Error {
@@ -252,9 +253,9 @@ async function loadConnection(connectionId: number) {
   return connection;
 }
 
-async function runLocalGit(directory: string, args: string[]) {
+async function runLocalCommand(binary: string, directory: string, args: string[]) {
   try {
-    const { stdout, stderr } = await execFileAsync("git", args, {
+    const { stdout, stderr } = await execFileAsync(binary, args, {
       cwd: directory,
       maxBuffer: GIT_MAX_BUFFER,
     });
@@ -277,17 +278,18 @@ async function runLocalGit(directory: string, args: string[]) {
       error && typeof error === "object" && "code" in error && typeof error.code === "number"
         ? error.code
         : 1;
+    const missing = error && typeof error === "object" && "code" in error && error.code === "ENOENT";
     return {
       ok: false,
       stdout,
-      stderr,
+      stderr: missing && !stderr ? `"${binary}" is not installed or not on PATH` : stderr,
       exitCode,
     } satisfies GitCommandResult;
   }
 }
 
-async function runRemoteGit(connection: SSHConnectionConfig, directory: string, args: string[]) {
-  const command = `cd -- ${quoteShellArg(directory)} && git ${args.map(quoteShellArg).join(" ")}`;
+async function runRemoteCommand(connection: SSHConnectionConfig, directory: string, binary: string, args: string[]) {
+  const command = `cd -- ${quoteShellArg(directory)} && ${binary} ${args.map(quoteShellArg).join(" ")}`;
   const conn = new Client();
 
   return await new Promise<GitCommandResult>((resolve) => {
@@ -375,7 +377,8 @@ export async function createExecutionContext(projectId: string, requestedDirecto
     return {
       project,
       directory,
-      runGit: (args) => runRemoteGit(connection, directory, args),
+      runGit: (args) => runRemoteCommand(connection, directory, "git", args),
+      runGh: (args) => runRemoteCommand(connection, directory, "gh", args),
     } satisfies GitExecutionContext;
   }
 
@@ -388,7 +391,8 @@ export async function createExecutionContext(projectId: string, requestedDirecto
   return {
     project,
     directory,
-    runGit: (args) => runLocalGit(directory, args),
+    runGit: (args) => runLocalCommand("git", directory, args),
+    runGh: (args) => runLocalCommand("gh", directory, args),
   } satisfies GitExecutionContext;
 }
 
@@ -872,4 +876,123 @@ export async function runGitAction(options: {
     stderr: result.stderr,
     nextStatus,
   } satisfies GitActionResult;
+}
+
+export type GitPullRequest = {
+  number: number;
+  title: string;
+  state: string;
+  isDraft: boolean;
+  author: string;
+  headRefName: string;
+  baseRefName: string;
+  url: string;
+  updatedAt: string;
+  mergeable: string | null;
+  additions: number;
+  deletions: number;
+};
+
+export type GitPullRequestList = {
+  available: boolean;
+  reason: string | null;
+  pullRequests: GitPullRequest[];
+};
+
+export type GitPullRequestMergeResult = {
+  ok: boolean;
+  stdout: string;
+  stderr: string;
+};
+
+const PR_JSON_FIELDS =
+  "number,title,state,isDraft,author,headRefName,baseRefName,url,updatedAt,mergeable,additions,deletions";
+
+export async function listPullRequests(options: {
+  projectId: string;
+  requestedDirectory?: string | null;
+  connectionId?: number | null;
+  head?: string | null;
+}): Promise<GitPullRequestList> {
+  const ctx = await createExecutionContext(
+    options.projectId,
+    options.requestedDirectory,
+    options.connectionId,
+  );
+
+  const args = ["pr", "list", "--state", "open", "--limit", "30", "--json", PR_JSON_FIELDS];
+  const head = options.head?.trim();
+  if (head) args.push("--head", head);
+
+  const result = await ctx.runGh(args);
+  if (!result.ok) {
+    return {
+      available: false,
+      reason:
+        result.stderr.trim() ||
+        result.stdout.trim() ||
+        "gh CLI unavailable or not authenticated",
+      pullRequests: [],
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result.stdout || "[]");
+  } catch {
+    return { available: false, reason: "Failed to parse gh output", pullRequests: [] };
+  }
+
+  const rows = Array.isArray(parsed) ? (parsed as Array<Record<string, unknown>>) : [];
+  return {
+    available: true,
+    reason: null,
+    pullRequests: rows.map((pr) => ({
+      number: Number(pr.number) || 0,
+      title: String(pr.title ?? ""),
+      state: String(pr.state ?? ""),
+      isDraft: Boolean(pr.isDraft),
+      author:
+        pr.author && typeof pr.author === "object"
+          ? String((pr.author as { login?: unknown }).login ?? "")
+          : "",
+      headRefName: String(pr.headRefName ?? ""),
+      baseRefName: String(pr.baseRefName ?? ""),
+      url: String(pr.url ?? ""),
+      updatedAt: String(pr.updatedAt ?? ""),
+      mergeable: pr.mergeable ? String(pr.mergeable) : null,
+      additions: Number(pr.additions) || 0,
+      deletions: Number(pr.deletions) || 0,
+    })),
+  };
+}
+
+export async function mergePullRequest(options: {
+  projectId: string;
+  requestedDirectory?: string | null;
+  connectionId?: number | null;
+  number: number;
+  method?: "merge" | "squash" | "rebase";
+  deleteBranch?: boolean;
+}): Promise<GitPullRequestMergeResult> {
+  const ctx = await createExecutionContext(
+    options.projectId,
+    options.requestedDirectory,
+    options.connectionId,
+  );
+
+  if (!Number.isInteger(options.number) || options.number <= 0) {
+    throw new GitActionError("Invalid pull request number");
+  }
+
+  const method = options.method ?? "merge";
+  const args = ["pr", "merge", String(options.number), `--${method}`];
+  if (options.deleteBranch) args.push("--delete-branch");
+
+  const result = await ctx.runGh(args);
+  if (!result.ok) {
+    throw formatGitCommandError(result.stdout, result.stderr, result.exitCode);
+  }
+
+  return { ok: true, stdout: result.stdout, stderr: result.stderr };
 }

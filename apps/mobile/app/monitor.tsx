@@ -9,16 +9,8 @@ import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Text, TextInput } from "@/components/Text";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { sysmonApi, vpnApi } from "@/api/endpoints";
 import { CopyButton } from "@/components/CopyButton";
 import { Screen } from "@/components/Screen";
