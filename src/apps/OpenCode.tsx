@@ -847,6 +847,7 @@ export default function OpenCode({
     selectedVariant && selectedModel?.variants?.includes(selectedVariant)
       ? selectedVariant
       : undefined;
+  const [configDefault, setConfigDefault] = useState<string | null>(null);
   const [showPicker, setShowPicker] = useState(false);
   const [showSessionPicker, setShowSessionPicker] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1094,6 +1095,7 @@ export default function OpenCode({
     if (!projectId || !running) {
       setCommands([]);
       setModels([]);
+      setConfigDefault(null);
       setModelsLoading(false);
       return;
     }
@@ -1106,11 +1108,22 @@ export default function OpenCode({
       .catch(() => setCommands([]))
       .finally(() => controllersRef.current.delete(ctrl));
     const ctrl2 = track(new AbortController());
-    ocReq<ProviderCatalog>(`/api/opencode/${encodeURIComponent(projectId)}/proxy/provider`, {
-      signal: ctrl2.signal,
-    })
-      .then((catalog) => setModels(buildModelCatalog(catalog)))
-      .catch(() => setModels([]))
+    Promise.all([
+      ocReq<ProviderCatalog>(`/api/opencode/${encodeURIComponent(projectId)}/proxy/provider`, {
+        signal: ctrl2.signal,
+      }),
+      ocReq<{ model?: string }>(`/api/opencode/${encodeURIComponent(projectId)}/proxy/config`, {
+        signal: ctrl2.signal,
+      }).catch(() => ({}) as { model?: string }),
+    ])
+      .then(([catalog, cfg]) => {
+        setModels(buildModelCatalog(catalog));
+        setConfigDefault(typeof cfg?.model === "string" ? cfg.model : null);
+      })
+      .catch(() => {
+        setModels([]);
+        setConfigDefault(null);
+      })
       .finally(() => {
         controllersRef.current.delete(ctrl2);
         if (live) setModelsLoading(false);
@@ -1120,12 +1133,15 @@ export default function OpenCode({
     };
   }, [projectId, running, track]);
 
-  // Pre-select the provider default so the model chip is never blank on open.
+  // Pre-select opencode's configured default model so the chip is never blank
+  // on a new session (POST /session returns model: null until first prompt).
   useEffect(() => {
     if (selectedModel || models.length === 0) return;
-    const def = models.find((m) => m.isDefault);
+    const def =
+      (configDefault ? models.find((m) => m.label === configDefault) : undefined) ??
+      models.find((m) => m.isDefault);
     if (def) setSelectedModel(def);
-  }, [models, selectedModel]);
+  }, [models, selectedModel, configDefault]);
 
   useEffect(() => {
     if (!selectedModel || models.length === 0) return;
