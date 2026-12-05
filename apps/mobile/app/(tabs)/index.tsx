@@ -320,7 +320,18 @@ export default function AgentScreen() {
         {agent.todos.length > 0 ? <PlanBar todos={agent.todos} /> : null}
 
         {agent.error && agent.running ? (
-          <Text style={styles.error}>{agent.error}</Text>
+          <View style={styles.errorRow}>
+            <Text style={styles.error}>{agent.error}</Text>
+            <Pressable
+              onPress={() => void agent.refresh()}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Refresh"
+              style={styles.refreshBtn}
+            >
+              <Ionicons name="refresh" size={14} color={theme.fg} />
+            </Pressable>
+          </View>
         ) : null}
 
         {agent.permission ? (
@@ -441,11 +452,21 @@ const styles = StyleSheet.create({
   working: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 },
   workingText: { color: theme.fgDim, fontSize: 12 },
   workingElapsed: { color: theme.accent, fontSize: 11, fontFamily: theme.mono },
-  error: {
-    color: theme.danger,
-    fontSize: 12,
+  errorRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
     paddingHorizontal: theme.pad,
     paddingBottom: 6,
+  },
+  error: { color: theme.danger, fontSize: 12, flex: 1 },
+  refreshBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: theme.radius,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+    backgroundColor: theme.bgElevated,
   },
   plan: {
     borderTopWidth: StyleSheet.hairlineWidth,
