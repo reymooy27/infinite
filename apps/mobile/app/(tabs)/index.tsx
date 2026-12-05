@@ -20,6 +20,7 @@ import { ModelSheet } from "@/agent/ModelSheet";
 import { markModelUsed } from "@/agent/modelPrefs";
 import {
   collectSessionDiffs,
+  formatElapsed,
   type OcMessageEntry,
   type OcModel,
   type OcTodo,
@@ -29,6 +30,7 @@ import { SessionDiffSheet } from "@/agent/SessionDiffSheet";
 import { SessionSheet } from "@/agent/SessionSheet";
 import { useAgent } from "@/agent/useAgent";
 import { Screen } from "@/components/Screen";
+import { Spinner } from "@/components/Spinner";
 import { useAppStore } from "@/stores/useAppStore";
 import { theme } from "@/theme";
 
@@ -92,6 +94,7 @@ export default function AgentScreen() {
   }, [fetchProjects]);
 
   const agent = useAgent(activeProjectId);
+  const [busyElapsed, setBusyElapsed] = useState(0);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
@@ -114,6 +117,17 @@ export default function AgentScreen() {
       if (snackTimer.current) clearTimeout(snackTimer.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!agent.activeBusy) {
+      setBusyElapsed(0);
+      return;
+    }
+    const start = Date.now();
+    setBusyElapsed(0);
+    const timer = setInterval(() => setBusyElapsed(Date.now() - start), 1000);
+    return () => clearInterval(timer);
+  }, [agent.activeBusy]);
 
   const activeSession = agent.sessions.find((s) => s.id === agent.activeSessionId);
   const sessionDiffs = useMemo(
@@ -280,9 +294,12 @@ export default function AgentScreen() {
               ListHeaderComponent={
                 agent.activeBusy ? (
                   <View style={styles.working}>
-                    <ActivityIndicator size="small" color={theme.fgDim} />
+                    <Spinner size={13} color={theme.fgDim} />
                     <Text style={styles.workingText}>
                       {agent.aborting ? "stopping…" : agent.sending ? "thinking…" : "working…"}
+                    </Text>
+                    <Text style={styles.workingElapsed}>
+                      {formatElapsed(busyElapsed)}
                     </Text>
                   </View>
                 ) : undefined
@@ -423,6 +440,7 @@ const styles = StyleSheet.create({
   },
   working: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 },
   workingText: { color: theme.fgDim, fontSize: 12 },
+  workingElapsed: { color: theme.accent, fontSize: 11, fontFamily: theme.mono },
   error: {
     color: theme.danger,
     fontSize: 12,
