@@ -174,7 +174,7 @@ export default function SettingsScreen() {
       </Row>
       <Text style={styles.hint}>
         Kirim notifikasi saat sesi selesai, atau saat agent bertanya / minta
-        izin, sementara app di background.
+        izin.
       </Text>
     </ScrollView>
   );

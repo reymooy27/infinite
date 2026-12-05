@@ -22,10 +22,20 @@ import {
   type PermissionReply,
 } from "./opencode";
 import { notify, shouldNotify } from "./notify";
+import { useAppStore } from "@/stores/useAppStore";
 
 interface AgentEvent {
   type?: string;
   properties?: Record<string, unknown>;
+}
+
+function projectLabel(projectId: string | null): string {
+  if (!projectId) return "OpenCode";
+  return useAppStore.getState().projects.find((p) => p.id === projectId)?.name || "OpenCode";
+}
+
+function sessionLabel(sessions: OcSession[], sid: string): string {
+  return sessions.find((s) => s.id === sid)?.title || "Sesi";
 }
 
 export function useAgent(projectId: string | null) {
@@ -63,7 +73,7 @@ export function useAgent(projectId: string | null) {
   sendingForRef.current = sendingFor;
   const repairRef = useRef(false);
   const answeredRef = useRef<Set<string>>(new Set());
-  const busyRef = useRef<Set<string>>(new Set());
+  const awaitingRef = useRef<Set<string>>(new Set());
   const permissionRef = useRef<OcPermission | null>(null);
   permissionRef.current = permission;
   const questionRef = useRef<OcQuestion | null>(null);
@@ -71,8 +81,6 @@ export function useAgent(projectId: string | null) {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const markBusy = useCallback((sid: string, busy: boolean) => {
-    if (busy) busyRef.current.add(sid);
-    else busyRef.current.delete(sid);
     setSessionBusy((prev) => {
       if (!!prev[sid] === busy) return prev;
       const next = { ...prev };
@@ -236,6 +244,7 @@ export function useAgent(projectId: string | null) {
       setSendingFor(sid);
       setError(null);
       markBusy(sid, true);
+      awaitingRef.current.add(sid);
 
       const sameSession = () =>
         projectRef.current === pid && activeRef.current === sid;
@@ -359,6 +368,7 @@ export function useAgent(projectId: string | null) {
     setSelectedVariant(undefined);
     repairRef.current = false;
     answeredRef.current.clear();
+    awaitingRef.current.clear();
 
     if (!projectId) return;
     let cancelled = false;
@@ -528,11 +538,13 @@ export function useAgent(projectId: string | null) {
           markBusy(sid, Boolean(st?.type && st.type !== "idle"));
         }
       } else if (type === "session.idle") {
-        const wasBusy = !!sid && busyRef.current.has(sid);
+        const wasAwaiting = !!sid && awaitingRef.current.delete(sid);
         if (sid) markBusy(sid, false);
-        if (wasBusy && shouldNotify()) {
-          const title = sessionsRef.current.find((s) => s.id === sid)?.title;
-          void notify("Selesai", title || "Sesi OpenCode selesai");
+        if (wasAwaiting && shouldNotify()) {
+          void notify(
+            projectLabel(projectId),
+            `${sessionLabel(sessionsRef.current, sid)} — selesai`,
+          );
         }
         if (isActive) {
           if (sendingForRef.current === sid) sendingForRef.current = null;
@@ -542,7 +554,14 @@ export function useAgent(projectId: string | null) {
           void fetchSessions(projectId);
         }
       } else if (type === "session.error") {
+        const wasAwaiting = !!sid && awaitingRef.current.delete(sid);
         if (sid) markBusy(sid, false);
+        if (wasAwaiting && shouldNotify()) {
+          void notify(
+            projectLabel(projectId),
+            `${sessionLabel(sessionsRef.current, sid)} — gagal: ${ocErrorMessage(props.error) || "berhenti"}`,
+          );
+        }
         if (isActive) {
           if (sendingForRef.current === sid) sendingForRef.current = null;
           setSendingFor((prev) => (prev === sid ? null : prev));
@@ -571,7 +590,10 @@ export function useAgent(projectId: string | null) {
             detail,
           });
           if (shouldNotify()) {
-            void notify("Butuh izin", `${label} ${detail}`.trim());
+            void notify(
+              projectLabel(projectId),
+              `${sessionLabel(sessionsRef.current, String(props.sessionID ?? ""))} — butuh izin: ${`${label} ${detail}`.trim()}`,
+            );
           }
         }
       } else if (type === "permission.replied" || type === "permission.v2.replied") {
@@ -582,8 +604,8 @@ export function useAgent(projectId: string | null) {
           setQuestion(q);
           if (shouldNotify()) {
             void notify(
-              "Agent bertanya",
-              q.questions[0]?.question || q.questions[0]?.header || "Ada pertanyaan",
+              projectLabel(projectId),
+              `${sessionLabel(sessionsRef.current, q.sessionID)} — ${q.questions[0]?.question || q.questions[0]?.header || "Ada pertanyaan"}`,
             );
           }
         }
