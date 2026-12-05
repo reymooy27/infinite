@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Text } from "@/components/Text";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { theme } from "@/theme";
 
 const COLORS = {

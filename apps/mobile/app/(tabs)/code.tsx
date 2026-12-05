@@ -1,15 +1,8 @@
 import type { FileEntry } from "@infinite/shared";
 import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Text, TextInput } from "@/components/Text";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from "react-native";
 import { gitApi, filesApi } from "@/api/endpoints";
 import { CodeEditor } from "@/code/CodeEditor";
 import { FileTree } from "@/code/FileTree";

@@ -1,15 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { type ReactNode, useEffect, useState } from "react";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Text, TextInput } from "@/components/Text";
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 import {
   getApiBase,
   getApiBaseOverride,

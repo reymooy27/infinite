@@ -1,13 +1,6 @@
 import type { GitCommitDetails } from "@infinite/shared";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Text } from "@/components/Text";
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { DiffView } from "@/git/DiffView";
 import { theme } from "@/theme";
 

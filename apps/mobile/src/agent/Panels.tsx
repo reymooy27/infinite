@@ -1,13 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRef, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Text, TextInput } from "@/components/Text";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Sheet } from "@/components/Sheet";
 import { theme } from "@/theme";
 import type { OcPermission, OcQuestion, PermissionReply } from "./opencode";

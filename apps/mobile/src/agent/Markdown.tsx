@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useMemo } from "react";
-import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Text } from "@/components/Text";
+import { Linking, ScrollView, StyleSheet, View } from "react-native";
 import { CopyButton } from "@/components/CopyButton";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";

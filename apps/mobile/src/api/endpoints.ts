@@ -14,6 +14,8 @@ import type {
   GitAction,
   GitActionResult,
   GitCommitDetails,
+  GitPullRequestList,
+  GitPullRequestMergeResult,
   GitStatusPayload,
   Project,
   SSHConnection,
@@ -244,6 +246,27 @@ export const gitApi = {
   ) =>
     api.post<GitActionResult>(
       `/api/projects/${enc(projectId)}/git/action`,
+      body,
+    ),
+  pullRequests: (
+    projectId: string,
+    opts: { head?: string | null } = {},
+    ctx?: GitContext,
+  ) =>
+    api.get<GitPullRequestList>(
+      withGitContext(
+        `/api/projects/${enc(projectId)}/git/pull-requests${
+          opts.head ? `?head=${enc(opts.head)}` : ""
+        }`,
+        ctx,
+      ),
+    ),
+  mergePr: (
+    projectId: string,
+    body: { number: number; method?: "merge" | "squash" | "rebase" } & GitContext,
+  ) =>
+    api.post<GitPullRequestMergeResult>(
+      `/api/projects/${enc(projectId)}/git/pr-merge`,
       body,
     ),
 };

@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { Text } from "@/components/Text";
+import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import type { FileRow } from "@/code/tree";
 import { theme } from "@/theme";
 

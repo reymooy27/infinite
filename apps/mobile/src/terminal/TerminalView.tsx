@@ -11,7 +11,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Text } from "@/components/Text";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
 import { buildSshUrl, SshSocket, type SshStatus } from "@/ws/sshClient";

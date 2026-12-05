@@ -147,6 +147,27 @@ type GitActionResponse = {
   nextStatus: GitStatusPayload;
 };
 
+type GitPullRequestItem = {
+  number: number;
+  title: string;
+  state: string;
+  isDraft: boolean;
+  author: string;
+  headRefName: string;
+  baseRefName: string;
+  url: string;
+  updatedAt: string;
+  mergeable: string | null;
+  additions: number;
+  deletions: number;
+};
+
+type GitPullRequestList = {
+  available: boolean;
+  reason: string | null;
+  pullRequests: GitPullRequestItem[];
+};
+
 type GitTreeFileNode = {
   kind: "file";
   id: string;
@@ -516,6 +537,10 @@ export default function FocusModeGitPanel({
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [stashOpen, setStashOpen] = useState(false);
+  const [prOpen, setPrOpen] = useState(false);
+  const [prLoading, setPrLoading] = useState(false);
+  const [prData, setPrData] = useState<GitPullRequestList | null>(null);
+  const [prBusy, setPrBusy] = useState<number | null>(null);
   const [selectedFileDiff, setSelectedFileDiff] = useState<string | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
@@ -721,6 +746,74 @@ export default function FocusModeGitPanel({
       }
     },
     [projectId, directory, connectionId],
+  );
+
+  const fetchPullRequests = useCallback(async () => {
+    if (!projectId) return;
+    setPrLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (typeof connectionId === "number" && Number.isFinite(connectionId)) {
+        params.set("connectionId", String(connectionId));
+      }
+      if (directory?.trim()) {
+        params.set("directory", directory.trim());
+      }
+      const suffix = params.size > 0 ? `?${params.toString()}` : "";
+      const res = await fetch(
+        `/api/projects/${projectId}/git/pull-requests${suffix}`,
+        { cache: "no-store" },
+      );
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body.error || "Failed to load pull requests");
+      }
+      setPrData(body);
+    } catch (err) {
+      setPrData({
+        available: false,
+        reason:
+          err instanceof Error ? err.message : "Failed to load pull requests",
+        pullRequests: [],
+      });
+    } finally {
+      setPrLoading(false);
+    }
+  }, [projectId, connectionId, directory]);
+
+  const mergePullRequest = useCallback(
+    async (number: number) => {
+      if (!projectId) return;
+      setPrBusy(number);
+      setFeedback(null);
+      try {
+        const res = await fetch(`/api/projects/${projectId}/git/pr-merge`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ number, method: "merge", connectionId, directory }),
+        });
+        const body = await res.json();
+        if (!res.ok || body.ok === false) {
+          throw new Error(
+            body.error || body.stderr || "Failed to merge pull request",
+          );
+        }
+        setFeedback({ kind: "success", text: `Merged PR #${number}` });
+        await fetchPullRequests();
+        await loadStatus(undefined, true, true);
+      } catch (err) {
+        setFeedback({
+          kind: "error",
+          text:
+            err instanceof Error
+              ? err.message
+              : "Failed to merge pull request",
+        });
+      } finally {
+        setPrBusy(null);
+      }
+    },
+    [projectId, connectionId, directory, fetchPullRequests, loadStatus],
   );
 
   useEffect(() => {
@@ -1666,6 +1759,110 @@ export default function FocusModeGitPanel({
                     </div>
                   );
                 })()}
+
+                {data.remoteUrl && parseGitHubUrl(data.remoteUrl) && (
+                  <div className="mt-2 overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/80">
+                    <button
+                      onClick={() => {
+                        const next = !prOpen;
+                        setPrOpen(next);
+                        if (next && !prData) void fetchPullRequests();
+                      }}
+                      className={`flex w-full items-center justify-between px-3 py-1.5 text-[10px] uppercase tracking-[0.16em] text-neutral-500 hover:bg-neutral-800/40 ${
+                        prOpen ? "border-b border-neutral-800" : ""
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <GitPullRequest size={12} />
+                        Pull requests
+                      </span>
+                      <span className="flex items-center gap-2 normal-case tracking-normal text-[10px] text-neutral-500">
+                        {prData?.available
+                          ? `${prData.pullRequests.length} open`
+                          : "check"}
+                        {prOpen ? (
+                          <ChevronDown size={12} />
+                        ) : (
+                          <ChevronRight size={12} />
+                        )}
+                      </span>
+                    </button>
+                    {prOpen && (
+                      <div className="py-1">
+                        {prLoading ? (
+                          <div className="flex items-center gap-2 px-3 py-2.5 text-xs text-neutral-500">
+                            <LoaderCircle size={12} className="animate-spin" />
+                            Checking pull requests…
+                          </div>
+                        ) : !prData?.available ? (
+                          <div className="px-3 py-2.5 text-xs text-neutral-500">
+                            {prData?.reason ?? "gh CLI unavailable"}
+                          </div>
+                        ) : prData.pullRequests.length === 0 ? (
+                          <div className="px-3 py-2.5 text-xs text-neutral-500">
+                            No open pull requests
+                          </div>
+                        ) : (
+                          prData.pullRequests.map((pr) => (
+                            <div
+                              key={pr.number}
+                              className="flex items-start justify-between gap-2 px-3 py-2"
+                            >
+                              <a
+                                href={pr.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-w-0 flex-1"
+                              >
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-mono text-[10px] text-neutral-500">
+                                    #{pr.number}
+                                  </span>
+                                  {pr.isDraft && (
+                                    <span className="rounded bg-neutral-800 px-1 text-[9px] text-neutral-400">
+                                      draft
+                                    </span>
+                                  )}
+                                  <span className="truncate text-xs text-neutral-100 hover:underline">
+                                    {pr.title}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 truncate text-[10px] text-neutral-500">
+                                  {pr.author} · {pr.headRefName} → {pr.baseRefName}
+                                  {pr.mergeable === "CONFLICTING" ? " · conflicts" : ""}
+                                </div>
+                              </a>
+                              <button
+                                onClick={() => void mergePullRequest(pr.number)}
+                                disabled={prBusy !== null}
+                                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-950/70 px-2 py-1 text-[10px] text-neutral-200 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40"
+                                title={`Merge PR #${pr.number}`}
+                              >
+                                {prBusy === pr.number ? (
+                                  <LoaderCircle size={11} className="animate-spin" />
+                                ) : (
+                                  <GitMerge size={11} />
+                                )}
+                                Merge
+                              </button>
+                            </div>
+                          ))
+                        )}
+                        {prData?.available && (
+                          <div className="border-t border-neutral-800 px-3 py-1.5">
+                            <button
+                              onClick={() => void fetchPullRequests()}
+                              disabled={prLoading}
+                              className="text-[10px] text-neutral-500 hover:text-neutral-300 disabled:opacity-40"
+                            >
+                              Refresh
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="mt-2 grid grid-cols-2 gap-1.5">
                   <button

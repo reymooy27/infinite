@@ -1,12 +1,6 @@
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Text, TextInput } from "@/components/Text";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { theme } from "@/theme";
 
 export interface CommitComposerProps {

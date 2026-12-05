@@ -18,7 +18,7 @@ export const theme = {
   diffHunk: "#38bdf8",
   ahead: "#38bdf8",
   behind: "#fcd34d",
-  mono: "monospace",
+  mono: "JetBrains Mono",
   radius: 10,
   pad: 12,
   // Minimum tap area (Android 48dp; iOS 44pt).

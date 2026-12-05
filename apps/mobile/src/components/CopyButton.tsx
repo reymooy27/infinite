@@ -1,13 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
+import { Text } from "@/components/Text";
+import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import { theme } from "@/theme";
 
 export function CopyButton({

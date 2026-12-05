@@ -1,12 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { memo, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Text } from "@/components/Text";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { CopyButton } from "@/components/CopyButton";
 import { theme } from "@/theme";
 import { Markdown } from "./Markdown";

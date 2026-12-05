@@ -1,18 +1,12 @@
-import type { GitAction, GitCommitDetails, GitStatusPayload } from "@infinite/shared";
+import type {
+  GitAction,
+  GitCommitDetails,
+  GitPullRequestList,
+  GitStatusPayload,
+} from "@infinite/shared";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Linking,
-  Platform,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Text } from "@/components/Text";
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { gitApi } from "@/api/endpoints";
 import { BranchPickerModal } from "@/git/BranchPickerModal";
 import { CommitComposer } from "@/git/CommitComposer";
@@ -101,6 +95,11 @@ export default function GitScreen() {
   const [commitFileDiff, setCommitFileDiff] = useState<string | null>(null);
   const [commitFileDiffLoading, setCommitFileDiffLoading] = useState(false);
 
+  const [prOpen, setPrOpen] = useState(false);
+  const [prLoading, setPrLoading] = useState(false);
+  const [prData, setPrData] = useState<GitPullRequestList | null>(null);
+  const [prBusy, setPrBusy] = useState<number | null>(null);
+
   const loadStatus = useCallback(
     async (silent = false) => {
       if (!projectId) return;
@@ -120,6 +119,59 @@ export default function GitScreen() {
   useEffect(() => {
     void loadStatus();
   }, [loadStatus]);
+
+  const loadPullRequests = useCallback(async () => {
+    if (!projectId) return;
+    setPrLoading(true);
+    try {
+      setPrData(await gitApi.pullRequests(projectId, {}, ctx));
+    } catch (e) {
+      setPrData({
+        available: false,
+        reason: e instanceof Error ? e.message : "Failed to load pull requests",
+        pullRequests: [],
+      });
+    } finally {
+      setPrLoading(false);
+    }
+  }, [projectId, ctx]);
+
+  const mergePr = useCallback(
+    (number: number) => {
+      Alert.alert(
+        "Merge pull request?",
+        `Merge PR #${number} into its base branch.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Merge",
+            onPress: async () => {
+              if (!projectId) return;
+              setPrBusy(number);
+              setFeedback(null);
+              try {
+                const res = await gitApi.mergePr(projectId, { number, ...ctx });
+                if (!res.ok) {
+                  throw new Error(res.stderr || res.stdout || "Merge failed");
+                }
+                setFeedback({ kind: "success", text: `Merged PR #${number}` });
+                await loadPullRequests();
+                await loadStatus(true);
+              } catch (e) {
+                setFeedback({
+                  kind: "error",
+                  text: e instanceof Error ? e.message : "Merge failed",
+                });
+              } finally {
+                setPrBusy(null);
+              }
+            },
+          },
+        ],
+      );
+    },
+    [projectId, ctx, loadPullRequests, loadStatus],
+  );
 
   const executeAction = useCallback(
     async (payload: ActionPayload) => {
@@ -682,6 +734,76 @@ export default function GitScreen() {
                     : null}
                 </View>
               ) : null}
+
+              {gh ? (
+                <View style={styles.card}>
+                  <Pressable
+                    onPress={() => {
+                      const next = !prOpen;
+                      setPrOpen(next);
+                      if (next && !prData) void loadPullRequests();
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: prOpen }}
+                    style={styles.sectionHead}
+                  >
+                    <Text style={styles.sectionTitle}>
+                      Pull requests
+                      {prData?.available ? ` · ${prData.pullRequests.length}` : ""}
+                    </Text>
+                    <Text style={styles.chevron}>{prOpen ? "▾" : "▸"}</Text>
+                  </Pressable>
+                  {prOpen ? (
+                    prLoading ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={theme.fgDim}
+                        style={styles.spinner}
+                      />
+                    ) : !prData?.available ? (
+                      <Text style={styles.dim}>
+                        {prData?.reason ?? "gh CLI unavailable"}
+                      </Text>
+                    ) : prData.pullRequests.length === 0 ? (
+                      <Text style={styles.dim}>No open pull requests</Text>
+                    ) : (
+                      prData.pullRequests.map((pr) => (
+                        <View key={pr.number} style={styles.prRow}>
+                          <Pressable
+                            onPress={() => void Linking.openURL(pr.url)}
+                            style={styles.prInfo}
+                          >
+                            <Text style={styles.commitSubject} numberOfLines={1}>
+                              #{pr.number} {pr.title}
+                            </Text>
+                            <Text style={styles.meta} numberOfLines={1}>
+                              {pr.author} · {pr.headRefName} → {pr.baseRefName}
+                              {pr.mergeable === "CONFLICTING" ? " · conflicts" : ""}
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => mergePr(pr.number)}
+                            disabled={prBusy !== null}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Merge pull request ${pr.number}`}
+                            style={({ pressed }) => [
+                              styles.mergeBtn,
+                              prBusy !== null && styles.disabled,
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            {prBusy === pr.number ? (
+                              <ActivityIndicator size="small" color={theme.fg} />
+                            ) : (
+                              <Text style={styles.mergeBtnText}>Merge</Text>
+                            )}
+                          </Pressable>
+                        </View>
+                      ))
+                    )
+                  ) : null}
+                </View>
+              ) : null}
             </>
           ) : null}
         </ScrollView>
@@ -927,6 +1049,27 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   stashBtnText: { fontSize: 12, fontWeight: "600" },
+  prRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingVertical: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.border,
+  },
+  prInfo: { flex: 1, gap: 2 },
+  mergeBtn: {
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    minHeight: 40,
+    minWidth: 64,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  mergeBtnText: { color: theme.fg, fontSize: 12, fontWeight: "600" },
   commitBar: {
     flexDirection: "row",
     alignItems: "center",

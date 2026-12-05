@@ -8,15 +8,8 @@ import type {
 } from "@infinite/shared";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Text } from "@/components/Text";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { dockerApi } from "@/api/endpoints";
 import { Screen } from "@/components/Screen";
 import { Sheet } from "@/components/Sheet";

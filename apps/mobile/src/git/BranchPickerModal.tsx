@@ -1,13 +1,7 @@
 import type { GitBranchEntry } from "@infinite/shared";
 import { useMemo, useRef, useState } from "react";
-import {
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Text, TextInput } from "@/components/Text";
+import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { Sheet } from "@/components/Sheet";
 import { formatBranchDate } from "@/git/tree";
 import { theme } from "@/theme";

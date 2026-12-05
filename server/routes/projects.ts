@@ -9,6 +9,8 @@ import {
   runGitAction,
   createExecutionContext,
   execGitOrThrow,
+  listPullRequests,
+  mergePullRequest,
   type GitAction,
 } from "./git-lib.js";
 
@@ -368,6 +370,71 @@ router.post("/:id/git/action", async (req, res) => {
       return;
     }
     res.status(500).json({ ok: false, error: "Failed to run git action", stdout: "", stderr: "" });
+  }
+});
+
+// GET /api/projects/:id/git/pull-requests?head=...&connectionId=...&directory=...
+router.get("/:id/git/pull-requests", async (req, res) => {
+  try {
+    const directory = (req.query.directory as string)?.trim() || null;
+    const connectionIdParam = req.query.connectionId as string;
+    const connectionId = connectionIdParam ? Number.parseInt(connectionIdParam, 10) : null;
+    const head = (req.query.head as string)?.trim() || null;
+
+    const result = await listPullRequests({
+      projectId: req.params.id,
+      requestedDirectory: directory,
+      connectionId,
+      head,
+    });
+
+    res.json(result);
+  } catch (error) {
+    if (error instanceof GitActionError) {
+      res.status(error.statusCode).json({ error: error.message });
+      return;
+    }
+    res.status(500).json({ error: "Failed to fetch pull requests" });
+  }
+});
+
+// POST /api/projects/:id/git/pr-merge
+router.post("/:id/git/pr-merge", async (req, res) => {
+  try {
+    const body = req.body;
+    const number = Number(body.number);
+    if (!Number.isInteger(number) || number <= 0) {
+      res.status(400).json({ error: "Pull request number is required" });
+      return;
+    }
+
+    const method =
+      body.method === "squash" || body.method === "rebase" ? body.method : "merge";
+
+    const result = await mergePullRequest({
+      projectId: req.params.id,
+      requestedDirectory: body.directory?.trim() || null,
+      connectionId:
+        typeof body.connectionId === "number" && Number.isFinite(body.connectionId)
+          ? body.connectionId
+          : null,
+      number,
+      method,
+      deleteBranch: Boolean(body.deleteBranch),
+    });
+
+    res.json(result);
+  } catch (error) {
+    if (error instanceof GitActionError) {
+      res.status(error.statusCode).json({
+        ok: false,
+        error: error.message,
+        stdout: error.stdout,
+        stderr: error.stderr,
+      });
+      return;
+    }
+    res.status(500).json({ ok: false, error: "Failed to merge pull request", stdout: "", stderr: "" });
   }
 });
 
