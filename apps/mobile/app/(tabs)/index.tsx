@@ -15,7 +15,7 @@ import {
   type OcModel,
   type OcTodo,
 } from "@/agent/opencode";
-import { PermissionBar, QuestionSheet } from "@/agent/Panels";
+import { PermissionBar, QuestionBar } from "@/agent/Panels";
 import { SessionDiffSheet } from "@/agent/SessionDiffSheet";
 import { SessionSheet } from "@/agent/SessionSheet";
 import { useAgent } from "@/agent/useAgent";
@@ -307,6 +307,15 @@ export default function AgentScreen() {
           </View>
         )}
 
+        {agent.question ? (
+          <QuestionBar
+            key={agent.question.requestID}
+            question={agent.question}
+            onAnswer={(answers) => void agent.replyQuestion(answers)}
+            onClose={agent.dismissQuestion}
+          />
+        ) : null}
+
         {agent.todos.length > 0 ? <PlanBar todos={agent.todos} /> : null}
 
         {agent.error && agent.running ? (
@@ -398,16 +407,6 @@ export default function AgentScreen() {
         connectionId={connectionId}
         path={filePath}
       />
-
-      {agent.question ? (
-        <QuestionSheet
-          key={agent.question.requestID}
-          question={agent.question}
-          visible
-          onAnswer={(answers) => void agent.replyQuestion(answers)}
-          onClose={agent.dismissQuestion}
-        />
-      ) : null}
     </Screen>
   );
 }
