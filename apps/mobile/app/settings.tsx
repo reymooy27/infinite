@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { Ionicons } from "@expo/vector-icons";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   Alert,
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -14,11 +16,21 @@ import {
   initConfig,
   setApiBaseOverride,
 } from "@/config";
+import {
+  TERMINAL_BG_PRESETS,
+  useSettingsStore,
+} from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
 
 export default function SettingsScreen() {
   const [value, setValue] = useState("");
   const [effective, setEffective] = useState(getApiBase());
+
+  const terminalFontSize = useSettingsStore((s) => s.terminalFontSize);
+  const chatFontSize = useSettingsStore((s) => s.chatFontSize);
+  const terminalBg = useSettingsStore((s) => s.terminalBg);
+  const autoTmux = useSettingsStore((s) => s.autoTmux);
+  const setSetting = useSettingsStore((s) => s.set);
 
   useEffect(() => {
     void (async () => {
@@ -40,6 +52,7 @@ export default function SettingsScreen() {
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
+      <Text style={styles.section}>Server</Text>
       <Text style={styles.label}>Server API URL</Text>
       <TextInput
         style={styles.input}
@@ -73,12 +86,131 @@ export default function SettingsScreen() {
         access — Tailscale, VPN, or a public server — enter its address:
         http://100.x.x.x:7891 or a MagicDNS name. http:// is added if omitted.
       </Text>
+
+      <Text style={styles.section}>Terminal</Text>
+
+      <Row label="Font size">
+        <Stepper
+          value={terminalFontSize}
+          min={10}
+          max={24}
+          unit="px"
+          onChange={(v) => setSetting("terminalFontSize", v)}
+        />
+      </Row>
+
+      <View style={styles.field}>
+        <Text style={styles.label}>Background</Text>
+        <View style={styles.swatches}>
+          {TERMINAL_BG_PRESETS.map((color) => {
+            const active = color === terminalBg;
+            return (
+              <Pressable
+                key={color}
+                onPress={() => setSetting("terminalBg", color)}
+                accessibilityRole="button"
+                accessibilityLabel={`Terminal background ${color}`}
+                accessibilityState={{ selected: active }}
+                style={[
+                  styles.swatch,
+                  { backgroundColor: color },
+                  active && styles.swatchActive,
+                ]}
+              />
+            );
+          })}
+        </View>
+      </View>
+
+      <Row label="Auto-attach tmux">
+        <Switch
+          value={autoTmux}
+          onValueChange={(v) => setSetting("autoTmux", v)}
+          trackColor={{ false: theme.bgElevated, true: theme.primary }}
+          thumbColor={theme.fg}
+          accessibilityLabel="Auto-attach tmux session"
+        />
+      </Row>
+      <Text style={styles.hint}>
+        Keep a persistent tmux session so reconnecting a terminal doesn't lose
+        running processes.
+      </Text>
+
+      <Text style={styles.section}>Chat</Text>
+
+      <Row label="Font size">
+        <Stepper
+          value={chatFontSize}
+          min={12}
+          max={22}
+          unit="px"
+          onChange={(v) => setSetting("chatFontSize", v)}
+        />
+      </Row>
     </ScrollView>
   );
 }
 
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <View style={styles.row}>
+      <Text style={styles.rowLabel}>{label}</Text>
+      {children}
+    </View>
+  );
+}
+
+function Stepper({
+  value,
+  min,
+  max,
+  unit,
+  onChange,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  unit?: string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <View style={styles.stepper}>
+      <Pressable
+        onPress={() => onChange(Math.max(min, value - 1))}
+        disabled={value <= min}
+        accessibilityRole="button"
+        accessibilityLabel="Decrease"
+        style={[styles.stepBtn, value <= min && styles.disabled]}
+      >
+        <Ionicons name="remove" size={18} color={theme.fg} />
+      </Pressable>
+      <Text style={styles.stepValue}>
+        {value}
+        {unit ? <Text style={styles.stepUnit}>{unit}</Text> : null}
+      </Text>
+      <Pressable
+        onPress={() => onChange(Math.min(max, value + 1))}
+        disabled={value >= max}
+        accessibilityRole="button"
+        accessibilityLabel="Increase"
+        style={[styles.stepBtn, value >= max && styles.disabled]}
+      >
+        <Ionicons name="add" size={18} color={theme.fg} />
+      </Pressable>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  body: { padding: theme.pad, gap: 12 },
+  body: { padding: theme.pad, gap: 12, paddingBottom: 32 },
+  section: {
+    color: theme.accent,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 1,
+    textTransform: "uppercase",
+    marginTop: 8,
+  },
   label: { color: theme.fg, fontWeight: "600" },
   input: {
     borderWidth: 1,
@@ -109,4 +241,48 @@ const styles = StyleSheet.create({
   },
   saveText: { color: theme.onPrimary, fontWeight: "600" },
   pressed: { opacity: 0.8 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    minHeight: 48,
+  },
+  rowLabel: { color: theme.fg, fontWeight: "600", flex: 1 },
+  field: { gap: 8 },
+  swatches: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  swatch: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: theme.border,
+  },
+  swatchActive: { borderColor: theme.accent },
+  stepper: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: theme.radius,
+    backgroundColor: theme.bgAlt,
+    padding: 2,
+  },
+  stepBtn: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 8,
+  },
+  stepValue: {
+    color: theme.fg,
+    fontSize: 14,
+    fontWeight: "600",
+    minWidth: 44,
+    textAlign: "center",
+  },
+  stepUnit: { color: theme.fgDim, fontSize: 11 },
+  disabled: { opacity: 0.3 },
 });

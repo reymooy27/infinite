@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { Screen } from "@/components/Screen";
 import { useAppStore } from "@/stores/useAppStore";
+import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
 import {
   TerminalView,
@@ -38,6 +39,7 @@ export default function TerminalScreen() {
   );
   const fetchConnections = useAppStore((s) => s.fetchConnections);
   const fetchProjects = useAppStore((s) => s.fetchProjects);
+  const autoTmux = useSettingsStore((s) => s.autoTmux);
 
   useEffect(() => {
     void fetchConnections();
@@ -178,7 +180,7 @@ export default function TerminalScreen() {
                 tabId={tab.id}
                 directory={project?.directory ?? undefined}
                 projectId={project?.id}
-                useTmux
+                useTmux={autoTmux}
               />
             </View>
           ))}

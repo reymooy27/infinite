@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
 import { buildSshUrl, SshSocket, type SshStatus } from "@/ws/sshClient";
 
@@ -32,6 +33,8 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
     const termRef = useRef<TerminalViewRef>(null);
     const socketRef = useRef<SshSocket | null>(null);
     const [status, setStatus] = useState<SshStatus>("connecting");
+    const terminalFontSize = useSettingsStore((s) => s.terminalFontSize);
+    const terminalBg = useSettingsStore((s) => s.terminalBg);
 
     const url = useMemo(
       () =>
@@ -68,13 +71,13 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
     );
 
     return (
-      <View style={styles.root}>
+      <View style={[styles.root, { backgroundColor: terminalBg }]}>
         <GhosttyTerminal
           ref={termRef}
           style={styles.term}
-          fontSize={13}
+          fontSize={terminalFontSize}
           theme={{
-            background: theme.bg,
+            background: terminalBg,
             foreground: theme.fg,
             cursorColor: theme.accent,
           }}

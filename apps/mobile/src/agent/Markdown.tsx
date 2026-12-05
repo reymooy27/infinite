@@ -1,14 +1,18 @@
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useCallback, useMemo } from "react";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { CopyButton } from "@/components/CopyButton";
+import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
 import { parseInline, parseMarkdown, type InlineNode } from "./markdown";
 import { FILE_PATH_RE } from "./opencode";
 
+const BASE_FONT = 15;
+
 function renderInline(
   nodes: InlineNode[],
   color: string,
-  onOpenFile?: (path: string) => void,
+  onOpenFile: ((path: string) => void) | undefined,
+  scale: (n: number) => number,
 ): ReactNode[] {
   return nodes.map((n, i) => {
     switch (n.kind) {
@@ -35,7 +39,7 @@ function renderInline(
           return (
             <Text
               key={i}
-              style={styles.fileLink}
+              style={[styles.fileLink, { fontSize: scale(13) }]}
               onPress={() => onOpenFile(n.text)}
             >
               {n.text}
@@ -43,7 +47,7 @@ function renderInline(
           );
         }
         return (
-          <Text key={i} style={styles.inlineCode}>
+          <Text key={i} style={[styles.inlineCode, { fontSize: scale(13) }]}>
             {n.text}
           </Text>
         );
@@ -75,6 +79,11 @@ export function Markdown({
   onOpenFile?: (path: string) => void;
 }) {
   const blocks = useMemo(() => parseMarkdown(text), [text]);
+  const chatFontSize = useSettingsStore((s) => s.chatFontSize);
+  const scale = useCallback(
+    (n: number) => Math.round((n * chatFontSize) / BASE_FONT),
+    [chatFontSize],
+  );
 
   return (
     <View style={styles.root}>
@@ -87,7 +96,13 @@ export function Markdown({
                 <CopyButton text={b.text} />
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <Text style={styles.codeText} selectable>
+                <Text
+                  style={[
+                    styles.codeText,
+                    { fontSize: scale(12), lineHeight: scale(18) },
+                  ]}
+                  selectable
+                >
                   {b.text}
                 </Text>
               </ScrollView>
@@ -100,20 +115,32 @@ export function Markdown({
             <Text
               key={i}
               selectable
-              style={[styles.heading, { fontSize: size, color }]}
+              style={[styles.heading, { fontSize: scale(size), color }]}
             >
-              {renderInline(parseInline(b.text), color, onOpenFile)}
+              {renderInline(parseInline(b.text), color, onOpenFile, scale)}
             </Text>
           );
         }
         if (b.type === "bullet" || b.type === "ordered") {
           return (
             <View key={i} style={styles.liRow}>
-              <Text style={[styles.marker, { color }]}>
+              <Text
+                style={[
+                  styles.marker,
+                  { color, fontSize: scale(15), lineHeight: scale(22) },
+                ]}
+              >
                 {b.type === "ordered" ? `${b.num}.` : "•"}
               </Text>
-              <Text selectable style={[styles.body, styles.liBody, { color }]}>
-                {renderInline(parseInline(b.text), color, onOpenFile)}
+              <Text
+                selectable
+                style={[
+                  styles.body,
+                  styles.liBody,
+                  { color, fontSize: scale(15), lineHeight: scale(22) },
+                ]}
+              >
+                {renderInline(parseInline(b.text), color, onOpenFile, scale)}
               </Text>
             </View>
           );
@@ -121,15 +148,28 @@ export function Markdown({
         if (b.type === "quote") {
           return (
             <View key={i} style={styles.quote}>
-              <Text selectable style={styles.quoteText}>
-                {renderInline(parseInline(b.text), theme.fgDim, onOpenFile)}
+              <Text
+                selectable
+                style={[
+                  styles.quoteText,
+                  { fontSize: scale(14), lineHeight: scale(20) },
+                ]}
+              >
+                {renderInline(parseInline(b.text), theme.fgDim, onOpenFile, scale)}
               </Text>
             </View>
           );
         }
         return (
-          <Text key={i} selectable style={[styles.body, { color }]}>
-            {renderInline(parseInline(b.text), color, onOpenFile)}
+          <Text
+            key={i}
+            selectable
+            style={[
+              styles.body,
+              { color, fontSize: scale(15), lineHeight: scale(22) },
+            ]}
+          >
+            {renderInline(parseInline(b.text), color, onOpenFile, scale)}
           </Text>
         );
       })}

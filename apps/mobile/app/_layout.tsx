@@ -4,11 +4,13 @@ import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { MenuButton, Sidebar } from "@/components/Sidebar";
 import { initConfig } from "@/config";
+import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
 
 export default function RootLayout() {
   useEffect(() => {
     void initConfig();
+    void useSettingsStore.getState().load();
   }, []);
 
   return (
