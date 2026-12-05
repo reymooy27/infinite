@@ -18,6 +18,7 @@ export interface MobileSettings {
   chatFontSize: number;
   terminalBg: string;
   autoTmux: boolean;
+  notify: boolean;
 }
 
 export const DEFAULT_SETTINGS: MobileSettings = {
@@ -25,6 +26,7 @@ export const DEFAULT_SETTINGS: MobileSettings = {
   chatFontSize: 15,
   terminalBg: theme.bg,
   autoTmux: true,
+  notify: false,
 };
 
 interface SettingsState extends MobileSettings {
@@ -51,10 +53,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   set: (key, value) => {
     set({ [key]: value } as Pick<SettingsState, typeof key>);
-    const { terminalFontSize, chatFontSize, terminalBg, autoTmux } = get();
+    const { terminalFontSize, chatFontSize, terminalBg, autoTmux, notify } = get();
     void AsyncStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ terminalFontSize, chatFontSize, terminalBg, autoTmux }),
+      JSON.stringify({ terminalFontSize, chatFontSize, terminalBg, autoTmux, notify }),
     );
   },
 }));

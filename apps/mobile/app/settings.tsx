@@ -16,6 +16,7 @@ import {
   initConfig,
   setApiBaseOverride,
 } from "@/config";
+import { ensureNotifications } from "@/agent/notify";
 import {
   TERMINAL_BG_PRESETS,
   useSettingsStore,
@@ -30,6 +31,7 @@ export default function SettingsScreen() {
   const chatFontSize = useSettingsStore((s) => s.chatFontSize);
   const terminalBg = useSettingsStore((s) => s.terminalBg);
   const autoTmux = useSettingsStore((s) => s.autoTmux);
+  const notify = useSettingsStore((s) => s.notify);
   const setSetting = useSettingsStore((s) => s.set);
 
   useEffect(() => {
@@ -44,6 +46,17 @@ export default function SettingsScreen() {
     await setApiBaseOverride(value || null);
     setEffective(getApiBase());
     Alert.alert("Saved", `API base: ${getApiBase()}`);
+  };
+
+  const toggleNotify = async (on: boolean) => {
+    if (on && !(await ensureNotifications())) {
+      Alert.alert(
+        "Izin ditolak",
+        "Aktifkan notifikasi untuk Infinite di pengaturan sistem, lalu coba lagi.",
+      );
+      return;
+    }
+    setSetting("notify", on);
   };
 
   return (
@@ -147,6 +160,22 @@ export default function SettingsScreen() {
           onChange={(v) => setSetting("chatFontSize", v)}
         />
       </Row>
+
+      <Text style={styles.section}>Notifications</Text>
+
+      <Row label="Session selesai & agent bertanya">
+        <Switch
+          value={notify}
+          onValueChange={(v) => void toggleNotify(v)}
+          trackColor={{ false: theme.bgElevated, true: theme.primary }}
+          thumbColor={theme.fg}
+          accessibilityLabel="Agent notifications"
+        />
+      </Row>
+      <Text style={styles.hint}>
+        Kirim notifikasi saat sesi selesai, atau saat agent bertanya / minta
+        izin, sementara app di background.
+      </Text>
     </ScrollView>
   );
 }
