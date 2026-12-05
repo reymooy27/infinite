@@ -1,8 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Text, TextInput } from "@/components/Text";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { Sheet } from "@/components/Sheet";
 import { theme } from "@/theme";
 import type { OcPermission, OcQuestion, PermissionReply } from "./opencode";
 
@@ -35,18 +34,16 @@ export function PermissionBar({
   );
 }
 
-export function QuestionSheet({
+export function QuestionBar({
   question,
-  visible,
   onAnswer,
   onClose,
 }: {
   question: OcQuestion;
-  visible: boolean;
   onAnswer: (answers: string[][]) => void;
   onClose: () => void;
 }) {
-  const listRef = useRef<any>(null);
+  const [open, setOpen] = useState(true);
   const [selected, setSelected] = useState<string[][]>(() =>
     question.questions.map(() => []),
   );
@@ -64,9 +61,10 @@ export function QuestionSheet({
     );
   };
 
-  const ready = question.questions.every(
+  const answered = question.questions.filter(
     (_q, i) => selected[i].length > 0 || custom[i].trim().length > 0,
-  );
+  ).length;
+  const ready = answered === question.questions.length;
 
   const submit = () => {
     const answers = question.questions.map((q, i) => {
@@ -80,100 +78,112 @@ export function QuestionSheet({
   };
 
   return (
-    <Sheet
-      visible={visible}
-      onClose={onClose}
-      detents={[0.7, 0.95]}
-      scrollableRef={listRef}
-    >
-      <View style={styles.qContainer}>
-        <View style={styles.qHeader}>
-          <Ionicons name="help-circle" size={16} color={theme.warn} />
+    <View style={styles.qBar}>
+      <View style={styles.qHead}>
+        <Pressable
+          style={styles.qHeadToggle}
+          onPress={() => setOpen((o) => !o)}
+          accessibilityRole="button"
+          accessibilityLabel="Toggle question"
+        >
+          <Ionicons name="help-circle" size={14} color={theme.warn} />
           <Text style={styles.qTitle}>
             {question.questions.length > 1 ? "Questions" : "Question"}
           </Text>
-          <Pressable
-            onPress={onClose}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Close question"
-            style={styles.qClose}
-          >
-            <Ionicons name="close" size={18} color={theme.fgDim} />
-          </Pressable>
-        </View>
-        <ScrollView
-          ref={listRef}
-          style={styles.qScroll}
-          contentContainerStyle={styles.qBody}
+          <Text style={styles.qCount}>
+            {answered}/{question.questions.length}
+          </Text>
+          <Ionicons
+            name={open ? "chevron-down" : "chevron-up"}
+            size={14}
+            color={theme.fgDim}
+          />
+        </Pressable>
+        <Pressable
+          onPress={onClose}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Close question"
+          style={styles.qClose}
         >
-          {question.questions.map((q, qi) => (
-            <View key={qi} style={styles.qBlock}>
-              <Text style={styles.qText}>
-                {q.header ? <Text style={styles.qTag}>{q.header} </Text> : null}
-                {q.question}
-              </Text>
-              {q.options.map((o) => {
-                const active = selected[qi]?.includes(o.label);
-                return (
-                  <Pressable
-                    key={o.label}
-                    onPress={() => toggle(qi, o.label)}
-                    accessibilityRole={q.multiple ? "checkbox" : "radio"}
-                    accessibilityLabel={o.label}
-                    accessibilityState={{ checked: active }}
-                    style={[styles.opt, active && styles.optActive]}
-                  >
-                    <Ionicons
-                      name={
-                        active
-                          ? q.multiple
-                            ? "checkbox"
-                            : "radio-button-on"
-                          : q.multiple
-                            ? "square-outline"
-                            : "radio-button-off"
-                      }
-                      size={16}
-                      color={active ? theme.warn : theme.fgDim}
-                    />
-                    <View style={styles.optText}>
-                      <Text style={styles.optLabel}>{o.label}</Text>
-                      {o.description ? (
-                        <Text style={styles.optDesc}>{o.description}</Text>
-                      ) : null}
-                    </View>
-                  </Pressable>
-                );
-              })}
-              {q.custom !== false ? (
-                <TextInput
-                  value={custom[qi]}
-                  onChangeText={(v) =>
-                    setCustom((prev) => prev.map((x, i) => (i === qi ? v : x)))
-                  }
-                  placeholder="Type your own answer…"
-                  placeholderTextColor={theme.fgDim}
-                  style={styles.qInput}
-                />
-              ) : null}
-            </View>
-          ))}
-        </ScrollView>
-        <View style={styles.qFooter}>
-          <Pressable
-            onPress={submit}
-            disabled={!ready}
-            accessibilityRole="button"
-            accessibilityLabel="Submit answers"
-            accessibilityState={{ disabled: !ready }}
-            style={[styles.submit, !ready && styles.submitDisabled]}
-          >
-            <Text style={styles.submitText}>Submit</Text>
-          </Pressable>
-        </View>
+          <Ionicons name="close" size={16} color={theme.fgDim} />
+        </Pressable>
       </View>
-    </Sheet>
+      {open ? (
+        <>
+          <ScrollView
+            style={styles.qList}
+            contentContainerStyle={styles.qBody}
+            keyboardShouldPersistTaps="handled"
+          >
+            {question.questions.map((q, qi) => (
+              <View key={qi} style={styles.qBlock}>
+                <Text style={styles.qText}>
+                  {q.header ? <Text style={styles.qTag}>{q.header} </Text> : null}
+                  {q.question}
+                </Text>
+                {q.options.map((o) => {
+                  const active = selected[qi]?.includes(o.label);
+                  return (
+                    <Pressable
+                      key={o.label}
+                      onPress={() => toggle(qi, o.label)}
+                      accessibilityRole={q.multiple ? "checkbox" : "radio"}
+                      accessibilityLabel={o.label}
+                      accessibilityState={{ checked: active }}
+                      style={[styles.opt, active && styles.optActive]}
+                    >
+                      <Ionicons
+                        name={
+                          active
+                            ? q.multiple
+                              ? "checkbox"
+                              : "radio-button-on"
+                            : q.multiple
+                              ? "square-outline"
+                              : "radio-button-off"
+                        }
+                        size={16}
+                        color={active ? theme.warn : theme.fgDim}
+                      />
+                      <View style={styles.optText}>
+                        <Text style={styles.optLabel}>{o.label}</Text>
+                        {o.description ? (
+                          <Text style={styles.optDesc}>{o.description}</Text>
+                        ) : null}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+                {q.custom !== false ? (
+                  <TextInput
+                    value={custom[qi]}
+                    onChangeText={(v) =>
+                      setCustom((prev) => prev.map((x, i) => (i === qi ? v : x)))
+                    }
+                    placeholder="Type your own answer…"
+                    placeholderTextColor={theme.fgDim}
+                    style={styles.qInput}
+                  />
+                ) : null}
+              </View>
+            ))}
+          </ScrollView>
+          <View style={styles.qFooter}>
+            <Pressable
+              onPress={submit}
+              disabled={!ready}
+              accessibilityRole="button"
+              accessibilityLabel="Submit answers"
+              accessibilityState={{ disabled: !ready }}
+              style={[styles.submit, !ready && styles.submitDisabled]}
+            >
+              <Text style={styles.submitText}>Submit</Text>
+            </Pressable>
+          </View>
+        </>
+      ) : null}
+    </View>
   );
 }
 
@@ -200,12 +210,28 @@ const styles = StyleSheet.create({
   permPrimary: { backgroundColor: theme.fg, borderColor: theme.fg },
   permPrimaryText: { color: theme.bg, fontSize: 12, fontWeight: "600" },
   permBtnText: { color: theme.fg, fontSize: 12 },
-  qContainer: { flex: 1, paddingHorizontal: theme.pad },
-  qHeader: { flexDirection: "row", alignItems: "center", gap: 8, paddingBottom: 10 },
-  qTitle: { color: theme.warn, fontSize: 13, fontWeight: "700", flex: 1, textTransform: "uppercase", letterSpacing: 1 },
-  qClose: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
-  qScroll: { flex: 1 },
-  qBody: { paddingBottom: 16, gap: 16 },
+  qBar: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.border,
+    backgroundColor: theme.bgAlt,
+  },
+  qHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: theme.pad,
+  },
+  qHeadToggle: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 8,
+  },
+  qTitle: { color: theme.warn, fontSize: 11, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1 },
+  qCount: { color: theme.fgDim, fontSize: 11 },
+  qClose: { paddingLeft: 10, paddingVertical: 8 },
+  qList: { maxHeight: 260 },
+  qBody: { paddingHorizontal: theme.pad, paddingBottom: 8, gap: 16 },
   qBlock: { gap: 8 },
   qText: { color: theme.fg, fontSize: 14, lineHeight: 20 },
   qTag: {
