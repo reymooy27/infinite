@@ -43,6 +43,7 @@ export function CopyButton({
     <Pressable
       onPress={onPress}
       hitSlop={8}
+      accessibilityRole="button"
       accessibilityLabel={copied ? "Copied" : label}
       style={[styles.btn, style]}
     >

@@ -198,7 +198,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  merge: { color: "#38bdf8", fontSize: 11 },
+  merge: { color: theme.diffHunk, fontSize: 11 },
   createRow: { flexDirection: "row", gap: 8, marginTop: 12 },
   createInput: { flex: 1 },
   createBtn: {

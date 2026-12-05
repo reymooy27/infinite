@@ -99,7 +99,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   filePath: { color: theme.fg, fontFamily: theme.mono, fontSize: 12, flex: 1 },
-  add: { color: "#34d399", fontFamily: theme.mono, fontSize: 11 },
-  del: { color: "#fb7185", fontFamily: theme.mono, fontSize: 11 },
+  add: { color: theme.diffAdd, fontFamily: theme.mono, fontSize: 11 },
+  del: { color: theme.diffDel, fontFamily: theme.mono, fontSize: 11 },
   patch: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
 });

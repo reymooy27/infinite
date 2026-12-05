@@ -454,8 +454,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   manageBtn: {
-    width: 28,
-    height: 28,
+    width: 40,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: theme.radius,

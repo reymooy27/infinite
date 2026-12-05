@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useRef, useState } from "react";
 import {
   Pressable,
@@ -127,6 +128,9 @@ export default function TerminalScreen() {
                 <Pressable
                   key={tab.id}
                   onPress={() => setActiveId(tab.id)}
+                  accessibilityRole="tab"
+                  accessibilityLabel={tab.label}
+                  accessibilityState={{ selected: active }}
                   style={[styles.tab, active && styles.tabActive]}
                 >
                   <Text
@@ -136,16 +140,27 @@ export default function TerminalScreen() {
                     {tab.label}
                   </Text>
                   {tabs.length > 1 ? (
-                    <Pressable onPress={() => closeTab(tab.id)} hitSlop={8}>
-                      <Text style={styles.tabClose}>×</Text>
+                    <Pressable
+                      onPress={() => closeTab(tab.id)}
+                      hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Close ${tab.label}`}
+                    >
+                      <Ionicons name="close" size={14} color={theme.fgDim} />
                     </Pressable>
                   ) : null}
                 </Pressable>
               );
             })}
           </ScrollView>
-          <Pressable onPress={addTab} hitSlop={8} style={styles.addBtn}>
-            <Text style={styles.addText}>+</Text>
+          <Pressable
+            onPress={addTab}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="New terminal tab"
+            style={styles.addBtn}
+          >
+            <Ionicons name="add" size={20} color={theme.accent} />
           </Pressable>
         </View>
 
@@ -188,21 +203,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    minHeight: 40,
     borderRadius: 8,
     maxWidth: 160,
   },
   tabActive: { backgroundColor: theme.bgElevated },
   tabText: { color: theme.fgDim, fontSize: 12, flexShrink: 1 },
   tabTextActive: { color: theme.fg, fontWeight: "600" },
-  tabClose: { color: theme.fgDim, fontSize: 14, lineHeight: 16 },
   addBtn: {
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    minHeight: 44,
+    justifyContent: "center",
     borderLeftWidth: StyleSheet.hairlineWidth,
     borderLeftColor: theme.border,
   },
-  addText: { color: theme.accent, fontSize: 18, lineHeight: 18 },
   panes: { flex: 1, position: "relative" },
   hidden: { display: "none" },
   empty: { flex: 1, alignItems: "center", justifyContent: "center" },

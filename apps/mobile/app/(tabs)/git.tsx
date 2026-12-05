@@ -646,30 +646,36 @@ export default function GitScreen() {
                           </Text>
                         </View>
                         <View style={styles.stashActions}>
-                          <Text
-                            style={[styles.stashBtn, styles.ahead]}
+                          <Pressable
                             onPress={() =>
                               requestAction({ action: "stash_apply", branch: stash.selector })
                             }
+                            accessibilityRole="button"
+                            accessibilityLabel={`Apply ${stash.selector}`}
+                            style={({ pressed }) => [styles.stashBtn, pressed && styles.pressed]}
                           >
-                            apply
-                          </Text>
-                          <Text
-                            style={[styles.stashBtn, styles.clean]}
+                            <Text style={[styles.stashBtnText, styles.ahead]}>apply</Text>
+                          </Pressable>
+                          <Pressable
                             onPress={() =>
                               requestAction({ action: "stash_pop", branch: stash.selector })
                             }
+                            accessibilityRole="button"
+                            accessibilityLabel={`Pop ${stash.selector}`}
+                            style={({ pressed }) => [styles.stashBtn, pressed && styles.pressed]}
                           >
-                            pop
-                          </Text>
-                          <Text
-                            style={[styles.stashBtn, styles.error]}
+                            <Text style={[styles.stashBtnText, styles.clean]}>pop</Text>
+                          </Pressable>
+                          <Pressable
                             onPress={() =>
                               requestAction({ action: "stash_drop", branch: stash.selector })
                             }
+                            accessibilityRole="button"
+                            accessibilityLabel={`Drop ${stash.selector}`}
+                            style={({ pressed }) => [styles.stashBtn, pressed && styles.pressed]}
                           >
-                            drop
-                          </Text>
+                            <Text style={[styles.stashBtnText, styles.error]}>drop</Text>
+                          </Pressable>
                         </View>
                       </View>
                       ))
@@ -784,6 +790,9 @@ function GridBtn({
     <Pressable
       onPress={onPress}
       disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
       style={({ pressed }) => [
         styles.gridBtn,
         disabled && styles.disabled,
@@ -843,8 +852,8 @@ const styles = StyleSheet.create({
   chevron: { color: theme.fgDim, fontSize: 12 },
   metaRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   meta: { color: theme.fgDim, fontSize: 11 },
-  ahead: { color: "#38bdf8" },
-  behind: { color: "#fcd34d" },
+  ahead: { color: theme.ahead },
+  behind: { color: theme.behind },
   lastCommit: {
     borderWidth: 1,
     borderColor: theme.border,
@@ -873,7 +882,7 @@ const styles = StyleSheet.create({
     borderColor: theme.border,
     borderRadius: 8,
     paddingHorizontal: 12,
-    minHeight: 38,
+    minHeight: 44,
     minWidth: "31%",
     flexGrow: 1,
   },
@@ -910,8 +919,14 @@ const styles = StyleSheet.create({
     borderTopColor: theme.border,
   },
   stashInfo: { flex: 1, gap: 2 },
-  stashActions: { flexDirection: "row", gap: 8 },
-  stashBtn: { fontSize: 11, paddingHorizontal: 6, paddingVertical: 4 },
+  stashActions: { flexDirection: "row", gap: 4 },
+  stashBtn: {
+    paddingHorizontal: 10,
+    minHeight: 40,
+    justifyContent: "center",
+    borderRadius: 8,
+  },
+  stashBtnText: { fontSize: 12, fontWeight: "600" },
   commitBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -923,14 +938,14 @@ const styles = StyleSheet.create({
     backgroundColor: theme.bgAlt,
   },
   commitBtn: {
-    backgroundColor: theme.accent,
+    backgroundColor: theme.primary,
     borderRadius: 8,
     paddingHorizontal: 16,
-    minHeight: 38,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
   },
-  commitBtnText: { color: "#fff", fontWeight: "600", fontSize: 12 },
+  commitBtnText: { color: theme.onPrimary, fontWeight: "600", fontSize: 12 },
   disabled: { opacity: 0.4 },
   pressed: { opacity: 0.7 },
 });

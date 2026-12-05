@@ -117,8 +117,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 8,
   },
-  confirm: { backgroundColor: theme.accent },
-  confirmText: { color: "#fff", fontWeight: "600" },
+  confirm: { backgroundColor: theme.primary },
+  confirmText: { color: theme.onPrimary, fontWeight: "600" },
   btnText: { color: theme.fg, fontSize: 13 },
   disabled: { opacity: 0.4 },
 });

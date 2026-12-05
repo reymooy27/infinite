@@ -100,13 +100,13 @@ const styles = StyleSheet.create({
   effective: { color: theme.fg, fontFamily: theme.mono, fontSize: 13 },
   hint: { color: theme.fgDim, fontSize: 12, lineHeight: 18 },
   save: {
-    backgroundColor: theme.accent,
+    backgroundColor: theme.primary,
     borderRadius: theme.radius,
     padding: 14,
     alignItems: "center",
     justifyContent: "center",
     minHeight: 48,
   },
-  saveText: { color: "#fff", fontWeight: "600" },
+  saveText: { color: theme.onPrimary, fontWeight: "600" },
   pressed: { opacity: 0.8 },
 });

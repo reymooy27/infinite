@@ -108,7 +108,13 @@ export function ModelSheet({
         <View style={styles.header}>
           <Text style={styles.title}>Model</Text>
           {loading ? <ActivityIndicator size="small" color={theme.fgDim} /> : null}
-          <Pressable onPress={onClose} hitSlop={10} style={styles.close}>
+          <Pressable
+            onPress={onClose}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Close model picker"
+            style={styles.close}
+          >
             <Ionicons name="close" size={18} color={theme.fgDim} />
           </Pressable>
         </View>
@@ -138,6 +144,9 @@ export function ModelSheet({
                   onSelectVariant(undefined);
                   onClose();
                 }}
+                accessibilityRole="button"
+                accessibilityLabel="Default variant"
+                accessibilityState={{ selected: !selectedVariant }}
                 style={[styles.chip, !selectedVariant && styles.chipActive]}
               >
                 <Text style={[styles.chipText, !selectedVariant && styles.chipTextActive]}>
@@ -151,6 +160,9 @@ export function ModelSheet({
                     onSelectVariant(v);
                     onClose();
                   }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Variant ${v}`}
+                  accessibilityState={{ selected: selectedVariant === v }}
                   style={[styles.chip, selectedVariant === v && styles.chipActive]}
                 >
                   <Text
@@ -185,6 +197,9 @@ export function ModelSheet({
                     onSelect(m);
                     onClose();
                   }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${m.name || m.modelID}, ${m.providerName}`}
+                  accessibilityState={{ selected: active }}
                 >
                   <Ionicons
                     name={active ? "checkmark-circle" : "ellipse-outline"}
@@ -205,6 +220,7 @@ export function ModelSheet({
                   onPress={() => void onToggleBookmark(m.label)}
                   hitSlop={8}
                   style={styles.star}
+                  accessibilityRole="button"
                   accessibilityLabel={
                     isBookmarked ? `Remove bookmark ${m.label}` : `Bookmark ${m.label}`
                   }
@@ -228,7 +244,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: theme.pad },
   header: { flexDirection: "row", alignItems: "center", gap: 10, paddingBottom: 10 },
   title: { color: theme.fg, fontSize: 16, fontWeight: "700", flex: 1 },
-  close: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
+  close: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   search: {
     flexDirection: "row",
     alignItems: "center",
@@ -244,10 +260,10 @@ const styles = StyleSheet.create({
   variantsScroll: { flexGrow: 0 },
   variants: { gap: 6, alignItems: "center", paddingVertical: 6 },
   chip: {
-    height: 28,
+    height: 36,
     justifyContent: "center",
     paddingHorizontal: 12,
-    borderRadius: 14,
+    borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.border,
     backgroundColor: theme.bg,
@@ -275,5 +291,5 @@ const styles = StyleSheet.create({
   rowText: { flex: 1 },
   rowLabel: { color: theme.fg, fontSize: 13 },
   rowMeta: { color: theme.fgDim, fontSize: 11, marginTop: 2 },
-  star: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  star: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
 });

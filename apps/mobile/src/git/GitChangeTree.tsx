@@ -12,11 +12,11 @@ import { theme } from "@/theme";
 function statusColor(change: GitChange): string {
   if (change.conflicted) return theme.danger;
   if (change.untracked) return theme.ok;
-  if (change.indexStatus === "R" || change.workTreeStatus === "R") return "#38bdf8";
-  if (change.indexStatus === "D" || change.workTreeStatus === "D") return "#fb7185";
-  if (change.staged && change.unstaged) return "#fcd34d";
-  if (change.staged) return "#38bdf8";
-  if (change.workTreeStatus === "M") return "#facc15";
+  if (change.indexStatus === "R" || change.workTreeStatus === "R") return theme.diffHunk;
+  if (change.indexStatus === "D" || change.workTreeStatus === "D") return theme.diffDel;
+  if (change.staged && change.unstaged) return theme.behind;
+  if (change.staged) return theme.diffHunk;
+  if (change.workTreeStatus === "M") return theme.warn;
   return theme.fgDim;
 }
 
@@ -94,22 +94,43 @@ export function GitChangeTree({
               <View style={styles.actions}>
                 {conflictPaths ? (
                   <>
-                    <Action label="ours" color="#38bdf8" onPress={() => onResolve(row, "ours")} />
+                    <Action
+                      label="ours"
+                      accessibilityLabel="Resolve using ours"
+                      color={theme.diffHunk}
+                      onPress={() => onResolve(row, "ours")}
+                    />
                     <Action
                       label="theirs"
-                      color="#34d399"
+                      accessibilityLabel="Resolve using theirs"
+                      color={theme.diffAdd}
                       onPress={() => onResolve(row, "theirs")}
                     />
                   </>
                 ) : null}
                 {canStage ? (
-                  <Action label="＋" color="#38bdf8" onPress={() => onToggleStage(row)} />
+                  <Action
+                    label="＋"
+                    accessibilityLabel="Stage"
+                    color={theme.diffHunk}
+                    onPress={() => onToggleStage(row)}
+                  />
                 ) : null}
                 {canUnstage ? (
-                  <Action label="－" color="#fcd34d" onPress={() => onToggleStage(row)} />
+                  <Action
+                    label="－"
+                    accessibilityLabel="Unstage"
+                    color={theme.behind}
+                    onPress={() => onToggleStage(row)}
+                  />
                 ) : null}
                 {canDiscard ? (
-                  <Action label="↺" color={theme.danger} onPress={() => onDiscard(row)} />
+                  <Action
+                    label="↺"
+                    accessibilityLabel="Discard changes"
+                    color={theme.danger}
+                    onPress={() => onDiscard(row)}
+                  />
                 ) : null}
               </View>
             ) : null}
@@ -124,13 +145,21 @@ function Action({
   label,
   color,
   onPress,
+  accessibilityLabel,
 }: {
   label: string;
   color: string;
   onPress: () => void;
+  accessibilityLabel?: string;
 }) {
   return (
-    <Pressable onPress={onPress} hitSlop={8} style={styles.actionBtn}>
+    <Pressable
+      onPress={onPress}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      style={styles.actionBtn}
+    >
       <Text style={[styles.actionText, { color }]}>{label}</Text>
     </Pressable>
   );
@@ -141,7 +170,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    minHeight: 34,
+    minHeight: 40,
     paddingRight: 8,
   },
   rowSelected: { backgroundColor: theme.bgElevated },
@@ -151,8 +180,8 @@ const styles = StyleSheet.create({
   status: { fontSize: 12, fontWeight: "700", width: 16, textAlign: "center" },
   actions: { flexDirection: "row", alignItems: "center", gap: 4, marginLeft: 4 },
   actionBtn: {
-    minWidth: 26,
-    minHeight: 26,
+    minWidth: 36,
+    minHeight: 36,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,

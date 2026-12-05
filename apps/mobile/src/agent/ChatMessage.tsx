@@ -17,7 +17,7 @@ import {
   type OcPart,
 } from "./opencode";
 
-const USER_FG = "#FFC799";
+const USER_FG = theme.accent;
 
 function StatusIcon({ part }: { part: OcPart }) {
   const status = part.state?.status;
@@ -213,7 +213,7 @@ export function ChatMessage({
             <Markdown
               key={b.part.id}
               text={b.part.text ?? ""}
-              color={isUser ? USER_FG : theme.fg}
+              color={theme.fg}
               onOpenFile={onOpenFile}
             />
           ),
@@ -242,8 +242,8 @@ const styles = StyleSheet.create({
   userBubble: {
     maxWidth: "88%",
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(236,91,43,0.35)",
-    backgroundColor: "rgba(236,91,43,0.08)",
+    borderColor: `${theme.accent}59`,
+    backgroundColor: `${theme.accent}14`,
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 8,

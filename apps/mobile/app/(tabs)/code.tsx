@@ -291,17 +291,44 @@ export default function CodeScreen() {
 
   if (openFile) {
     const dirty = openFile.value !== openFile.original;
+    const closeEditor = () => {
+      if (!dirty) {
+        setOpenFile(null);
+        return;
+      }
+      Alert.alert(
+        "Discard changes?",
+        "Unsaved edits to this file will be lost.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Discard", style: "destructive", onPress: () => setOpenFile(null) },
+        ],
+      );
+    };
     return (
       <Screen title="Code" subtitle={baseName(openFile.path)}>
         <View style={styles.editorHeader}>
-          <Pressable onPress={() => setOpenFile(null)} hitSlop={8} style={styles.iconBtn}>
+          <Pressable
+            onPress={closeEditor}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Close file"
+            style={styles.iconBtn}
+          >
             <Ionicons name="chevron-back" size={20} color={theme.fg} />
           </Pressable>
           <Text style={styles.editorName} numberOfLines={1}>
             {openFile.path}
           </Text>
           {dirty ? <View style={styles.dirtyDot} /> : null}
-          <Pressable onPress={() => void toggleDiff()} hitSlop={8} style={styles.iconBtn}>
+          <Pressable
+            onPress={() => void toggleDiff()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Toggle diff"
+            accessibilityState={{ selected: diff.visible }}
+            style={styles.iconBtn}
+          >
             <Ionicons
               name="git-compare-outline"
               size={18}
@@ -312,6 +339,9 @@ export default function CodeScreen() {
             onPress={() => void save()}
             disabled={saving || !dirty}
             hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Save file"
+            accessibilityState={{ disabled: saving || !dirty }}
             style={styles.iconBtn}
           >
             {saving ? (
@@ -516,8 +546,8 @@ const styles = StyleSheet.create({
     fontFamily: theme.mono,
   },
   iconBtn: {
-    width: 34,
-    height: 34,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
   },

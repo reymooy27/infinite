@@ -98,7 +98,13 @@ export function QuestionSheet({
           <Text style={styles.qTitle}>
             {question.questions.length > 1 ? "Questions" : "Question"}
           </Text>
-          <Pressable onPress={onClose} hitSlop={10} style={styles.qClose}>
+          <Pressable
+            onPress={onClose}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Close question"
+            style={styles.qClose}
+          >
             <Ionicons name="close" size={18} color={theme.fgDim} />
           </Pressable>
         </View>
@@ -119,6 +125,9 @@ export function QuestionSheet({
                   <Pressable
                     key={o.label}
                     onPress={() => toggle(qi, o.label)}
+                    accessibilityRole={q.multiple ? "checkbox" : "radio"}
+                    accessibilityLabel={o.label}
+                    accessibilityState={{ checked: active }}
                     style={[styles.opt, active && styles.optActive]}
                   >
                     <Ionicons
@@ -161,6 +170,9 @@ export function QuestionSheet({
           <Pressable
             onPress={submit}
             disabled={!ready}
+            accessibilityRole="button"
+            accessibilityLabel="Submit answers"
+            accessibilityState={{ disabled: !ready }}
             style={[styles.submit, !ready && styles.submitDisabled]}
           >
             <Text style={styles.submitText}>Submit</Text>
@@ -197,7 +209,7 @@ const styles = StyleSheet.create({
   qContainer: { flex: 1, paddingHorizontal: theme.pad },
   qHeader: { flexDirection: "row", alignItems: "center", gap: 8, paddingBottom: 10 },
   qTitle: { color: theme.warn, fontSize: 13, fontWeight: "700", flex: 1, textTransform: "uppercase", letterSpacing: 1 },
-  qClose: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
+  qClose: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   qScroll: { flex: 1 },
   qBody: { paddingBottom: 16, gap: 16 },
   qBlock: { gap: 8 },
