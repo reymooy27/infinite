@@ -1,5 +1,5 @@
 import type { GitBranchEntry } from "@infinite/shared";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Pressable,
@@ -31,6 +31,7 @@ export function BranchPickerModal({
   onMerge,
   onCreate,
 }: BranchPickerModalProps) {
+  const listRef = useRef<any>(null);
   const [search, setSearch] = useState("");
   const [newBranch, setNewBranch] = useState("");
 
@@ -48,7 +49,12 @@ export function BranchPickerModal({
   };
 
   return (
-    <Sheet visible={visible} onClose={close} detents={[0.7, 0.9]}>
+    <Sheet
+      visible={visible}
+      onClose={close}
+      detents={[0.7, 0.9]}
+      scrollableRef={listRef}
+    >
       <View style={styles.container}>
         <View style={styles.header}>
           <Text style={styles.title}>Branches</Text>
@@ -67,6 +73,7 @@ export function BranchPickerModal({
         />
 
         <FlatList
+          ref={listRef}
           data={filtered}
           keyExtractor={(b) => b.name}
           keyboardShouldPersistTaps="handled"
@@ -191,7 +198,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  merge: { color: "#38bdf8", fontSize: 11 },
+  merge: { color: theme.diffHunk, fontSize: 11 },
   createRow: { flexDirection: "row", gap: 8, marginTop: 12 },
   createInput: { flex: 1 },
   createBtn: {

@@ -1,82 +1,464 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
-import { opencodeApi } from "@/api/endpoints";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  FlatList,
+  KeyboardAvoidingView,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { ChatMessage } from "@/agent/ChatMessage";
+import { Composer } from "@/agent/Composer";
+import { FilePreviewSheet } from "@/agent/FilePreviewSheet";
+import { ModelSheet } from "@/agent/ModelSheet";
+import { markModelUsed } from "@/agent/modelPrefs";
+import {
+  collectSessionDiffs,
+  type OcMessageEntry,
+  type OcModel,
+  type OcTodo,
+} from "@/agent/opencode";
+import { PermissionBar, QuestionSheet } from "@/agent/Panels";
+import { SessionDiffSheet } from "@/agent/SessionDiffSheet";
+import { SessionSheet } from "@/agent/SessionSheet";
+import { useAgent } from "@/agent/useAgent";
 import { Screen } from "@/components/Screen";
 import { useAppStore } from "@/stores/useAppStore";
 import { theme } from "@/theme";
 
+function PlanBar({ todos }: { todos: OcTodo[] }) {
+  const [open, setOpen] = useState(false);
+  const done = todos.filter((t) => t.status === "completed").length;
+  return (
+    <View style={styles.plan}>
+      <Pressable style={styles.planHead} onPress={() => setOpen((o) => !o)}>
+        <Ionicons name="list" size={14} color={theme.accent} />
+        <Text style={styles.planTitle}>Plan</Text>
+        <Text style={styles.planCount}>
+          {done}/{todos.length}
+        </Text>
+        <Ionicons
+          name={open ? "chevron-down" : "chevron-up"}
+          size={14}
+          color={theme.fgDim}
+        />
+      </Pressable>
+      {open ? (
+        <ScrollView style={styles.planList}>
+          {todos.map((t, i) => (
+            <View key={i} style={styles.planRow}>
+              {t.status === "completed" ? (
+                <Ionicons name="checkmark-circle" size={13} color={theme.ok} />
+              ) : t.status === "in_progress" ? (
+                <ActivityIndicator size="small" color={theme.accent} />
+              ) : (
+                <Ionicons name="ellipse-outline" size={13} color={theme.fgDim} />
+              )}
+              <Text
+                style={[
+                  styles.planItem,
+                  t.status === "completed" && styles.planItemDone,
+                ]}
+              >
+                {t.content}
+              </Text>
+            </View>
+          ))}
+        </ScrollView>
+      ) : null}
+    </View>
+  );
+}
+
 export default function AgentScreen() {
   const router = useRouter();
+  const [headerHeight, setHeaderHeight] = useState(0);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const project = useAppStore(
     (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
   );
+  const activeConnectionId = useAppStore((s) => s.activeConnectionId);
   const fetchProjects = useAppStore((s) => s.fetchProjects);
+  const connectionId = project?.connectionId ?? activeConnectionId ?? null;
 
   useEffect(() => {
     void fetchProjects();
   }, [fetchProjects]);
 
-  const start = useCallback(async () => {
-    if (!activeProjectId) {
-      Alert.alert("No project", "Create a project on the server first.");
-      return;
+  const agent = useAgent(activeProjectId);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [modelOpen, setModelOpen] = useState(false);
+  const [diffOpen, setDiffOpen] = useState(false);
+  const [filePath, setFilePath] = useState<string | null>(null);
+  const [snack, setSnack] = useState<string | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const listRef = useRef<FlatList<OcMessageEntry>>(null);
+  const atBottomRef = useRef(true);
+  const snackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const threadData = useMemo(() => [...agent.messages].reverse(), [agent.messages]);
+
+  const flash = (message: string) => {
+    setSnack(message);
+    if (snackTimer.current) clearTimeout(snackTimer.current);
+    snackTimer.current = setTimeout(() => setSnack(null), 1800);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (snackTimer.current) clearTimeout(snackTimer.current);
+    };
+  }, []);
+
+  const activeSession = agent.sessions.find((s) => s.id === agent.activeSessionId);
+  const sessionDiffs = useMemo(
+    () => (diffOpen ? collectSessionDiffs(agent.messages) : []),
+    [diffOpen, agent.messages],
+  );
+
+  const scrollToLatest = (animated = true) => {
+    atBottomRef.current = true;
+    setAtBottom(true);
+    listRef.current?.scrollToOffset({ offset: 0, animated });
+  };
+
+  const onThreadScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const near = e.nativeEvent.contentOffset.y < 80;
+    if (near !== atBottomRef.current) {
+      atBottomRef.current = near;
+      setAtBottom(near);
     }
-    try {
-      const res = await opencodeApi.start(activeProjectId);
-      Alert.alert(
-        "OpenCode",
-        res.running ? `running on :${res.port ?? "?"}` : "not running",
-      );
-    } catch (e) {
-      Alert.alert("OpenCode error", e instanceof Error ? e.message : String(e));
-    }
-  }, [activeProjectId]);
+  };
+
+  useEffect(() => {
+    atBottomRef.current = true;
+    setAtBottom(true);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [agent.activeSessionId]);
+
+  const modelLabel =
+    agent.selectedModel?.name ||
+    agent.selectedModel?.modelID ||
+    (agent.modelsLoading ? "loading…" : "model");
+
+  const openFile = useCallback(
+    (raw: string) => {
+      let p = raw.trim();
+      if (p.startsWith("file://")) p = decodeURIComponent(p.slice("file://".length));
+      const root = project?.directory?.replace(/\/+$/, "") ?? "";
+      if (root && p.startsWith(`${root}/`)) p = p.slice(root.length + 1);
+      p = p.replace(/^\.\//, "");
+      if (p) setFilePath(p);
+    },
+    [project?.directory],
+  );
+
+  const renderMessage = useCallback(
+    ({ item }: { item: OcMessageEntry }) => (
+      <ChatMessage entry={item} onOpenFile={openFile} />
+    ),
+    [openFile],
+  );
+
+  const toggleMode = () => {
+    const next = agent.mode === "plan" ? "build" : "plan";
+    agent.setMode(next);
+    flash(`Mode: ${next}`);
+  };
+
+  const chooseModel = (m: OcModel) => {
+    agent.setSelectedModel(m);
+    agent.setSelectedVariant(undefined);
+    void markModelUsed(m.label);
+    flash(`Model: ${m.name || m.modelID}`);
+  };
+
+  const headerRight = (
+    <View style={styles.headerActions}>
+      <Pressable onPress={() => setDiffOpen(true)} hitSlop={10} accessibilityLabel="Changes">
+        <Ionicons name="git-compare-outline" size={22} color={theme.fg} />
+      </Pressable>
+      <Pressable
+        onPress={() => setSheetOpen(true)}
+        hitSlop={10}
+        accessibilityLabel="Sessions"
+      >
+        <Ionicons name="chatbubbles-outline" size={22} color={theme.fg} />
+      </Pressable>
+      <Pressable
+        onPress={() => void agent.createSession()}
+        hitSlop={10}
+        disabled={!agent.running}
+        accessibilityLabel="New session"
+      >
+        <Ionicons
+          name="add"
+          size={25}
+          color={agent.running ? theme.fg : theme.fgDim}
+        />
+      </Pressable>
+    </View>
+  );
+
+  if (!activeProjectId) {
+    return (
+      <Screen title="Agent" subtitle="No project selected" right={headerRight}>
+        <View style={styles.center}>
+          <Text style={styles.dim}>Create or select a project first.</Text>
+          <Pressable style={styles.outlineBtn} onPress={() => router.navigate("/projects")}>
+            <Text style={styles.outlineText}>Open projects</Text>
+          </Pressable>
+        </View>
+      </Screen>
+    );
+  }
+
+  const booting = (agent.statusLoading || agent.starting) && !agent.running;
 
   return (
     <Screen
       title="Agent"
-      subtitle={project ? project.name : "No project selected"}
-      right={
-        <View style={styles.headerActions}>
-          <Pressable onPress={() => router.navigate("/projects")}>
-            <Text style={styles.link}>Switch</Text>
-          </Pressable>
-          <Pressable onPress={() => void fetchProjects()}>
-            <Text style={styles.link}>Reload</Text>
-          </Pressable>
-        </View>
-      }
+      subtitle={activeSession?.title || project?.name || "OpenCode"}
+      right={headerRight}
+      onHeaderHeight={setHeaderHeight}
     >
-      <View style={styles.body}>
-        <Pressable style={styles.primary} onPress={() => void start()}>
-          <Text style={styles.primaryText}>Start OpenCode session</Text>
-        </Pressable>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior="padding"
+        keyboardVerticalOffset={headerHeight}
+      >
+        {booting ? (
+          <View style={styles.center}>
+            <ActivityIndicator color={theme.accent} />
+            <Text style={styles.dim}>Starting OpenCode…</Text>
+          </View>
+        ) : !agent.running ? (
+          <View style={styles.center}>
+            <Text style={styles.dim}>
+              {agent.error || "OpenCode is not running."}
+            </Text>
+            <Pressable style={styles.outlineBtn} onPress={() => void agent.startServer()}>
+              <Text style={styles.outlineText}>Start server</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.threadWrap}>
+            <FlatList
+              ref={listRef}
+              style={styles.threadList}
+              inverted
+              data={threadData}
+              keyExtractor={(m) => m.info.id}
+              renderItem={renderMessage}
+              contentContainerStyle={styles.thread}
+              keyboardShouldPersistTaps="handled"
+              scrollEventThrottle={16}
+              onScroll={onThreadScroll}
+              initialNumToRender={8}
+              maxToRenderPerBatch={8}
+              windowSize={11}
+              updateCellsBatchingPeriod={50}
+              removeClippedSubviews
+              ListEmptyComponent={
+                <View style={styles.center}>
+                  {agent.loadingHistory ? (
+                    <ActivityIndicator color={theme.fgDim} />
+                  ) : (
+                    <Text style={styles.dim}>
+                      {agent.activeSessionId
+                        ? "New session — type a message below to start."
+                        : "No session yet — send a message to create one."}
+                    </Text>
+                  )}
+                </View>
+              }
+              ListHeaderComponent={
+                agent.activeBusy ? (
+                  <View style={styles.working}>
+                    <ActivityIndicator size="small" color={theme.fgDim} />
+                    <Text style={styles.workingText}>
+                      {agent.aborting ? "stopping…" : agent.sending ? "thinking…" : "working…"}
+                    </Text>
+                  </View>
+                ) : undefined
+              }
+            />
+            {!atBottom ? (
+              <Pressable
+                style={styles.jump}
+                onPress={() => scrollToLatest()}
+                accessibilityLabel="Scroll to latest"
+              >
+                <Ionicons name="arrow-down" size={18} color={theme.fg} />
+              </Pressable>
+            ) : null}
+          </View>
+        )}
 
-        <Text style={styles.hint}>
-          Chat UI (SSE stream, markdown, permissions) ports here. See DESIGN §5.2.
-        </Text>
+        {agent.todos.length > 0 ? <PlanBar todos={agent.todos} /> : null}
 
-        <Text style={styles.hint}>
-          System Monitor, Docker, Connections and Settings live in the sidebar
-          (top-left menu).
-        </Text>
-      </View>
+        {agent.error && agent.running ? (
+          <Text style={styles.error}>{agent.error}</Text>
+        ) : null}
+
+        {agent.permission ? (
+          <PermissionBar
+            permission={agent.permission}
+            onReply={(reply) => void agent.replyPermission(reply)}
+          />
+        ) : null}
+
+        <Composer
+          mode={agent.mode}
+          onToggleMode={toggleMode}
+          modelLabel={modelLabel}
+          modelsLoading={agent.modelsLoading}
+          running={agent.running}
+          onOpenModel={() => setModelOpen(true)}
+          busy={agent.activeBusy}
+          sending={agent.sending}
+          aborting={agent.aborting}
+          onSend={(text, parts) => {
+            scrollToLatest();
+            void agent.send(text, parts);
+          }}
+          onStop={() => void agent.stop()}
+          findFiles={agent.findFiles}
+          directory={project?.directory ?? null}
+          commands={agent.commands}
+          snack={snack}
+        />
+      </KeyboardAvoidingView>
+
+      <SessionSheet
+        visible={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        sessions={agent.sessions}
+        busy={agent.sessionBusy}
+        activeId={agent.activeSessionId}
+        loading={agent.sessionsLoading}
+        onSelect={(id) => {
+          setSheetOpen(false);
+          agent.selectSession(id);
+        }}
+        onNew={() => {
+          setSheetOpen(false);
+          void agent.createSession();
+        }}
+        onDelete={(id) => void agent.deleteSession(id)}
+      />
+
+      <ModelSheet
+        visible={modelOpen}
+        onClose={() => setModelOpen(false)}
+        models={agent.models}
+        loading={agent.modelsLoading}
+        selected={agent.selectedModel}
+        selectedVariant={agent.selectedVariant}
+        onSelect={chooseModel}
+        onSelectVariant={(variant) => {
+          agent.setSelectedVariant(variant);
+          flash(variant ? `Variant: ${variant}` : "Variant: default");
+        }}
+      />
+
+      <SessionDiffSheet
+        visible={diffOpen}
+        onClose={() => setDiffOpen(false)}
+        diffs={sessionDiffs}
+      />
+
+      <FilePreviewSheet
+        visible={filePath !== null}
+        onClose={() => setFilePath(null)}
+        projectId={activeProjectId}
+        connectionId={connectionId}
+        path={filePath}
+      />
+
+      {agent.question ? (
+        <QuestionSheet
+          key={agent.question.requestID}
+          question={agent.question}
+          visible
+          onAnswer={(answers) => void agent.replyQuestion(answers)}
+          onClose={agent.dismissQuestion}
+        />
+      ) : null}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  headerActions: { flexDirection: "row", gap: 16, alignItems: "center" },
-  body: { flex: 1, padding: theme.pad, gap: 12 },
-  primary: {
-    backgroundColor: theme.accent,
-    padding: 14,
-    borderRadius: theme.radius,
+  root: { flex: 1 },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 15 },
+  center: {
+    flex: 1,
     alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+    padding: 24,
   },
-  primaryText: { color: "#fff", fontWeight: "600" },
-  hint: { color: theme.fgDim, fontSize: 12, lineHeight: 18 },
-  link: { color: theme.accent },
+  dim: { color: theme.fgDim, fontSize: 13, textAlign: "center" },
+  threadWrap: { flex: 1 },
+  threadList: { flex: 1 },
+  thread: { paddingHorizontal: theme.pad, paddingVertical: 12, gap: 14, flexGrow: 1 },
+  jump: {
+    position: "absolute",
+    right: theme.pad,
+    bottom: 12,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.bgElevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+  },
+  working: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 },
+  workingText: { color: theme.fgDim, fontSize: 12 },
+  error: {
+    color: theme.danger,
+    fontSize: 12,
+    paddingHorizontal: theme.pad,
+    paddingBottom: 6,
+  },
+  plan: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.border,
+    backgroundColor: theme.bgAlt,
+  },
+  planHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: theme.pad,
+    paddingVertical: 8,
+  },
+  planTitle: {
+    color: theme.fgDim,
+    fontSize: 11,
+    fontWeight: "700",
+    textTransform: "uppercase",
+    letterSpacing: 1,
+  },
+  planCount: { color: theme.fgDim, fontSize: 11, marginLeft: "auto" },
+  planList: { maxHeight: 160, paddingHorizontal: theme.pad, paddingBottom: 8 },
+  planRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 3 },
+  planItem: { color: theme.fg, fontSize: 12, flex: 1, lineHeight: 17 },
+  planItemDone: { color: theme.fgDim, textDecorationLine: "line-through" },
+  outlineBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: theme.radius,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+  },
+  outlineText: { color: theme.fg, fontSize: 13 },
 });

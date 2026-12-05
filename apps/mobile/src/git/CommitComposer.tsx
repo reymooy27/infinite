@@ -60,6 +60,9 @@ export function CommitComposer({
 
       <Pressable
         onPress={() => setStageAllFirst((v) => !v)}
+        accessibilityRole="checkbox"
+        accessibilityLabel="Stage all files first"
+        accessibilityState={{ checked: stageAllFirst }}
         style={styles.checkRow}
       >
         <View style={[styles.checkbox, stageAllFirst && styles.checkboxOn]} />
@@ -74,6 +77,9 @@ export function CommitComposer({
           <Pressable
             onPress={() => void onGenerate().then((m) => m && setMessage(m))}
             disabled={generating || busy}
+            accessibilityRole="button"
+            accessibilityLabel="Generate commit message with AI"
+            accessibilityState={{ disabled: generating || busy }}
             style={({ pressed }) => [
               styles.aiBtn,
               (generating || busy) && styles.disabled,
@@ -89,6 +95,9 @@ export function CommitComposer({
           <Pressable
             onPress={() => onCommit(message.trim(), stageAllFirst)}
             disabled={busy || !message.trim()}
+            accessibilityRole="button"
+            accessibilityLabel="Commit"
+            accessibilityState={{ disabled: busy || !message.trim() }}
             style={({ pressed }) => [
               styles.commitBtn,
               (busy || !message.trim()) && styles.disabled,
@@ -96,7 +105,7 @@ export function CommitComposer({
             ]}
           >
             {busy ? (
-              <ActivityIndicator size="small" color="#fff" />
+              <ActivityIndicator size="small" color={theme.onPrimary} />
             ) : (
               <Text style={styles.commitText}>Commit</Text>
             )}
@@ -133,7 +142,7 @@ const styles = StyleSheet.create({
     textAlignVertical: "top",
     fontSize: 13,
   },
-  checkRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  checkRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 },
   checkbox: {
     width: 16,
     height: 16,
@@ -164,15 +173,15 @@ const styles = StyleSheet.create({
   },
   aiText: { color: theme.fg, fontWeight: "600", fontSize: 12 },
   commitBtn: {
-    backgroundColor: theme.accent,
+    backgroundColor: theme.primary,
     borderRadius: 8,
-    minHeight: 38,
+    minHeight: 44,
     minWidth: 84,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  commitText: { color: "#fff", fontWeight: "600", fontSize: 12 },
+  commitText: { color: theme.onPrimary, fontWeight: "600", fontSize: 12 },
   disabled: { opacity: 0.5 },
   pressed: { opacity: 0.7 },
 });

@@ -1,0 +1,312 @@
+import { Ionicons } from "@expo/vector-icons";
+import { memo, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { CopyButton } from "@/components/CopyButton";
+import { theme } from "@/theme";
+import { Markdown } from "./Markdown";
+import {
+  ocErrorMessage,
+  relTime,
+  type OcMessageEntry,
+  type OcPart,
+} from "./opencode";
+
+const USER_FG = theme.accent;
+
+function StatusIcon({ part }: { part: OcPart }) {
+  const status = part.state?.status;
+  if (status === "running" || status === "pending") {
+    return <ActivityIndicator size="small" color={theme.accent} />;
+  }
+  if (status === "error") {
+    return <Ionicons name="alert-circle" size={13} color={theme.danger} />;
+  }
+  return <Ionicons name="checkmark-circle" size={13} color={theme.ok} />;
+}
+
+function ToolRow({ part }: { part: OcPart }) {
+  const [open, setOpen] = useState(false);
+  const st = part.state;
+  return (
+    <View>
+      <Pressable style={styles.toolHead} onPress={() => setOpen((o) => !o)}>
+        <Ionicons
+          name={open ? "chevron-down" : "chevron-forward"}
+          size={12}
+          color={theme.fgDim}
+        />
+        <Text style={styles.toolName}>{part.tool ?? "tool"}</Text>
+        <StatusIcon part={part} />
+        {st?.title ? (
+          <Text style={styles.toolTitle} numberOfLines={1}>
+            {st.title}
+          </Text>
+        ) : null}
+      </Pressable>
+      {open ? (
+        <View style={styles.toolBody}>
+          <Text style={styles.toolJson} selectable>
+            {JSON.stringify(st?.input ?? {}, null, 2)}
+          </Text>
+          {st?.status === "completed" && st.output ? (
+            <Text style={styles.toolJson} selectable>
+              {st.output}
+            </Text>
+          ) : null}
+          {st?.status === "error" && st.error ? (
+            <Text style={[styles.toolJson, { color: theme.danger }]} selectable>
+              {st.error}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function ReasoningRow({ part }: { part: OcPart }) {
+  if (!part.text) return null;
+  return (
+    <View style={styles.reasoning}>
+      <Text style={styles.reasoningLabel}>reasoning</Text>
+      <Text style={styles.reasoningText} selectable>
+        {part.text}
+      </Text>
+    </View>
+  );
+}
+
+function Activity({ parts }: { parts: OcPart[] }) {
+  const [open, setOpen] = useState(false);
+  const running = parts.some(
+    (p) => p.state?.status === "running" || p.state?.status === "pending",
+  );
+  const failed = parts.some((p) => p.state?.status === "error");
+  const toolCount = parts.filter((p) => p.type === "tool").length;
+  return (
+    <View style={styles.activity}>
+      <Pressable style={styles.activityHead} onPress={() => setOpen((o) => !o)}>
+        <Ionicons
+          name={open ? "chevron-down" : "chevron-forward"}
+          size={12}
+          color={theme.fgDim}
+        />
+        {failed ? (
+          <Ionicons name="alert-circle" size={12} color={theme.danger} />
+        ) : running ? (
+          <ActivityIndicator size="small" color={theme.accent} />
+        ) : (
+          <Ionicons name="checkmark-circle" size={12} color={theme.fgDim} />
+        )}
+        <Text style={styles.activityLabel}>Worked</Text>
+        <Text style={styles.activityMeta}>
+          {toolCount} tool{toolCount === 1 ? "" : "s"}
+        </Text>
+      </Pressable>
+      {open ? (
+        <View style={styles.activityBody}>
+          {parts.map((p) =>
+            p.type === "reasoning" ? (
+              <ReasoningRow key={p.id} part={p} />
+            ) : (
+              <ToolRow key={p.id} part={p} />
+            ),
+          )}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+type Block =
+  | { kind: "part"; part: OcPart }
+  | { kind: "activity"; parts: OcPart[] };
+
+function groupBlocks(parts: OcPart[]): Block[] {
+  const out: Block[] = [];
+  let run: OcPart[] = [];
+  const flush = () => {
+    if (run.length > 0) out.push({ kind: "activity", parts: run });
+    run = [];
+  };
+  for (const p of parts) {
+    if (p.type === "reasoning" || p.type === "tool") {
+      run.push(p);
+      continue;
+    }
+    if (p.type === "text" && !p.text) continue;
+    if (p.type !== "text" && p.type !== "file") continue;
+    flush();
+    out.push({ kind: "part", part: p });
+  }
+  flush();
+  return out;
+}
+
+function FileChip({
+  part,
+  onOpen,
+}: {
+  part: OcPart;
+  onOpen?: (path: string) => void;
+}) {
+  if (part.mime?.startsWith("image/") && part.url) {
+    return (
+      <Text style={styles.fileChip}>
+        [image] {part.filename ?? "image"}
+      </Text>
+    );
+  }
+  const name = part.filename ?? "file";
+  return (
+    <Pressable
+      style={styles.fileChipRow}
+      onPress={onOpen && part.filename ? () => onOpen(part.filename!) : undefined}
+      disabled={!onOpen || !part.filename}
+    >
+      <Ionicons name="document-outline" size={12} color={theme.fgDim} />
+      <Text style={styles.fileChip} numberOfLines={1}>
+        {name}
+      </Text>
+    </Pressable>
+  );
+}
+
+export const ChatMessage = memo(function ChatMessage({
+  entry,
+  onOpenFile,
+}: {
+  entry: OcMessageEntry;
+  onOpenFile?: (path: string) => void;
+}) {
+  const isUser = entry.info.role === "user";
+  const blocks = groupBlocks(entry.parts);
+  const error = isUser ? null : entry.info.error;
+  const copyText = entry.parts
+    .filter((p) => p.type === "text")
+    .map((p) => p.text ?? "")
+    .filter(Boolean)
+    .join("\n\n");
+  return (
+    <View style={isUser ? styles.userRow : styles.assistantRow}>
+      <View style={isUser ? styles.userBubble : undefined}>
+        <View style={styles.head}>
+          <Text style={[styles.author, isUser ? { color: USER_FG } : null]}>
+            {isUser ? "You" : "OpenCode"}
+          </Text>
+          {entry.info.time?.created ? (
+            <Text style={styles.time}>{relTime(entry.info.time.created)}</Text>
+          ) : null}
+        </View>
+        {blocks.map((b, i) =>
+          b.kind === "activity" ? (
+            <Activity key={`a-${i}`} parts={b.parts} />
+          ) : b.part.type === "file" ? (
+            <FileChip key={b.part.id} part={b.part} onOpen={onOpenFile} />
+          ) : (
+            <Markdown
+              key={b.part.id}
+              text={b.part.text ?? ""}
+              color={theme.fg}
+              onOpenFile={onOpenFile}
+            />
+          ),
+        )}
+        {error ? (
+          <View style={styles.errorBox}>
+            <Ionicons name="alert-circle" size={13} color={theme.danger} />
+            <Text style={styles.errorText} selectable>
+              {ocErrorMessage(error) ?? "Model error"}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+      {copyText ? (
+        <View style={[styles.copyRow, isUser && styles.copyRowUser]}>
+          <CopyButton text={copyText} label="Copy" />
+        </View>
+      ) : null}
+    </View>
+  );
+});
+
+const styles = StyleSheet.create({
+  userRow: { alignItems: "flex-end" },
+  assistantRow: { alignItems: "stretch" },
+  userBubble: {
+    maxWidth: "88%",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: `${theme.accent}59`,
+    backgroundColor: `${theme.accent}14`,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  head: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 },
+  author: {
+    color: theme.fgDim,
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 1.4,
+    textTransform: "uppercase",
+  },
+  time: { color: theme.fgDim, fontSize: 10 },
+  activity: { marginVertical: 4 },
+  activityHead: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 3 },
+  activityLabel: {
+    color: theme.fgDim,
+    fontSize: 11,
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 1,
+  },
+  activityMeta: { color: theme.fgDim, fontSize: 11 },
+  activityBody: {
+    marginLeft: 6,
+    marginTop: 4,
+    paddingLeft: 10,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: theme.border,
+    gap: 6,
+  },
+  toolHead: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 2 },
+  toolName: { color: theme.fg, fontFamily: theme.mono, fontSize: 12 },
+  toolTitle: { color: theme.fgDim, fontSize: 11, flex: 1 },
+  toolBody: { marginLeft: 18, paddingVertical: 4, gap: 4 },
+  toolJson: { color: theme.fgDim, fontFamily: theme.mono, fontSize: 10 },
+  reasoning: { gap: 2 },
+  reasoningLabel: {
+    color: theme.fgDim,
+    fontSize: 9,
+    textTransform: "uppercase",
+    letterSpacing: 1,
+  },
+  reasoningText: { color: theme.fgDim, fontSize: 12, fontStyle: "italic" },
+  fileChipRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  fileChip: {
+    color: theme.accent,
+    fontFamily: theme.mono,
+    fontSize: 12,
+    flexShrink: 1,
+  },
+  errorBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    marginTop: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(239,68,68,0.4)",
+    backgroundColor: "rgba(239,68,68,0.1)",
+    borderRadius: 8,
+    padding: 8,
+  },
+  errorText: { color: theme.danger, fontSize: 12, flex: 1 },
+  copyRow: { marginTop: 4, alignItems: "flex-start" },
+  copyRowUser: { alignItems: "flex-end" },
+});

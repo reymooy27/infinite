@@ -2,6 +2,7 @@ import type { DockerContainer } from "@infinite/shared";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -56,6 +57,24 @@ export default function DockerScreen() {
       }
     },
     [connection, load],
+  );
+
+  const removeContainer = useCallback(
+    (id: string, name: string) => {
+      Alert.alert(
+        "Remove container",
+        `Remove "${name}"? This cannot be undone.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Remove",
+            style: "destructive",
+            onPress: () => void act("remove", id),
+          },
+        ],
+      );
+    },
+    [act],
   );
 
   if (!connection) {
@@ -115,7 +134,7 @@ export default function DockerScreen() {
               <Btn label="Start" primary onPress={() => void act("start", c.id)} />
             )}
             <Btn label="Restart" onPress={() => void act("restart", c.id)} />
-            <Btn label="Remove" danger onPress={() => void act("remove", c.id)} />
+            <Btn label="Remove" danger onPress={() => removeContainer(c.id, c.names)} />
           </View>
         </View>
       ))}
@@ -208,10 +227,10 @@ const styles = StyleSheet.create({
     minHeight: 44,
     justifyContent: "center",
   },
-  btnPrimary: { backgroundColor: theme.accent, borderColor: theme.accent },
+  btnPrimary: { backgroundColor: theme.primary, borderColor: theme.primary },
   btnDanger: { borderColor: theme.danger },
   btnText: { color: theme.fg, fontSize: 13, fontWeight: "600" },
-  btnTextPrimary: { color: "#fff" },
+  btnTextPrimary: { color: theme.onPrimary },
   btnTextDanger: { color: theme.danger },
   dim: { color: theme.fgDim },
   hint: { color: theme.fgDim, fontSize: 12 },

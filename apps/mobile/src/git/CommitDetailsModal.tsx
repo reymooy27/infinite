@@ -26,10 +26,10 @@ export interface CommitDetailsModalProps {
 }
 
 const STATUS_COLOR: Record<string, string> = {
-  added: "#34d399",
-  deleted: "#fb7185",
-  renamed: "#38bdf8",
-  modified: "#facc15",
+  added: theme.diffAdd,
+  deleted: theme.diffDel,
+  renamed: theme.diffHunk,
+  modified: theme.warn,
 };
 
 const STATUS_LETTER: Record<string, string> = {

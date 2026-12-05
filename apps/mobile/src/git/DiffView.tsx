@@ -3,11 +3,11 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { theme } from "@/theme";
 
 const COLORS = {
-  add: "#34d399",
-  del: "#fb7185",
-  hunk: "#38bdf8",
-  meta: "#737373",
-  ctx: "#a3a3a3",
+  add: theme.diffAdd,
+  del: theme.diffDel,
+  hunk: theme.diffHunk,
+  meta: theme.fgDim,
+  ctx: theme.fg,
 } as const;
 
 function lineColor(line: string): string {

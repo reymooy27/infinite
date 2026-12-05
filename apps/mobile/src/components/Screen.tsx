@@ -8,15 +8,27 @@ interface ScreenProps {
   title?: string;
   subtitle?: string;
   right?: ReactNode;
+  onHeaderHeight?: (height: number) => void;
   children: ReactNode;
 }
 
-export function Screen({ title, subtitle, right, children }: ScreenProps) {
+export function Screen({
+  title,
+  subtitle,
+  right,
+  onHeaderHeight,
+  children,
+}: ScreenProps) {
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       {title ? (
-        <View style={styles.header}>
+        <View
+          style={styles.header}
+          onLayout={(e) =>
+            onHeaderHeight?.(insets.top + e.nativeEvent.layout.height)
+          }
+        >
           <MenuButton />
           <View style={styles.headerText}>
             <Text style={styles.title}>{title}</Text>

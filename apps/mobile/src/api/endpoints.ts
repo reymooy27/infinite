@@ -6,6 +6,8 @@ import type {
   DockerImage,
   DockerNetwork,
   DockerVolume,
+  FileEntry,
+  FileListResponse,
   GitAction,
   GitActionResult,
   GitCommitDetails,
@@ -14,6 +16,13 @@ import type {
   SSHConnection,
   SysStats,
 } from "@infinite/shared";
+import type {
+  OcCommand,
+  OcMessageEntry,
+  OcSession,
+  PermissionReply,
+  ProviderCatalog,
+} from "@/agent/opencode";
 import { getApiBase } from "../config";
 import { api } from "./client";
 
@@ -120,6 +129,13 @@ export const gitApi = {
         ctx,
       ),
     ),
+  fileHead: (projectId: string, path: string, ctx?: GitContext) =>
+    api.get<{ content: string }>(
+      withGitContext(
+        `/api/projects/${enc(projectId)}/git/file-head?path=${enc(path)}`,
+        ctx,
+      ),
+    ),
   generateCommitMessage: (projectId: string, ctx?: GitContext) =>
     api.post<{ message: string }>(
       `/api/projects/${enc(projectId)}/git/generate-commit-message`,
@@ -141,22 +157,72 @@ export const gitApi = {
     ),
 };
 
+function query(params: Record<string, string | number | null | undefined>): string {
+  const parts = Object.entries(params)
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => `${k}=${enc(String(v))}`);
+  return parts.length > 0 ? `?${parts.join("&")}` : "";
+}
+
 export const filesApi = {
-  read: (projectId: string, path: string) =>
-    api.get<{ path: string; content: string }>(
-      `/api/projects/${enc(projectId)}/files/read?path=${enc(path)}`,
+  list: (projectId: string, path = "", connectionId?: number | null) =>
+    api.get<FileListResponse>(
+      `/api/projects/${enc(projectId)}/files${query({ path, connectionId })}`,
     ),
-  write: (projectId: string, path: string, content: string) =>
-    api.post<{ ok: boolean }>(`/api/projects/${enc(projectId)}/files/write`, {
-      path,
-      content,
-    }),
+  read: (projectId: string, path: string, connectionId?: number | null) =>
+    api.get<{ path: string; content: string }>(
+      `/api/projects/${enc(projectId)}/files/read${query({ path, connectionId })}`,
+    ),
+  write: (
+    projectId: string,
+    path: string,
+    content: string,
+    connectionId?: number | null,
+  ) =>
+    api.put<{ ok: boolean; path: string }>(
+      `/api/projects/${enc(projectId)}/files/write${query({ connectionId })}`,
+      { path, content },
+    ),
+  search: (projectId: string, q: string, connectionId?: number | null) =>
+    api.get<{ query: string; entries: FileEntry[] }>(
+      `/api/projects/${enc(projectId)}/files/search${query({ q, connectionId })}`,
+    ),
+  ignored: (projectId: string, connectionId?: number | null) =>
+    api.get<{ ignored: string[] }>(
+      `/api/projects/${enc(projectId)}/files/ignored${query({ connectionId })}`,
+    ),
+  create: (
+    projectId: string,
+    path: string,
+    isDir: boolean,
+    connectionId?: number | null,
+  ) =>
+    api.post<{ ok: boolean; path: string }>(
+      `/api/projects/${enc(projectId)}/files/create${query({ connectionId })}`,
+      { path, isDir },
+    ),
+  rename: (
+    projectId: string,
+    path: string,
+    newPath: string,
+    connectionId?: number | null,
+  ) =>
+    api.post<{ ok: boolean; path: string; from: string }>(
+      `/api/projects/${enc(projectId)}/files/rename${query({ connectionId })}`,
+      { path, newPath },
+    ),
+  remove: (projectId: string, path: string, connectionId?: number | null) =>
+    api.delete<{ ok: boolean; path: string }>(
+      `/api/projects/${enc(projectId)}/files${query({ path, connectionId })}`,
+    ),
 };
 
 export const opencodeApi = {
   start: (projectId: string) =>
     api.post<{ running: boolean; port?: number }>(
       `/api/opencode/${enc(projectId)}/start`,
+      undefined,
+      120_000,
     ),
   stop: (projectId: string) =>
     api.post<{ ok: boolean }>(`/api/opencode/${enc(projectId)}/stop`),
@@ -164,6 +230,79 @@ export const opencodeApi = {
     api.get<{ running: boolean; port?: number | null }>(
       `/api/opencode/${enc(projectId)}/status`,
     ),
+
+  sessions: (projectId: string) =>
+    api.get<OcSession[]>(`/api/opencode/${enc(projectId)}/proxy/session`),
+  createSession: (projectId: string) =>
+    api.post<OcSession>(`/api/opencode/${enc(projectId)}/proxy/session`, {}),
+  deleteSession: (projectId: string, sessionId: string) =>
+    api.delete<{ ok?: boolean }>(
+      `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}`,
+    ),
+  messages: (projectId: string, sessionId: string) =>
+    api.get<OcMessageEntry[]>(
+      `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/message`,
+    ),
+  sendMessage: (
+    projectId: string,
+    sessionId: string,
+    body: {
+      parts: unknown[];
+      agent?: string;
+      model?: { providerID: string; modelID: string };
+      variant?: string;
+    },
+  ) =>
+    api.post<OcMessageEntry>(
+      `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/message`,
+      body,
+      0,
+    ),
+  abort: (projectId: string, sessionId: string) =>
+    api.post<{ ok?: boolean }>(
+      `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/abort`,
+    ),
+  sessionStatus: (projectId: string) =>
+    api.get<Record<string, { type?: string }>>(
+      `/api/opencode/${enc(projectId)}/proxy/session/status`,
+    ),
+  providers: (projectId: string) =>
+    api.get<ProviderCatalog>(`/api/opencode/${enc(projectId)}/proxy/provider`),
+  commands: (projectId: string) =>
+    api.get<OcCommand[]>(`/api/opencode/${enc(projectId)}/proxy/command`),
+  sendCommand: (
+    projectId: string,
+    sessionId: string,
+    body: { command: string; arguments: string; model?: string; variant?: string },
+  ) =>
+    api.post<{ ok?: boolean }>(
+      `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/command`,
+      body,
+      0,
+    ),
+  findFiles: (projectId: string, query: string) =>
+    api.get<string[]>(
+      `/api/opencode/${enc(projectId)}/proxy/find/file?query=${enc(query)}&type=file&limit=80`,
+    ),
+  questions: (projectId: string) =>
+    api.get<Array<{ id?: string; sessionID?: string; questions?: unknown }>>(
+      `/api/opencode/${enc(projectId)}/proxy/question`,
+    ),
+  replyPermission: (
+    projectId: string,
+    requestId: string,
+    reply: PermissionReply,
+  ) =>
+    api.post<{ ok?: boolean }>(
+      `/api/opencode/${enc(projectId)}/proxy/permission/${enc(requestId)}/reply`,
+      { reply },
+    ),
+  replyQuestion: (projectId: string, requestId: string, answers: string[][]) =>
+    api.post<{ ok?: boolean }>(
+      `/api/opencode/${enc(projectId)}/proxy/question/${enc(requestId)}/reply`,
+      { answers },
+    ),
+
   /** SSE stream of opencode events (use with react-native-sse). */
   eventUrl: (projectId: string) =>
     `${getApiBase()}/api/opencode/${enc(projectId)}/proxy/event`,

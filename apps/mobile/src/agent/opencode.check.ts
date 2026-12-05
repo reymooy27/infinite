@@ -1,0 +1,102 @@
+// Run: node_modules/.bin/tsx apps/mobile/src/agent/opencode.check.ts
+import assert from "node:assert/strict";
+import {
+  appendDeltaIn,
+  buildMentionParts,
+  buildModelCatalog,
+  collectSessionDiffs,
+  extractLastTodos,
+  ocErrorMessage,
+  toQuestion,
+  upsertInfoIn,
+  upsertPartIn,
+  type OcMessageEntry,
+} from "./opencode";
+
+const user: OcMessageEntry = {
+  info: { id: "u", role: "user" },
+  parts: [{ id: "pu", type: "text", text: "hi" }],
+};
+
+const a = upsertPartIn([user], "m", { id: "p1", type: "text", text: "wor" });
+assert.equal(a.length, 2);
+assert.equal(a[1].info.role, "assistant");
+assert.equal(a[0], user);
+
+const b = upsertPartIn(a, "m", { id: "p1", type: "text", text: "work" });
+assert.equal(b[1].parts[0].text, "work");
+assert.equal(upsertPartIn(b, "m", b[1].parts[0]), b);
+
+const c = appendDeltaIn(b, "m", "p1", "text", "!")!;
+assert.equal(c[1].parts[0].text, "work!");
+assert.equal(appendDeltaIn(c, "m", "p1", "metadata", "x"), null);
+assert.equal(appendDeltaIn(c, "m", "nope", "text", "x"), null);
+
+const optimistic = [...c, { info: { id: "optimistic-1", role: "user" }, parts: [] }];
+const d = upsertInfoIn(optimistic, { id: "u2", role: "user" });
+assert.equal(d.some((m) => m.info.id === "optimistic-1"), false);
+
+const withTodo: OcMessageEntry = {
+  info: { id: "t", role: "assistant" },
+  parts: [
+    { id: "x", type: "tool", tool: "todowrite", state: { input: { todos: [{ content: "one" }] } } },
+  ],
+};
+assert.deepEqual(extractLastTodos([withTodo]), [{ content: "one" }]);
+assert.equal(extractLastTodos([user]), null);
+
+assert.equal(ocErrorMessage({ name: "ApiError", data: { message: "boom" } }), "boom");
+assert.equal(ocErrorMessage(null), null);
+
+const q = toQuestion({ id: "q1", sessionID: "s", questions: [{ question: "ok?", options: [] }] });
+assert.equal(q?.requestID, "q1");
+assert.equal(q?.questions[0].custom, true);
+
+const editMsg: OcMessageEntry = {
+  info: { id: "e", role: "assistant" },
+  parts: [
+    {
+      id: "t1",
+      type: "tool",
+      tool: "edit",
+      state: {
+        status: "completed",
+        input: { filePath: "/r/a.ts" },
+        metadata: { diff: "@@\n-old\n+new\n+more" },
+      },
+    },
+  ],
+};
+const diffs = collectSessionDiffs([editMsg]);
+assert.equal(diffs.length, 1);
+assert.equal(diffs[0].file, "/r/a.ts");
+assert.equal(diffs[0].additions, 2);
+assert.equal(diffs[0].deletions, 1);
+
+const mentions = buildMentionParts("fix @a.ts please", ["a.ts", "b.ts"], "/root/");
+assert.equal(mentions.length, 1);
+assert.equal(mentions[0].filename, "a.ts");
+assert.equal(mentions[0].mime, "text/typescript");
+assert.equal(buildMentionParts("x", ["a.ts"], null).length, 0);
+
+const catalog = buildModelCatalog({
+  connected: ["anthropic"],
+  default: { anthropic: "claude" },
+  all: [
+    {
+      id: "anthropic",
+      name: "Anthropic",
+      models: {
+        claude: { name: "Claude", variants: { high: {}, low: {} } },
+        old: { status: "deprecated" },
+      },
+    },
+    { id: "openai", models: { gpt: {} } },
+  ],
+});
+assert.equal(catalog.length, 1);
+assert.equal(catalog[0].label, "anthropic/claude");
+assert.equal(catalog[0].isDefault, true);
+assert.deepEqual(catalog[0].variants, ["high", "low"]);
+
+console.log("opencode.check: ok");

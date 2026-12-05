@@ -1,9 +1,31 @@
-import { useEffect } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Ionicons } from "@expo/vector-icons";
+import { useEffect, useRef, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { Screen } from "@/components/Screen";
 import { useAppStore } from "@/stores/useAppStore";
+import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
-import { TerminalView } from "@/terminal/TerminalView";
+import {
+  TerminalView,
+  type TerminalViewHandle,
+} from "@/terminal/TerminalView";
+
+interface TerminalTab {
+  id: string;
+  label: string;
+}
+
+const FIRST_TAB: TerminalTab = { id: "tab-1", label: "Terminal 1" };
+const nextTabId = () => `tab-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+const storageKey = (connectionId: number) =>
+  `infinite.terminalTabs.${connectionId}`;
 
 export default function TerminalScreen() {
   const connection = useAppStore(
@@ -12,14 +34,61 @@ export default function TerminalScreen() {
       s.connections[0] ??
       null,
   );
-  const project = useAppStore((s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null);
+  const project = useAppStore(
+    (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
+  );
   const fetchConnections = useAppStore((s) => s.fetchConnections);
   const fetchProjects = useAppStore((s) => s.fetchProjects);
+  const autoTmux = useSettingsStore((s) => s.autoTmux);
 
   useEffect(() => {
     void fetchConnections();
     void fetchProjects();
   }, [fetchConnections, fetchProjects]);
+
+  const connectionId = connection?.id ?? null;
+  const [tabs, setTabs] = useState<TerminalTab[]>([FIRST_TAB]);
+  const [activeId, setActiveId] = useState(FIRST_TAB.id);
+  const [hydrated, setHydrated] = useState(false);
+  const paneRefs = useRef<Record<string, TerminalViewHandle | null>>({});
+
+  useEffect(() => {
+    if (connectionId == null) return;
+    let alive = true;
+    setHydrated(false);
+    setTabs([FIRST_TAB]);
+    setActiveId(FIRST_TAB.id);
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(storageKey(connectionId));
+        if (!alive || !raw) return;
+        const saved = JSON.parse(raw) as {
+          tabs?: TerminalTab[];
+          activeId?: string;
+        };
+        if (Array.isArray(saved.tabs) && saved.tabs.length > 0) {
+          setTabs(saved.tabs);
+          setActiveId(
+            saved.tabs.some((t) => t.id === saved.activeId)
+              ? (saved.activeId as string)
+              : saved.tabs[0].id,
+          );
+        }
+      } catch {}
+      if (alive) setHydrated(true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [connectionId]);
+
+  useEffect(() => {
+    if (!hydrated || connectionId == null) return;
+    void AsyncStorage.setItem(
+      storageKey(connectionId),
+      JSON.stringify({ tabs, activeId }),
+    );
+  }, [hydrated, connectionId, tabs, activeId]);
 
   if (!connection) {
     return (
@@ -31,19 +100,127 @@ export default function TerminalScreen() {
     );
   }
 
+  const addTab = () => {
+    const id = nextTabId();
+    setTabs((prev) => [...prev, { id, label: `Terminal ${prev.length + 1}` }]);
+    setActiveId(id);
+  };
+
+  const closeTab = (id: string) => {
+    if (tabs.length <= 1) return;
+    paneRefs.current[id]?.cleanup();
+    delete paneRefs.current[id];
+    const next = tabs.filter((t) => t.id !== id);
+    setTabs(next);
+    if (activeId === id) setActiveId(next[next.length - 1].id);
+  };
+
   return (
     <Screen title="Terminal" subtitle={connection.name}>
-      <TerminalView
-        connectionId={connection.id}
-        tabId="tab-1"
-        directory={project?.directory ?? undefined}
-        projectId={project?.id}
-      />
+      <View style={styles.root}>
+        <View style={styles.tabBar}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.tabScroll}
+          >
+            {tabs.map((tab) => {
+              const active = tab.id === activeId;
+              return (
+                <Pressable
+                  key={tab.id}
+                  onPress={() => setActiveId(tab.id)}
+                  accessibilityRole="tab"
+                  accessibilityLabel={tab.label}
+                  accessibilityState={{ selected: active }}
+                  style={[styles.tab, active && styles.tabActive]}
+                >
+                  <Text
+                    style={[styles.tabText, active && styles.tabTextActive]}
+                    numberOfLines={1}
+                  >
+                    {tab.label}
+                  </Text>
+                  {tabs.length > 1 ? (
+                    <Pressable
+                      onPress={() => closeTab(tab.id)}
+                      hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Close ${tab.label}`}
+                    >
+                      <Ionicons name="close" size={14} color={theme.fgDim} />
+                    </Pressable>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          <Pressable
+            onPress={addTab}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="New terminal tab"
+            style={styles.addBtn}
+          >
+            <Ionicons name="add" size={20} color={theme.accent} />
+          </Pressable>
+        </View>
+
+        <View style={styles.panes}>
+          {tabs.map((tab) => (
+            <View
+              key={tab.id}
+              style={[StyleSheet.absoluteFill, tab.id !== activeId && styles.hidden]}
+            >
+              <TerminalView
+                ref={(handle) => {
+                  paneRefs.current[tab.id] = handle;
+                }}
+                connectionId={connection.id}
+                tabId={tab.id}
+                directory={project?.directory ?? undefined}
+                projectId={project?.id}
+                useTmux={autoTmux}
+              />
+            </View>
+          ))}
+        </View>
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
+  tabBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.border,
+    backgroundColor: theme.bgAlt,
+  },
+  tabScroll: { alignItems: "center", paddingHorizontal: 6, gap: 6 },
+  tab: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    minHeight: 40,
+    borderRadius: 8,
+    maxWidth: 160,
+  },
+  tabActive: { backgroundColor: theme.bgElevated },
+  tabText: { color: theme.fgDim, fontSize: 12, flexShrink: 1 },
+  tabTextActive: { color: theme.fg, fontWeight: "600" },
+  addBtn: {
+    paddingHorizontal: 14,
+    minHeight: 44,
+    justifyContent: "center",
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: theme.border,
+  },
+  panes: { flex: 1, position: "relative" },
+  hidden: { display: "none" },
   empty: { flex: 1, alignItems: "center", justifyContent: "center" },
   dim: { color: theme.fgDim },
 });

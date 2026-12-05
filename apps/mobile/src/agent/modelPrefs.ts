@@ -1,0 +1,67 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+const STORAGE_KEY = "infinite.modelPrefs";
+const MAX_LAST_USED = 100;
+
+interface ModelPrefs {
+  bookmarks: string[];
+  lastUsed: Record<string, number>;
+}
+
+let cache: ModelPrefs | null = null;
+
+async function load(): Promise<ModelPrefs> {
+  if (cache) return cache;
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Partial<ModelPrefs>) : {};
+    cache = {
+      bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [],
+      lastUsed:
+        parsed.lastUsed && typeof parsed.lastUsed === "object" ? parsed.lastUsed : {},
+    };
+  } catch {
+    cache = { bookmarks: [], lastUsed: {} };
+  }
+  return cache;
+}
+
+async function save(): Promise<void> {
+  try {
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache ?? {}));
+  } catch {
+    // quota or storage failure: prefs stay in memory
+  }
+}
+
+export async function getBookmarks(): Promise<string[]> {
+  return [...(await load()).bookmarks];
+}
+
+export async function getLastUsed(): Promise<Record<string, number>> {
+  return { ...(await load()).lastUsed };
+}
+
+export async function toggleBookmark(label: string): Promise<boolean> {
+  const prefs = await load();
+  const idx = prefs.bookmarks.indexOf(label);
+  if (idx >= 0) {
+    prefs.bookmarks.splice(idx, 1);
+    await save();
+    return false;
+  }
+  prefs.bookmarks.push(label);
+  await save();
+  return true;
+}
+
+export async function markModelUsed(label: string): Promise<void> {
+  const prefs = await load();
+  prefs.lastUsed[label] = Date.now();
+  const entries = Object.entries(prefs.lastUsed);
+  if (entries.length > MAX_LAST_USED) {
+    entries.sort((a, b) => b[1] - a[1]);
+    prefs.lastUsed = Object.fromEntries(entries.slice(0, MAX_LAST_USED));
+  }
+  await save();
+}

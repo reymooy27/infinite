@@ -60,6 +60,7 @@ export default function ConnectionsScreen() {
     <ScrollView
       contentContainerStyle={styles.list}
       keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
     >
       <Pressable
         onPress={() => setShowForm((v) => !v)}
@@ -235,7 +236,7 @@ function ConnectionForm({ onSaved }: { onSaved: () => Promise<void> | void }) {
         ]}
       >
         {busy ? (
-          <ActivityIndicator color="#fff" />
+          <ActivityIndicator color={theme.onPrimary} />
         ) : (
           <Text style={styles.saveText}>Save connection</Text>
         )}
@@ -348,11 +349,11 @@ const styles = StyleSheet.create({
     minHeight: 40,
     justifyContent: "center",
   },
-  segmentItemActive: { backgroundColor: theme.accent },
+  segmentItemActive: { backgroundColor: theme.primary },
   segmentText: { color: theme.fgDim, fontWeight: "600" },
-  segmentTextActive: { color: "#fff" },
+  segmentTextActive: { color: theme.onPrimary },
   save: {
-    backgroundColor: theme.accent,
+    backgroundColor: theme.primary,
     borderRadius: theme.radius,
     padding: 14,
     alignItems: "center",
@@ -360,7 +361,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   saveDisabled: { opacity: 0.6 },
-  saveText: { color: "#fff", fontWeight: "600" },
+  saveText: { color: theme.onPrimary, fontWeight: "600" },
   card: {
     borderWidth: 1,
     borderColor: theme.border,
@@ -398,10 +399,10 @@ const styles = StyleSheet.create({
     minHeight: 44,
     justifyContent: "center",
   },
-  btnPrimary: { backgroundColor: theme.accent, borderColor: theme.accent },
+  btnPrimary: { backgroundColor: theme.primary, borderColor: theme.primary },
   btnDanger: { borderColor: theme.danger },
   btnText: { color: theme.fg, fontWeight: "600" },
-  btnTextPrimary: { color: "#fff" },
+  btnTextPrimary: { color: theme.onPrimary },
   btnTextDanger: { color: theme.danger },
   dim: { color: theme.fgDim },
   error: { color: theme.danger },
