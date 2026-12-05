@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.12.0](https://github.com/reymooy27/infinite/compare/infinite-v1.11.0...infinite-v1.12.0) (2026-12-05)
+
+
+### Features
+
+* mobile sysmon/docker/VPN + opencode UX (integrate all) ([bd04a2a](https://github.com/reymooy27/infinite/commit/bd04a2acce4d04f1db7b861d210f52dce9d4da97))
+* **mobile:** add agent/terminal refresh buttons ([04304d9](https://github.com/reymooy27/infinite/commit/04304d95431690a29b666e9719722adc971543f4))
+* **mobile:** add agent/terminal refresh buttons ([99f908f](https://github.com/reymooy27/infinite/commit/99f908f0c2940176b617056493db2c37ea3d7099))
+* **mobile:** merge mobile stack (sysmon, docker, vpn, notify, sidebar, refresh) ([e3a2a27](https://github.com/reymooy27/infinite/commit/e3a2a27e8185cd723f45750ded7be9f61d76eac1))
+* **mobile:** richer agent notifications ([4687c78](https://github.com/reymooy27/infinite/commit/4687c78faad0f3f5ea167ff0dae97169f5686250))
+* **mobile:** richer agent notifications ([41140de](https://github.com/reymooy27/infinite/commit/41140de7d5097bb7edddda849bb740aa6ccc0077))
+* **mobile:** sidebar session loader, timer, order ([f622f6f](https://github.com/reymooy27/infinite/commit/f622f6f21464cdec310ea814d22bd057eeef5338))
+* **mobile:** sidebar session loader, timer, order ([3ee9a45](https://github.com/reymooy27/infinite/commit/3ee9a45dac6989110e254073731451a207fe66da))
+* **mobile:** sysmon, docker, vpn, build skill ([3c9d2aa](https://github.com/reymooy27/infinite/commit/3c9d2aa4da1fb75d40787680e404b75fbd2c6cc7))
+* **mobile:** system monitor, docker manager, VPN & build-apk skill ([a2fe04f](https://github.com/reymooy27/infinite/commit/a2fe04f3104da2436048d4343148e934bd85851f))
+
+
+### Bug Fixes
+
+* **mobile:** dedupe headers, fix cpu meter overflow ([1bc5ef1](https://github.com/reymooy27/infinite/commit/1bc5ef1a0cf26ee7c9f89016c1b46d1d8bf0d2c8))
+* **mobile:** scope agent busy state per session ([ab6f553](https://github.com/reymooy27/infinite/commit/ab6f55358d3954c930d610bab71a967a89159370))
+* **mobile:** scope agent busy state per session ([9bb6e4a](https://github.com/reymooy27/infinite/commit/9bb6e4aa6ce2627e32c6ff75e80aaec1df541672))
+
 ## [1.11.0](https://github.com/reymooy27/infinite/compare/infinite-v1.10.2...infinite-v1.11.0) (2026-12-05)
 
 
