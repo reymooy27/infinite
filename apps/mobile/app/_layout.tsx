@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { ensureNotifications } from "@/agent/notify";
 import { MenuButton, Sidebar } from "@/components/Sidebar";
 import { initConfig } from "@/config";
 import { useSettingsStore } from "@/stores/useSettingsStore";
@@ -10,7 +11,12 @@ import { theme } from "@/theme";
 export default function RootLayout() {
   useEffect(() => {
     void initConfig();
-    void useSettingsStore.getState().load();
+    void useSettingsStore
+      .getState()
+      .load()
+      .then(() => {
+        if (useSettingsStore.getState().notify) void ensureNotifications();
+      });
   }, []);
 
   return (
