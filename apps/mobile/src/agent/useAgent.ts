@@ -21,10 +21,21 @@ import {
   type OcTodo,
   type PermissionReply,
 } from "./opencode";
+import { notify, shouldNotify } from "./notify";
+import { useAppStore } from "@/stores/useAppStore";
 
 interface AgentEvent {
   type?: string;
   properties?: Record<string, unknown>;
+}
+
+function projectLabel(projectId: string | null): string {
+  if (!projectId) return "OpenCode";
+  return useAppStore.getState().projects.find((p) => p.id === projectId)?.name || "OpenCode";
+}
+
+function sessionLabel(sessions: OcSession[], sid: string): string {
+  return sessions.find((s) => s.id === sid)?.title || "Sesi";
 }
 
 export function useAgent(projectId: string | null) {
@@ -37,7 +48,7 @@ export function useAgent(projectId: string | null) {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<OcMessageEntry[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [sendingFor, setSendingFor] = useState<string | null>(null);
   const [aborting, setAborting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [todos, setTodos] = useState<OcTodo[]>([]);
@@ -58,10 +69,11 @@ export function useAgent(projectId: string | null) {
   sessionsRef.current = sessions;
   const modelsRef = useRef<OcModel[]>([]);
   modelsRef.current = models;
-  const sendingRef = useRef(false);
-  sendingRef.current = sending;
+  const sendingForRef = useRef<string | null>(null);
+  sendingForRef.current = sendingFor;
   const repairRef = useRef(false);
   const answeredRef = useRef<Set<string>>(new Set());
+  const awaitingRef = useRef<Set<string>>(new Set());
   const permissionRef = useRef<OcPermission | null>(null);
   permissionRef.current = permission;
   const questionRef = useRef<OcQuestion | null>(null);
@@ -140,6 +152,30 @@ export function useAgent(projectId: string | null) {
     }
   }, []);
 
+  // Manual retry for a stuck/errored agent (e.g. a transient "Network request
+  // failed"): re-check status, then refetch sessions/history or restart serve.
+  const refresh = useCallback(async () => {
+    const pid = projectRef.current;
+    if (!pid) return;
+    setError(null);
+    try {
+      const st = await opencodeApi.status(pid);
+      if (projectRef.current !== pid) return;
+      const isRunning = Boolean(st?.running);
+      setRunning(isRunning);
+      if (isRunning) {
+        await fetchSessions(pid);
+        void fetchStatus(pid);
+        const sid = activeRef.current;
+        if (sid) void fetchMessages(pid, sid);
+      } else {
+        await startServer();
+      }
+    } catch (e) {
+      if (projectRef.current === pid) setError(ocErrorText(e));
+    }
+  }, [fetchSessions, fetchStatus, fetchMessages, startServer]);
+
   const selectSession = useCallback((id: string) => {
     repairRef.current = false;
     activeRef.current = id;
@@ -197,7 +233,7 @@ export function useAgent(projectId: string | null) {
     async (raw: string, mentionParts: OcFilePart[] = []) => {
       const pid = projectRef.current;
       const text = raw.trim();
-      if (!pid || (!text && mentionParts.length === 0) || sendingRef.current) return;
+      if (!pid || (!text && mentionParts.length === 0)) return;
       if (!running) {
         const ok = await startServer();
         if (!ok) return;
@@ -208,7 +244,7 @@ export function useAgent(projectId: string | null) {
         if (!created) return;
         sid = created.id;
       }
-      if (!sid) return;
+      if (!sid || sendingForRef.current === sid) return;
 
       const variant =
         selectedVariant && selectedModel?.variants?.includes(selectedVariant)
@@ -228,10 +264,11 @@ export function useAgent(projectId: string | null) {
         ],
       };
       setMessages((prev) => [...prev, optimistic]);
-      sendingRef.current = true;
-      setSending(true);
+      sendingForRef.current = sid;
+      setSendingFor(sid);
       setError(null);
       markBusy(sid, true);
+      awaitingRef.current.add(sid);
 
       const sameSession = () =>
         projectRef.current === pid && activeRef.current === sid;
@@ -276,8 +313,8 @@ export function useAgent(projectId: string | null) {
         }
         markBusy(sid, false);
       } finally {
-        sendingRef.current = false;
-        setSending(false);
+        if (sendingForRef.current === sid) sendingForRef.current = null;
+        setSendingFor((prev) => (prev === sid ? null : prev));
         if (sameSession()) void fetchMessages(pid, sid);
       }
     },
@@ -345,7 +382,8 @@ export function useAgent(projectId: string | null) {
     setSessionBusy({});
     setActiveSessionId(null);
     setMessages([]);
-    setSending(false);
+    sendingForRef.current = null;
+    setSendingFor(null);
     setError(null);
     setTodos([]);
     setPermission(null);
@@ -354,6 +392,7 @@ export function useAgent(projectId: string | null) {
     setSelectedVariant(undefined);
     repairRef.current = false;
     answeredRef.current.clear();
+    awaitingRef.current.clear();
 
     if (!projectId) return;
     let cancelled = false;
@@ -523,19 +562,33 @@ export function useAgent(projectId: string | null) {
           markBusy(sid, Boolean(st?.type && st.type !== "idle"));
         }
       } else if (type === "session.idle") {
+        const wasAwaiting = !!sid && awaitingRef.current.delete(sid);
         if (sid) markBusy(sid, false);
+        if (wasAwaiting && shouldNotify()) {
+          void notify(
+            projectLabel(projectId),
+            `${sessionLabel(sessionsRef.current, sid)} — selesai`,
+          );
+        }
         if (isActive) {
-          sendingRef.current = false;
-          setSending(false);
+          if (sendingForRef.current === sid) sendingForRef.current = null;
+          setSendingFor((prev) => (prev === sid ? null : prev));
           repairRef.current = false;
           refetch();
           void fetchSessions(projectId);
         }
       } else if (type === "session.error") {
+        const wasAwaiting = !!sid && awaitingRef.current.delete(sid);
         if (sid) markBusy(sid, false);
+        if (wasAwaiting && shouldNotify()) {
+          void notify(
+            projectLabel(projectId),
+            `${sessionLabel(sessionsRef.current, sid)} — gagal: ${ocErrorMessage(props.error) || "berhenti"}`,
+          );
+        }
         if (isActive) {
-          sendingRef.current = false;
-          setSending(false);
+          if (sendingForRef.current === sid) sendingForRef.current = null;
+          setSendingFor((prev) => (prev === sid ? null : prev));
           const msg = ocErrorMessage(props.error);
           if (msg) setError(msg);
           refetch();
@@ -552,18 +605,34 @@ export function useAgent(projectId: string | null) {
           const patterns = [props.patterns, props.resources].flatMap((x) =>
             Array.isArray(x) ? x.map(String) : [],
           );
+          const label = String(props.permission ?? props.action ?? "permission");
+          const detail = patterns.join(" ");
           setPermission({
             requestID: String(props.id),
             sessionID: String(props.sessionID ?? ""),
-            label: String(props.permission ?? props.action ?? "permission"),
-            detail: patterns.join(" "),
+            label,
+            detail,
           });
+          if (shouldNotify()) {
+            void notify(
+              projectLabel(projectId),
+              `${sessionLabel(sessionsRef.current, String(props.sessionID ?? ""))} — butuh izin: ${`${label} ${detail}`.trim()}`,
+            );
+          }
         }
       } else if (type === "permission.replied" || type === "permission.v2.replied") {
         setPermission(null);
       } else if (type === "question.asked" || type === "question.v2.asked") {
         const q = toQuestion(props);
-        if (q) setQuestion(q);
+        if (q) {
+          setQuestion(q);
+          if (shouldNotify()) {
+            void notify(
+              projectLabel(projectId),
+              `${sessionLabel(sessionsRef.current, q.sessionID)} — ${q.questions[0]?.question || q.questions[0]?.header || "Ada pertanyaan"}`,
+            );
+          }
+        }
       } else if (
         type === "question.replied" ||
         type === "question.rejected" ||
@@ -617,6 +686,7 @@ export function useAgent(projectId: string | null) {
     };
   }, [projectId, running]);
 
+  const sending = sendingFor !== null && sendingFor === activeSessionId;
   const activeBusy =
     sending || (activeSessionId !== null && !!sessionBusy[activeSessionId]);
 
@@ -651,6 +721,7 @@ export function useAgent(projectId: string | null) {
     commands,
     mode,
     startServer,
+    refresh,
     fetchSessions,
     selectSession,
     createSession,

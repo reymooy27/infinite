@@ -2,9 +2,12 @@ import type {
   CreateConnectionInput,
   CreateProjectInput,
   UpdateProjectInput,
+  DiskCleanupRunResult,
+  DiskCleanupScanEntry,
   DockerContainer,
   DockerImage,
   DockerNetwork,
+  DockerPruneResult,
   DockerVolume,
   FileEntry,
   FileListResponse,
@@ -15,6 +18,8 @@ import type {
   Project,
   SSHConnection,
   SysStats,
+  VpnProfileEntry,
+  VpnResult,
 } from "@infinite/shared";
 import type {
   OcCommand,
@@ -54,25 +59,111 @@ export const sysmonApi = {
   stats: (connectionId: number, sort: "cpu" | "mem" = "cpu") =>
     api.get<SysStats>(`/api/sysmon/${connectionId}/stats?sort=${sort}`),
   kill: (connectionId: number, pid: number, signal: "TERM" | "KILL" = "TERM") =>
-    api.post<{ ok: boolean }>(`/api/sysmon/${connectionId}/kill`, { pid, signal }),
+    api.post<{ ok: boolean; message?: string }>(
+      `/api/sysmon/${connectionId}/kill`,
+      { pid, signal },
+    ),
+  diskCleanupScan: async (connectionId: number) => {
+    const res = await api.get<{ targets?: DiskCleanupScanEntry[] }>(
+      `/api/sysmon/${connectionId}/disk-cleanup`,
+    );
+    return res.targets ?? [];
+  },
+  diskCleanupRun: (connectionId: number, targets: string[]) =>
+    api.post<DiskCleanupRunResult>(
+      `/api/sysmon/${connectionId}/disk-cleanup`,
+      { targets },
+      120_000,
+    ),
 };
 
 export const dockerApi = {
-  containers: (connectionId: number) =>
-    api.get<DockerContainer[]>(`/api/docker/${connectionId}/containers`),
-  images: (connectionId: number) =>
-    api.get<DockerImage[]>(`/api/docker/${connectionId}/images`),
-  volumes: (connectionId: number) =>
-    api.get<DockerVolume[]>(`/api/docker/${connectionId}/volumes`),
-  networks: (connectionId: number) =>
-    api.get<DockerNetwork[]>(`/api/docker/${connectionId}/networks`),
-  action: (connectionId: number, action: string, id: string) =>
-    api.post<{ ok: boolean }>(
+  containers: async (connectionId: number, all = false) => {
+    const res = await api.get<{ containers?: DockerContainer[] }>(
+      `/api/docker/${connectionId}/containers${all ? "?all=1" : ""}`,
+    );
+    return res.containers ?? [];
+  },
+  images: async (connectionId: number) => {
+    const res = await api.get<{ images?: DockerImage[] }>(
+      `/api/docker/${connectionId}/images`,
+    );
+    return res.images ?? [];
+  },
+  volumes: async (connectionId: number) => {
+    const res = await api.get<{ volumes?: DockerVolume[] }>(
+      `/api/docker/${connectionId}/volumes`,
+    );
+    return res.volumes ?? [];
+  },
+  networks: async (connectionId: number) => {
+    const res = await api.get<{ networks?: DockerNetwork[] }>(
+      `/api/docker/${connectionId}/networks`,
+    );
+    return res.networks ?? [];
+  },
+  action: (connectionId: number, action: string, id: string, force = false) =>
+    api.post<{ ok: boolean; message?: string }>(
       `/api/docker/${connectionId}/containers/${action}`,
+      { id, force },
+    ),
+  removeImage: (connectionId: number, id: string) =>
+    api.post<{ ok: boolean; message?: string }>(
+      `/api/docker/${connectionId}/images/remove`,
+      { id, force: true },
+    ),
+  removeVolume: (connectionId: number, name: string) =>
+    api.post<{ ok: boolean; message?: string }>(
+      `/api/docker/${connectionId}/volumes/remove`,
+      { name, force: true },
+    ),
+  removeNetwork: (connectionId: number, id: string) =>
+    api.post<{ ok: boolean; message?: string }>(
+      `/api/docker/${connectionId}/networks/remove`,
       { id },
     ),
-  logs: (connectionId: number, id: string) =>
-    api.get<{ logs: string }>(`/api/docker/${connectionId}/containers/${id}/logs`),
+  prune: (connectionId: number, volumes = false) =>
+    api.post<DockerPruneResult>(`/api/docker/${connectionId}/prune`, { volumes }, 120_000),
+  logs: async (connectionId: number, id: string, tail = 500) => {
+    const res = await api.get<{ logs?: string }>(
+      `/api/docker/${connectionId}/containers/${enc(id)}/logs?tail=${tail}`,
+    );
+    return res.logs ?? "";
+  },
+  inspect: async (connectionId: number, id: string) => {
+    const res = await api.get<{ inspect?: string }>(
+      `/api/docker/${connectionId}/containers/${enc(id)}/inspect`,
+    );
+    return res.inspect ?? "";
+  },
+};
+
+export const vpnApi = {
+  profiles: async (connectionId: number) => {
+    const res = await api.get<{ profiles?: VpnProfileEntry[]; dir?: string }>(
+      `/api/vpn/${connectionId}/profiles`,
+    );
+    return { profiles: res.profiles ?? [], dir: res.dir ?? "" };
+  },
+  connect: (connectionId: number, profile: string) =>
+    api.post<VpnResult>(`/api/vpn/${connectionId}/connect`, { profile }),
+  disconnect: (connectionId: number, profile = "") =>
+    api.post<VpnResult>(`/api/vpn/${connectionId}/disconnect`, { profile }),
+  log: async (connectionId: number, profile = "") => {
+    const res = await api.get<{ log?: string }>(
+      `/api/vpn/${connectionId}/log${profile ? `?profile=${enc(profile)}` : ""}`,
+    );
+    return res.log ?? "";
+  },
+  saveAuth: (connectionId: number, name: string, username: string, password: string) =>
+    api.post<VpnResult>(`/api/vpn/${connectionId}/auth`, { name, username, password }),
+  saveProfile: (connectionId: number, filename: string, content: string) =>
+    api.post<VpnResult & { name?: string }>(`/api/vpn/${connectionId}/profile`, {
+      filename,
+      content,
+    }),
+  removeProfile: (connectionId: number, name: string) =>
+    api.delete<VpnResult>(`/api/vpn/${connectionId}/profile?name=${enc(name)}`),
 };
 
 interface GitContext {

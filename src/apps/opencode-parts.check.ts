@@ -6,6 +6,7 @@ import {
   collectSessionDiffs,
   extractLastTodos,
   FILE_PATH_RE,
+  historyStep,
   ocErrorMessage,
   upsertInfoIn,
   upsertPartIn,
@@ -123,5 +124,19 @@ assert.ok(!FILE_PATH_RE.test("example.com"));
 assert.ok(!FILE_PATH_RE.test("just prose here"));
 assert.ok(!FILE_PATH_RE.test("src/apps/"));
 assert.ok(!FILE_PATH_RE.test("README.docx"));
+
+// historyStep: ArrowUp (-1) walks older, ArrowDown (+1) newer, draft at index len
+const hist = ["one", "two", "three"];
+const len = hist.length;
+assert.equal(historyStep([], len, -1, "draft"), null); // empty history no-op
+assert.equal(historyStep(hist, len, 1, "draft"), null); // ArrowDown at newest
+assert.deepEqual(historyStep(hist, len, -1, "draft"), { value: "three", cursor: 2 });
+assert.deepEqual(historyStep(hist, 2, -1, "draft"), { value: "two", cursor: 1 });
+assert.deepEqual(historyStep(hist, 1, -1, "draft"), { value: "one", cursor: 0 });
+assert.equal(historyStep(hist, 0, -1, "draft"), null); // ArrowUp at oldest
+assert.deepEqual(historyStep(hist, 0, 1, "draft"), { value: "two", cursor: 1 });
+assert.deepEqual(historyStep(hist, 1, 1, "draft"), { value: "three", cursor: 2 });
+assert.deepEqual(historyStep(hist, 2, 1, "draft"), { value: "draft", cursor: 3 });
+assert.equal(historyStep(hist, len, 1, "draft"), null);
 
 console.log("opencode-parts: all checks passed");

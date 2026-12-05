@@ -106,11 +106,40 @@ export interface SysStats {
   };
 }
 
-export interface DiskCleanupTarget {
+export interface DiskCleanupScanEntry {
   id: string;
-  label: string;
   sizeKb: number;
-  removable: boolean;
+  detail?: string;
+}
+
+export interface DiskCleanupResultEntry {
+  id: string;
+  ok: boolean;
+  message: string;
+  beforeKb: number;
+  afterKb: number;
+  reclaimedKb: number;
+}
+
+export interface DiskCleanupRunResult {
+  results: DiskCleanupResultEntry[];
+  scan: DiskCleanupScanEntry[];
+}
+
+// ── VPN (server/lib/vpn.ts) ─────────────────────────────────────────────────
+
+export interface VpnProfileEntry {
+  name: string;
+  managed: boolean;
+  fromDir: boolean;
+}
+
+export interface VpnResult {
+  ok: boolean;
+  message: string;
+  needsSetup?: boolean;
+  setupHint?: string;
+  authHint?: boolean;
 }
 
 // ── Docker (server/lib/docker.ts) ──────────────────────────────────────────
@@ -135,6 +164,10 @@ export interface DockerContainer {
   created: string;
   cpuPerc?: string;
   memUsage?: string;
+  memPerc?: string;
+  netIO?: string;
+  blockIO?: string;
+  pids?: string;
 }
 
 export interface DockerImage {

@@ -4,12 +4,30 @@ import { create } from "zustand";
 import { connectionsApi, projectsApi } from "../api/endpoints";
 
 const ACTIVE_PROJECT_KEY = "infinite.activeProjectId";
+const RECENT_PROJECTS_KEY = "infinite-recent-projects";
+
+async function readRecentProjects(): Promise<string[]> {
+  try {
+    const stored = await AsyncStorage.getItem(RECENT_PROJECTS_KEY);
+    const parsed = stored ? JSON.parse(stored) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function withRecent(list: string[], id: string): string[] {
+  return [id, ...list.filter((x) => x !== id)].slice(0, 100);
+}
 
 interface AppState {
   connections: SSHConnection[];
   projects: Project[];
   activeProjectId: string | null;
   activeConnectionId: number | null;
+  recentProjectIds: string[];
   loading: boolean;
   error: string | null;
   fetchConnections: () => Promise<void>;
@@ -26,6 +44,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   projects: [],
   activeProjectId: null,
   activeConnectionId: null,
+  recentProjectIds: [],
   loading: false,
   error: null,
 
@@ -47,7 +66,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const projects = await projectsApi.list();
-      const stored = await AsyncStorage.getItem(ACTIVE_PROJECT_KEY);
+      const [stored, recentProjectIds] = await Promise.all([
+        AsyncStorage.getItem(ACTIVE_PROJECT_KEY),
+        readRecentProjects(),
+      ]);
       const current = get().activeProjectId ?? stored;
       const valid = projects.some((p) => p.id === current) ? current : null;
       const fallback =
@@ -58,6 +80,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         projects,
         activeProjectId: fallback,
+        recentProjectIds,
         loading: false,
       });
     } catch (e) {
@@ -69,10 +92,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const project = await projectsApi.create(input);
-      await AsyncStorage.setItem(ACTIVE_PROJECT_KEY, project.id);
+      const recentProjectIds = withRecent(get().recentProjectIds, project.id);
+      await Promise.all([
+        AsyncStorage.setItem(ACTIVE_PROJECT_KEY, project.id),
+        AsyncStorage.setItem(RECENT_PROJECTS_KEY, JSON.stringify(recentProjectIds)),
+      ]);
       set((state) => ({
         projects: [...state.projects, project],
         activeProjectId: project.id,
+        recentProjectIds,
         loading: false,
       }));
       return project;
@@ -83,8 +111,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setActiveProject: (id) => {
-    set({ activeProjectId: id });
+    const recentProjectIds = withRecent(get().recentProjectIds, id);
+    set({ activeProjectId: id, recentProjectIds });
     void AsyncStorage.setItem(ACTIVE_PROJECT_KEY, id);
+    void AsyncStorage.setItem(
+      RECENT_PROJECTS_KEY,
+      JSON.stringify(recentProjectIds),
+    );
   },
   setActiveConnection: (id) => set({ activeConnectionId: id }),
 }));
