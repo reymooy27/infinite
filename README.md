@@ -588,6 +588,13 @@ docker compose up -d --force-recreate server   # Docker deploy
 # or just restart the dev server process       # native dev
 ```
 
+The daemon and the `opencode serve` processes it spawns bind `0.0.0.0` so a
+containerised backend can reach them through `host.docker.internal`. The
+loopback URL the setup writes into `.env` is translated to `host.docker.internal`
+automatically inside the container, so the same `.env` works for both Docker and
+native dev with no edits. On an untrusted network, narrow the exposure with
+`OPENCODE_HOSTD_BIND` / `OPENCODE_SERVE_HOST` (e.g. the `docker0` bridge IP).
+
 Without the keys the panel falls back to local spawn; if `opencode` is missing
 there too, the start button reports exactly what is missing.
 

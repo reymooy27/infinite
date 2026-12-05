@@ -19,6 +19,7 @@ RUN npx tsc -p server/tsconfig.build.json --outDir ./server-build
 ENV NODE_ENV=production
 ENV DATABASE_URL=file:/data/infinite.db
 ENV WS_PORT=7891
+ENV OPENCODE_IN_CONTAINER=1
 
 EXPOSE 7891
 ENTRYPOINT ["/sbin/tini", "--"]

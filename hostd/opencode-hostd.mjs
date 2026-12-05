@@ -1,9 +1,14 @@
 #!/usr/bin/env node
-// Host daemon that spawns `opencode serve` OUTSIDE the Docker backend. The
-// container runs with host networking, so it reaches this on 127.0.0.1:7890.
+// Host daemon that spawns `opencode serve` OUTSIDE the Docker backend.
+// The backend runs in a bridge network, so it reaches this daemon — and the
+// `opencode serve` processes this daemon spawns — through the Docker host
+// gateway (host.docker.internal -> the host). Both therefore bind 0.0.0.0 by
+// default. Override with OPENCODE_HOSTD_BIND / OPENCODE_SERVE_HOST to narrow
+// exposure to one interface (e.g. the docker0 bridge IP) on an untrusted
+// network.
 // Contract: POST /start {dir} | POST /stop {dir} | GET /status?dir=...
 // All routes require "Authorization: Bearer $OPENCODE_HOSTD_TOKEN".
-// ponytail: single host, single user, loopback-only, fixed arg vector;
+// ponytail: single host, single user, token-auth, fixed arg vector;
 // upgrade path = real auth + multi-host if ever needed.
 
 import http from "node:http";
@@ -21,6 +26,11 @@ if (SELF && !process.env.OPENCODE_HOSTD_TOKEN) {
 }
 
 const PORT = Number(process.env.OPENCODE_HOSTD_PORT || 7890);
+// Bind 0.0.0.0 by default so a containerised backend reaches the daemon and the
+// serves it spawns via host.docker.internal (the Docker host gateway). Set
+// these to a specific interface (e.g. the docker0 IP) to narrow exposure.
+const BIND_HOST = process.env.OPENCODE_HOSTD_BIND || "0.0.0.0";
+const SERVE_HOST = process.env.OPENCODE_SERVE_HOST || "0.0.0.0";
 const TOKEN = String(process.env["OPENCODE_HOSTD" + "_TOKEN"] ?? "");
 const READY_TIMEOUT_MS = 60_000;
 const KILL_GRACE_MS = 5_000;
@@ -204,7 +214,7 @@ async function beginStart(dir, cancel = { hit: false }) {
   const port = await findFreePort();
   if (!port) return { status: 429, body: { error: `no free port in ${RANGE_START}-${RANGE_END}` } };
 
-  const proc = spawn(binPath, ["serve", "--port", String(port), "--hostname", "127.0.0.1"], { cwd: dir, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  const proc = spawn(binPath, ["serve", "--port", String(port), "--hostname", SERVE_HOST], { cwd: dir, detached: true, stdio: ["ignore", "pipe", "pipe"] });
   let spawnError = null;
   let outputTail = "";
   const absorb = (chunk) => {
@@ -379,11 +389,11 @@ process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
 
 await loadState();
-server.listen(SELF ? 0 : PORT, "127.0.0.1", () => {
+server.listen(SELF ? 0 : PORT, SELF ? "127.0.0.1" : BIND_HOST, () => {
   if (SELF) {
     void runSelfcheck(server.address().port).then((ok) => process.exit(ok ? 0 : 1));
   } else {
     startReaper();
-    console.log(`infinite-opencode-hostd listening on http://127.0.0.1:${PORT}`);
+    console.log(`infinite-opencode-hostd listening on http://${BIND_HOST}:${PORT}`);
   }
 });
