@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.13.0](https://github.com/reymooy27/infinite/compare/infinite-v1.12.0...infinite-v1.13.0) (2026-12-05)
+
+
+### Features
+
+* **git:** add GitHub pull request view and merge ([f3267ba](https://github.com/reymooy27/infinite/commit/f3267bacc2c652863f93a3b9cc2cbeaf2c83dc7e))
+* **git:** add GitHub pull request view and merge ([c8b9122](https://github.com/reymooy27/infinite/commit/c8b91220e89628c39f4e7ae1baf7215ff49ff8ff))
+* **mobile:** add app icon and splash screen ([b782c82](https://github.com/reymooy27/infinite/commit/b782c82391c86cafe3b16993047a0970e57947c5))
+* **mobile:** add app icon and splash screen ([8710a75](https://github.com/reymooy27/infinite/commit/8710a75902e578df0a2dd2a3ee7c5bf58c2134a7))
+
+
+### Bug Fixes
+
+* **mobile:** inline opencode question bar ([dd3076d](https://github.com/reymooy27/infinite/commit/dd3076d1db90e2075bc17be0d0f7b3c2b11bbc63))
+* **mobile:** inline opencode question bar ([b775660](https://github.com/reymooy27/infinite/commit/b775660af8fff3fb2aef82c2ad705ea7f69025ba))
+* **opencode:** reach host daemon from Docker ([39a37b5](https://github.com/reymooy27/infinite/commit/39a37b5d1d6376a969bea4784aaab717b3b4978f))
+* **opencode:** reach host daemon from Docker ([2133ef7](https://github.com/reymooy27/infinite/commit/2133ef7c446d8f79b1ff01aa4ce1bdc20210d9ee))
+
 ## [1.12.0](https://github.com/reymooy27/infinite/compare/infinite-v1.11.0...infinite-v1.12.0) (2026-12-05)
 
 
