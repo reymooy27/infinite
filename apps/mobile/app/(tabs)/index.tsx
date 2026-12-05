@@ -106,9 +106,9 @@ export default function AgentScreen() {
   const [snack, setSnack] = useState<string | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const listRef = useRef<FlatList<OcMessageEntry>>(null);
-  const stickRef = useRef(true);
   const atBottomRef = useRef(true);
   const snackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const threadData = useMemo(() => [...agent.messages].reverse(), [agent.messages]);
 
   const flash = (message: string) => {
     setSnack(message);
@@ -128,18 +128,14 @@ export default function AgentScreen() {
     [agent.messages],
   );
 
-  const scrollToLatest = () => {
-    stickRef.current = true;
+  const scrollToLatest = (animated = true) => {
     atBottomRef.current = true;
     setAtBottom(true);
-    listRef.current?.scrollToEnd({ animated: true });
+    listRef.current?.scrollToOffset({ offset: 0, animated });
   };
 
   const onThreadScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-    const distance = contentSize.height - contentOffset.y - layoutMeasurement.height;
-    const near = distance < 80;
-    stickRef.current = near;
+    const near = e.nativeEvent.contentOffset.y < 80;
     if (near !== atBottomRef.current) {
       atBottomRef.current = near;
       setAtBottom(near);
@@ -147,9 +143,9 @@ export default function AgentScreen() {
   };
 
   useEffect(() => {
-    stickRef.current = true;
     atBottomRef.current = true;
     setAtBottom(true);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [agent.activeSessionId]);
 
   const atQuery = /(?:^|\s)@([\w./@+-]*)$/.exec(input)?.[1];
@@ -206,9 +202,7 @@ export default function AgentScreen() {
     setMentions([]);
     setFileHits([]);
     setMentionDismissed(false);
-    stickRef.current = true;
-    atBottomRef.current = true;
-    setAtBottom(true);
+    scrollToLatest();
     void agent.send(text, parts);
   };
 
@@ -312,7 +306,8 @@ export default function AgentScreen() {
             <FlatList
               ref={listRef}
               style={styles.threadList}
-              data={agent.messages}
+              inverted
+              data={threadData}
               keyExtractor={(m) => m.info.id}
               renderItem={({ item }) => (
                 <ChatMessage entry={item} onOpenFile={openFile} />
@@ -321,11 +316,6 @@ export default function AgentScreen() {
               keyboardShouldPersistTaps="handled"
               scrollEventThrottle={16}
               onScroll={onThreadScroll}
-              onContentSizeChange={() => {
-                if (stickRef.current) {
-                  listRef.current?.scrollToEnd({ animated: false });
-                }
-              }}
               ListEmptyComponent={
                 <View style={styles.center}>
                   {agent.loadingHistory ? (
@@ -339,7 +329,7 @@ export default function AgentScreen() {
                   )}
                 </View>
               }
-              ListFooterComponent={
+              ListHeaderComponent={
                 agent.activeBusy ? (
                   <View style={styles.working}>
                     <ActivityIndicator size="small" color={theme.fgDim} />
@@ -353,7 +343,7 @@ export default function AgentScreen() {
             {!atBottom ? (
               <Pressable
                 style={styles.jump}
-                onPress={scrollToLatest}
+                onPress={() => scrollToLatest()}
                 accessibilityLabel="Scroll to latest"
               >
                 <Ionicons name="arrow-down" size={18} color={theme.fg} />
