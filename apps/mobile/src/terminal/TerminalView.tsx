@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import {
   type TerminalViewRef,
   TerminalView as GhosttyTerminal,
@@ -10,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
 import { buildSshUrl, SshSocket, type SshStatus } from "@/ws/sshClient";
@@ -33,6 +34,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
     const termRef = useRef<TerminalViewRef>(null);
     const socketRef = useRef<SshSocket | null>(null);
     const [status, setStatus] = useState<SshStatus>("connecting");
+    const [connectKey, setConnectKey] = useState(0);
     const terminalFontSize = useSettingsStore((s) => s.terminalFontSize);
     const terminalBg = useSettingsStore((s) => s.terminalBg);
 
@@ -60,7 +62,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
         socketRef.current = null;
         socket.close();
       };
-    }, [url]);
+    }, [url, connectKey]);
 
     useImperativeHandle(
       ref,
@@ -87,8 +89,21 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
           }
         />
         {status !== "connected" ? (
-          <View style={styles.overlay} pointerEvents="none">
-            <Text style={styles.status}>status: {status}</Text>
+          <View style={styles.overlay}>
+            <Text style={styles.status}>
+              {status === "connecting" ? "connecting…" : "Disconnected"}
+            </Text>
+            {status === "disconnected" ? (
+              <Pressable
+                onPress={() => setConnectKey((k) => k + 1)}
+                accessibilityRole="button"
+                accessibilityLabel="Reconnect terminal"
+                style={styles.refreshBtn}
+              >
+                <Ionicons name="refresh" size={14} color={theme.fg} />
+                <Text style={styles.refreshText}>Refresh</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -101,8 +116,26 @@ const styles = StyleSheet.create({
   term: { flex: 1 },
   overlay: {
     position: "absolute",
-    top: 6,
-    right: 8,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+    backgroundColor: "rgba(0,0,0,0.6)",
   },
   status: { color: theme.fgDim, fontFamily: theme.mono, fontSize: 11 },
+  refreshBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: theme.radius,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+    backgroundColor: theme.bgElevated,
+  },
+  refreshText: { color: theme.fg, fontSize: 13 },
 });

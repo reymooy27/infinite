@@ -152,6 +152,30 @@ export function useAgent(projectId: string | null) {
     }
   }, []);
 
+  // Manual retry for a stuck/errored agent (e.g. a transient "Network request
+  // failed"): re-check status, then refetch sessions/history or restart serve.
+  const refresh = useCallback(async () => {
+    const pid = projectRef.current;
+    if (!pid) return;
+    setError(null);
+    try {
+      const st = await opencodeApi.status(pid);
+      if (projectRef.current !== pid) return;
+      const isRunning = Boolean(st?.running);
+      setRunning(isRunning);
+      if (isRunning) {
+        await fetchSessions(pid);
+        void fetchStatus(pid);
+        const sid = activeRef.current;
+        if (sid) void fetchMessages(pid, sid);
+      } else {
+        await startServer();
+      }
+    } catch (e) {
+      if (projectRef.current === pid) setError(ocErrorText(e));
+    }
+  }, [fetchSessions, fetchStatus, fetchMessages, startServer]);
+
   const selectSession = useCallback((id: string) => {
     repairRef.current = false;
     activeRef.current = id;
@@ -697,6 +721,7 @@ export function useAgent(projectId: string | null) {
     commands,
     mode,
     startServer,
+    refresh,
     fetchSessions,
     selectSession,
     createSession,
