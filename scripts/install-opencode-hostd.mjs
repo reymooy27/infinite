@@ -113,5 +113,8 @@ fs.writeFileSync(envPath, lines.join("\n"));
 log(".env updated (OPENCODE_HOSTD_URL + OPENCODE_HOSTD_TOKEN)");
 
 console.log(
-  "\nNext: pick up the new keys —\n  docker: docker compose up -d --force-recreate server\n  native: restart the API server process",
+  "\nNext: pick up the new keys —\n" +
+    "  docker: docker compose up -d --force-recreate server\n" +
+    "          (the loopback URL above is auto-mapped to host.docker.internal in-container)\n" +
+    "  native: restart the API server process",
 );
