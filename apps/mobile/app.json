@@ -7,14 +7,27 @@
     "scheme": "infinite",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
+    "icon": "./assets/icon.png",
     "android": {
-      "package": "dev.infinite.mobile"
+      "package": "dev.infinite.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0a0a0a"
+      }
     },
     "plugins": [
       "expo-router",
       "./plugins/withCleartextTraffic",
       "./plugins/withSizeOptimizations",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0a0a0a",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200
+        }
+      ]
     ],
     "ios": {
       "bundleIdentifier": "dev.infinite.mobile"
