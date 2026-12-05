@@ -21,6 +21,7 @@ import {
   type OcTodo,
   type PermissionReply,
 } from "./opencode";
+import { notify, shouldNotify } from "./notify";
 
 interface AgentEvent {
   type?: string;
@@ -62,6 +63,7 @@ export function useAgent(projectId: string | null) {
   sendingForRef.current = sendingFor;
   const repairRef = useRef(false);
   const answeredRef = useRef<Set<string>>(new Set());
+  const busyRef = useRef<Set<string>>(new Set());
   const permissionRef = useRef<OcPermission | null>(null);
   permissionRef.current = permission;
   const questionRef = useRef<OcQuestion | null>(null);
@@ -69,6 +71,8 @@ export function useAgent(projectId: string | null) {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const markBusy = useCallback((sid: string, busy: boolean) => {
+    if (busy) busyRef.current.add(sid);
+    else busyRef.current.delete(sid);
     setSessionBusy((prev) => {
       if (!!prev[sid] === busy) return prev;
       const next = { ...prev };
@@ -524,7 +528,12 @@ export function useAgent(projectId: string | null) {
           markBusy(sid, Boolean(st?.type && st.type !== "idle"));
         }
       } else if (type === "session.idle") {
+        const wasBusy = !!sid && busyRef.current.has(sid);
         if (sid) markBusy(sid, false);
+        if (wasBusy && shouldNotify()) {
+          const title = sessionsRef.current.find((s) => s.id === sid)?.title;
+          void notify("Selesai", title || "Sesi OpenCode selesai");
+        }
         if (isActive) {
           if (sendingForRef.current === sid) sendingForRef.current = null;
           setSendingFor((prev) => (prev === sid ? null : prev));
@@ -553,18 +562,31 @@ export function useAgent(projectId: string | null) {
           const patterns = [props.patterns, props.resources].flatMap((x) =>
             Array.isArray(x) ? x.map(String) : [],
           );
+          const label = String(props.permission ?? props.action ?? "permission");
+          const detail = patterns.join(" ");
           setPermission({
             requestID: String(props.id),
             sessionID: String(props.sessionID ?? ""),
-            label: String(props.permission ?? props.action ?? "permission"),
-            detail: patterns.join(" "),
+            label,
+            detail,
           });
+          if (shouldNotify()) {
+            void notify("Butuh izin", `${label} ${detail}`.trim());
+          }
         }
       } else if (type === "permission.replied" || type === "permission.v2.replied") {
         setPermission(null);
       } else if (type === "question.asked" || type === "question.v2.asked") {
         const q = toQuestion(props);
-        if (q) setQuestion(q);
+        if (q) {
+          setQuestion(q);
+          if (shouldNotify()) {
+            void notify(
+              "Agent bertanya",
+              q.questions[0]?.question || q.questions[0]?.header || "Ada pertanyaan",
+            );
+          }
+        }
       } else if (
         type === "question.replied" ||
         type === "question.rejected" ||

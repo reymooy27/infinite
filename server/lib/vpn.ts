@@ -6,7 +6,8 @@ import { decrypt, encrypt } from "./crypto.js";
 import { runSSHCommand, sftpPutFile, type SSHConnection } from "./ssh.js";
 
 // OpenVPN control via the systemd template unit: a profile mirrors
-// /etc/openvpn/client/<name>.ovpn on the host and connect/disconnect maps to
+// /etc/openvpn/client/<name>.conf on the host (the file the stock
+// `openvpn-client@.service` template reads) and connect/disconnect maps to
 // `systemctl start|stop openvpn-client@<name>`. Profiles uploaded through the
 // UI live in the DB (content + optional encrypted credentials) and are
 // re-materialized onto the host on every connect, so wiping the host costs
@@ -47,7 +48,7 @@ function secret(): string {
 }
 
 function unitFor(name: string): string {
-  return `openvpn-client@${name.replace(/\./g, "%.")}`;
+  return `openvpn-client@${name}`;
 }
 
 export function slugifyProfile(filename: string): string | null {
@@ -72,11 +73,11 @@ export function ensureAuthLine(content: string, authPath: string): string {
 
 function setupHint(user: string): string {
   const rule =
-    `${user} ALL=(root) NOPASSWD: /usr/b…mctl start openvpn-client@*, ` +
-    `/usr/b…mctl stop openvpn-client@*, ` +
-    `/usr/b…nctl --no-pager -o cat -n * -u openvpn-client@*, ` +
-    `/usr/b…nstall -m 600 -o root -g root /tmp/.infinite-vpn-* /etc/openvpn/client/*, ` +
-    `/usr/b…m -f /etc/openvpn/client/*.ovpn /etc/openvpn/client/*.auth`;
+    `${user} ALL=(root) NOPASSWD: /usr/bin/systemctl start openvpn-client@*, ` +
+    `/usr/bin/systemctl stop openvpn-client@*, ` +
+    `/usr/bin/journalctl --no-pager -o cat -n * -u openvpn-client@*, ` +
+    `/usr/bin/install -m 600 -o root -g root /tmp/.infinite-vpn-* /etc/openvpn/client/*, ` +
+    `/usr/bin/rm -f /etc/openvpn/client/*.conf /etc/openvpn/client/*.auth`;
   return (
     "Run once on the host:\n" +
     `echo '${rule}' | sudo tee /etc/sudoers.d/infinite-vpn && ` +
@@ -97,10 +98,10 @@ async function sudoFailure(connection: SSHConnection, out: string): Promise<VpnR
 }
 
 async function listHostProfiles(connection: SSHConnection): Promise<string[]> {
-  const { stdout } = await runSSHCommand(connection, `ls ${CONFIG_DIR}/*.ovpn 2>/dev/null`, { timeoutMs: 10000 });
+  const { stdout } = await runSSHCommand(connection, `ls ${CONFIG_DIR}/*.conf 2>/dev/null`, { timeoutMs: 10000 });
   const names = stdout
     .split("\n")
-    .map((l) => l.trim().replace(/^.*\//, "").replace(/\.ovpn$/, ""))
+    .map((l) => l.trim().replace(/^.*\//, "").replace(/\.conf$/, ""))
     .filter((n) => PROFILE_RE.test(n));
   return [...new Set(names)];
 }
@@ -200,7 +201,7 @@ export async function deleteProfile(connection: SSHConnection, name: string): Pr
   await runSSHCommand(connection, `sudo -n systemctl stop ${unitFor(name)}`, { timeoutMs: 15000 }).catch(() => undefined);
   const { stdout, stderr, code } = await runSSHCommand(
     connection,
-    `sudo -n /usr/b… -f ${CONFIG_DIR}/${name}.ovpn ${CONFIG_DIR}/${name}.auth`,
+    `sudo -n /usr/bin/rm -f ${CONFIG_DIR}/${name}.conf ${CONFIG_DIR}/${name}.auth`,
     { timeoutMs: 15000 },
   );
   await prisma.vpnProfile.deleteMany({ where: { connectionId: connection.id, name } });
@@ -256,8 +257,8 @@ async function install(
   }
 
   try {
-    const cmds = [`sudo -n /usr/b…stall -m 600 -o root -g root ${tmp}.ovpn ${CONFIG_DIR}/${name}.ovpn`];
-    if (auth) cmds.push(`sudo -n /usr/b…stall -m 600 -o root -g root ${tmp}.auth ${authPath}`);
+    const cmds = [`sudo -n /usr/bin/install -m 600 -o root -g root ${tmp}.ovpn ${CONFIG_DIR}/${name}.conf`];
+    if (auth) cmds.push(`sudo -n /usr/bin/install -m 600 -o root -g root ${tmp}.auth ${authPath}`);
     for (const cmd of cmds) {
       const { stdout, stderr, code } = await runSSHCommand(connection, cmd, { timeoutMs: 15000 });
       if (code !== 0) {
@@ -268,7 +269,7 @@ async function install(
       }
     }
   } finally {
-    await runSSHCommand(connection, `/usr/b… -f ${tmp}.ovpn ${tmp}.auth`, { timeoutMs: 10000 }).catch(() => undefined);
+    await runSSHCommand(connection, `/usr/bin/rm -f ${tmp}.ovpn ${tmp}.auth`, { timeoutMs: 10000 }).catch(() => undefined);
   }
   return null;
 }

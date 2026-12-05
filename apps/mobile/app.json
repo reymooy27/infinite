@@ -12,7 +12,9 @@
     },
     "plugins": [
       "expo-router",
-      "./plugins/withCleartextTraffic"
+      "./plugins/withCleartextTraffic",
+      "./plugins/withSizeOptimizations",
+      "expo-notifications"
     ],
     "ios": {
       "bundleIdentifier": "dev.infinite.mobile"
