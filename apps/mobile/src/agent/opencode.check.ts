@@ -112,7 +112,7 @@ const running: OcMessageEntry = {
   info: { id: "a2", role: "assistant", time: { created: 300 } },
   parts: [],
 };
-assert.equal(turnStart([user, running]), 300);
+assert.equal(turnStart([user, running]), undefined);
 
 const userEntry: OcMessageEntry = { info: { id: "u3", role: "user", time: { created: 400 } }, parts: [] };
 assert.equal(turnStart([done, userEntry]), 400);

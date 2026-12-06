@@ -191,13 +191,7 @@ export function formatElapsed(ms: number): string {
 }
 
 export function turnStart(messages: OcMessageEntry[]): number | undefined {
-  // prefer the reply still being generated; fall back to the prompt that started it
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const { role, time } = messages[i].info;
-    if (role === "assistant" && time?.created && time.completed == null) {
-      return time.created;
-    }
-  }
+  // anchor on the user's input so the timer spans the whole task, not each reply
   for (let i = messages.length - 1; i >= 0; i--) {
     const { role, time } = messages[i].info;
     if (role === "user" && time?.created) return time.created;

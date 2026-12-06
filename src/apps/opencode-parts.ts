@@ -103,11 +103,9 @@ export function extractLastTodos(messages: OcMessageEntry[]): unknown[] | null {
   return null;
 }
 
+// Anchor on the user's input, not the reply: a turn can emit several assistant
+// messages (one per provider/tool round), and each has its own created time.
 export function turnStart(messages: OcMessageEntry[]): number | undefined {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const { role, time } = messages[i].info;
-    if (role === "assistant" && time?.created && time.completed == null) return time.created;
-  }
   for (let i = messages.length - 1; i >= 0; i--) {
     const { role, time } = messages[i].info;
     if (role === "user" && time?.created) return time.created;

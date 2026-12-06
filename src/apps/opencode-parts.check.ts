@@ -153,14 +153,16 @@ const runningTurn: OcMessageEntry[] = [
   ...finishedTurn,
   { info: { id: "u2", role: "user", time: { created: 500 } }, parts: [] },
   { info: { id: "a2", role: "assistant", time: { created: 520 } }, parts: [] },
+  { info: { id: "a3", role: "assistant", time: { created: 700, completed: 900 } }, parts: [] },
 ];
-assert.equal(turnStart(runningTurn), 520);
-assert.equal(lastTurnDuration(runningTurn), 300);
+assert.equal(turnStart(runningTurn), 500);
+assert.equal(lastTurnDuration(runningTurn), 400);
 assert.equal(
   lastTurnDuration([...finishedTurn, { info: { id: "u3", role: "user", time: { created: 600 } }, parts: [] }]),
   300,
 );
 assert.equal(turnStart([]), undefined);
+assert.equal(turnStart([{ info: { id: "a0", role: "assistant", time: { created: 1 } }, parts: [] }]), undefined);
 assert.equal(lastTurnDuration([{ info: { id: "a0", role: "assistant" }, parts: [] }]), undefined);
 
 console.log("opencode-parts: all checks passed");
