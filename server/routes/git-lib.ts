@@ -629,8 +629,26 @@ export async function getGitStatus(options: {
   requestedDirectory?: string | null;
   connectionId?: number | null;
 }) {
-  const ctx = await createExecutionContext(options.projectId, options.requestedDirectory, options.connectionId);
-  const payload = createBasePayload(ctx.project.id, ctx.project.name, ctx.directory);
+  const project = await getProject(options.projectId);
+  const directory = options.requestedDirectory?.trim() || project.directory;
+  const payload = createBasePayload(project.id, project.name, directory);
+
+  if (!directory) {
+    payload.reason = "No directory set for this project";
+    payload.scannedAt = new Date().toISOString();
+    return payload;
+  }
+
+  let ctx: GitExecutionContext;
+  try {
+    ctx = await createExecutionContext(options.projectId, options.requestedDirectory, options.connectionId);
+  } catch (error) {
+    if (!(error instanceof GitActionError)) throw error;
+    payload.available = false;
+    payload.reason = error.message;
+    payload.scannedAt = new Date().toISOString();
+    return payload;
+  }
 
   try {
     payload.repoRoot = await execGitOrThrow(ctx, ["rev-parse", "--show-toplevel"]);

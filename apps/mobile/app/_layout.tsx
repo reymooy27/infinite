@@ -1,16 +1,23 @@
+import * as Notifications from "expo-notifications";
+import { useRouter } from "expo-router";
 import { Drawer } from "expo-router/drawer";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ensureNotifications } from "@/agent/notify";
 import { MenuButton, SidebarContent } from "@/components/Sidebar";
 import { initConfig } from "@/config";
+import { useAppStore } from "@/stores/useAppStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
 
 export default function RootLayout() {
+  const router = useRouter();
+  const lastResponse = Notifications.useLastNotificationResponse();
+  const handledRef = useRef<string | null>(null);
+
   const [fontsLoaded] = useFonts([
     {
       fontFamily: theme.mono,
@@ -31,6 +38,19 @@ export default function RootLayout() {
         if (useSettingsStore.getState().notify) void ensureNotifications();
       });
   }, []);
+
+  useEffect(() => {
+    const req = lastResponse?.notification.request;
+    if (!req || handledRef.current === req.identifier) return;
+    handledRef.current = req.identifier;
+    const data = req.content.data as {
+      projectId?: string;
+      sessionId?: string;
+    } | null;
+    if (data?.projectId) useAppStore.getState().setActiveProject(data.projectId);
+    if (data?.sessionId) useAppStore.getState().requestSession(data.sessionId);
+    router.navigate("/");
+  }, [lastResponse, router]);
 
   if (!fontsLoaded) return null;
 

@@ -599,6 +599,7 @@ export function useAgent(projectId: string | null) {
           void notify(
             projectLabel(projectId),
             `${sessionLabel(sessionsRef.current, sid)} — selesai`,
+            { projectId: projectId ?? undefined, sessionId: sid },
           );
         }
         if (isActive) {
@@ -615,6 +616,7 @@ export function useAgent(projectId: string | null) {
           void notify(
             projectLabel(projectId),
             `${sessionLabel(sessionsRef.current, sid)} — gagal: ${ocErrorMessage(props.error) || "berhenti"}`,
+            { projectId: projectId ?? undefined, sessionId: sid },
           );
         }
         if (isActive) {
@@ -645,9 +647,11 @@ export function useAgent(projectId: string | null) {
             detail,
           });
           if (shouldNotify()) {
+            const psid = String(props.sessionID ?? "");
             void notify(
               projectLabel(projectId),
-              `${sessionLabel(sessionsRef.current, String(props.sessionID ?? ""))} — butuh izin: ${`${label} ${detail}`.trim()}`,
+              `${sessionLabel(sessionsRef.current, psid)} — butuh izin: ${`${label} ${detail}`.trim()}`,
+              { projectId: projectId ?? undefined, sessionId: psid || undefined },
             );
           }
         }
@@ -661,6 +665,7 @@ export function useAgent(projectId: string | null) {
             void notify(
               projectLabel(projectId),
               `${sessionLabel(sessionsRef.current, q.sessionID)} — ${q.questions[0]?.question || q.questions[0]?.header || "Ada pertanyaan"}`,
+              { projectId: projectId ?? undefined, sessionId: q.sessionID },
             );
           }
         }

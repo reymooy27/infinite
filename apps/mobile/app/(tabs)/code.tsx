@@ -72,6 +72,7 @@ export default function CodeScreen() {
   }>({ visible: false, loading: false, text: "", error: null });
 
   const [menuRow, setMenuRow] = useState<FileRow | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
@@ -282,6 +283,17 @@ export default function CodeScreen() {
     );
   }
 
+  if (!project?.directory) {
+    return (
+      <Screen title="Code" subtitle={project?.name ?? "—"}>
+        <Text style={styles.notice}>
+          No directory set for this project. Add a folder in Projects to browse
+          and edit code.
+        </Text>
+      </Screen>
+    );
+  }
+
   if (openFile) {
     const dirty = openFile.value !== openFile.original;
     const closeEditor = () => {
@@ -386,9 +398,19 @@ export default function CodeScreen() {
       title="Code"
       subtitle={project?.name ?? "—"}
       right={
-        <Pressable onPress={refresh} hitSlop={8}>
-          <Text style={styles.link}>Refresh</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={() => setCreateOpen(true)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="New file or folder"
+          >
+            <Ionicons name="add" size={22} color={theme.accent} />
+          </Pressable>
+          <Pressable onPress={refresh} hitSlop={8}>
+            <Text style={styles.link}>Refresh</Text>
+          </Pressable>
+        </View>
       }
     >
       <View style={styles.searchBar}>
@@ -420,7 +442,7 @@ export default function CodeScreen() {
             ? searching
               ? "Searching…"
               : "No matches"
-            : (error ?? "No files")
+            : (error ?? "This folder is empty")
         }
       />
 
@@ -473,6 +495,28 @@ export default function CodeScreen() {
         </View>
       </Sheet>
 
+      <Sheet visible={createOpen} onClose={() => setCreateOpen(false)} detents={[0.4]}>
+        <View style={styles.sheetBody}>
+          <Text style={styles.sheetTitle}>Project root</Text>
+          <SheetButton
+            icon="document-outline"
+            label="New file"
+            onPress={() => {
+              setCreateOpen(false);
+              setPrompt({ mode: "file", dir: "" });
+            }}
+          />
+          <SheetButton
+            icon="folder-outline"
+            label="New folder"
+            onPress={() => {
+              setCreateOpen(false);
+              setPrompt({ mode: "dir", dir: "" });
+            }}
+          />
+        </View>
+      </Sheet>
+
       <PromptModal
         visible={prompt !== null}
         title={promptTitle}
@@ -509,6 +553,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   notice: { color: theme.fgDim, fontSize: 13, padding: theme.pad },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 16 },
   link: { color: theme.accent, fontSize: 13 },
   searchBar: {
     flexDirection: "row",
