@@ -131,6 +131,7 @@ function ProjectsSection({
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const recentProjectIds = useAppStore((s) => s.recentProjectIds);
   const setActiveProject = useAppStore((s) => s.setActiveProject);
+  const requestSession = useAppStore((s) => s.requestSession);
   const router = useRouter();
 
   const ordered = useMemo(() => {
@@ -153,8 +154,9 @@ function ProjectsSection({
     onClose();
   };
 
-  const openSession = (id: string) => {
-    if (id !== activeProjectId) setActiveProject(id);
+  const openSession = (projectId: string, sessionId: string) => {
+    if (projectId !== activeProjectId) setActiveProject(projectId);
+    requestSession(sessionId);
     onClose();
     router.navigate("/" as Href);
   };
@@ -183,7 +185,7 @@ function ProjectsSection({
               project={p}
               active={p.id === activeProjectId}
               onOpenProject={() => openProject(p.id)}
-              onOpenSession={() => openSession(p.id)}
+              onOpenSession={(sessionId) => openSession(p.id, sessionId)}
             />
           ))}
         </View>
@@ -201,7 +203,7 @@ function ProjectRow({
   project: { id: string; name: string; directory?: string | null };
   active: boolean;
   onOpenProject: () => void;
-  onOpenSession: () => void;
+  onOpenSession: (sessionId: string) => void;
 }) {
   const [open, setOpen] = useState(active);
   const [sessions, setSessions] = useState<OcSession[] | null>(null);
@@ -209,20 +211,33 @@ function ProjectRow({
   const busySince = useBusySince();
   const busyRef = useRef<Set<string>>(new Set());
 
+  // The active project should always be expanded so its sessions and the
+  // busy loader are visible when the drawer opens.
+  useEffect(() => {
+    if (active) setOpen(true);
+  }, [active]);
+
   useEffect(() => {
     if (!open) return;
     let live = true;
     setSessions(null);
-    opencodeApi
-      .sessions(project.id)
-      .then((data) => {
-        if (live) setSessions(Array.isArray(data) ? data : []);
-      })
-      .catch(() => {
-        if (live) setSessions([]);
-      });
+    const load = () => {
+      opencodeApi
+        .sessions(project.id)
+        .then((data) => {
+          if (live) setSessions(Array.isArray(data) ? data : []);
+        })
+        .catch(() => {
+          if (live) setSessions((prev) => prev ?? []);
+        });
+    };
+    load();
+    // Sessions created after mount (e.g. the one you're actively using) must
+    // show up, so keep the list fresh while the row is expanded.
+    const timer = setInterval(load, 5000);
     return () => {
       live = false;
+      clearInterval(timer);
     };
   }, [open, project.id]);
 
@@ -238,7 +253,6 @@ function ProjectRow({
           if (st?.type && st.type !== "idle") busy.add(sid);
         }
         for (const sid of busy) markBusySince(sid);
-        for (const s of sessions ?? []) if (!busy.has(s.id)) clearBusySince(s.id);
         for (const sid of busyRef.current) if (!busy.has(sid)) clearBusySince(sid);
         busyRef.current = busy;
       } catch {
@@ -251,7 +265,7 @@ function ProjectRow({
       live = false;
       clearInterval(timer);
     };
-  }, [open, project.id, sessions]);
+  }, [open, project.id]);
 
   const anyBusy = (sessions ?? []).some((s) => busySince[s.id] != null);
   useEffect(() => {
@@ -326,7 +340,7 @@ function ProjectRow({
               return (
                 <Pressable
                   key={s.id}
-                  onPress={onOpenSession}
+                  onPress={() => onOpenSession(s.id)}
                   accessibilityRole="button"
                   accessibilityLabel={s.title || "Session"}
                   style={({ pressed }) => [
