@@ -8,6 +8,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "reac
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatElapsed, relTime, type OcSession } from "@/agent/opencode";
 import { clearBusySince, markBusySince, useBusySince } from "@/agent/busySince";
+import { useAttention } from "@/agent/attention";
 import { opencodeApi } from "@/api/endpoints";
 import { getApiBase } from "@/config";
 import { Spinner } from "@/components/Spinner";
@@ -209,6 +210,7 @@ function ProjectRow({
   const [sessions, setSessions] = useState<OcSession[] | null>(null);
   const [now, setNow] = useState(0);
   const busySince = useBusySince();
+  const attention = useAttention();
   const busyRef = useRef<Set<string>>(new Set());
 
   // The active project should always be expanded so its sessions and the
@@ -285,6 +287,11 @@ function ProjectRow({
     [sessions],
   );
 
+  const projectAttention = useMemo(
+    () => Object.values(attention).find((a) => a.projectId === project.id),
+    [attention, project.id],
+  );
+
   return (
     <View>
       <View style={[styles.projRow, active && styles.projRowActive]}>
@@ -321,6 +328,17 @@ function ProjectRow({
             ) : null}
           </View>
           {active ? <Text style={styles.activeTag}>active</Text> : null}
+          {projectAttention ? (
+            <Ionicons
+              name={
+                projectAttention.kind === "question"
+                  ? "help-circle"
+                  : "shield-half-outline"
+              }
+              size={14}
+              color={theme.warn}
+            />
+          ) : null}
         </Pressable>
       </View>
 
@@ -337,6 +355,7 @@ function ProjectRow({
           ) : (
             ordered.slice(0, SESSIONS_PER_PROJECT).map((s) => {
               const since = busySince[s.id];
+              const att = attention[`${project.id}:${s.id}`];
               return (
                 <Pressable
                   key={s.id}
@@ -348,7 +367,13 @@ function ProjectRow({
                     pressed && styles.rowPressed,
                   ]}
                 >
-                  {since ? (
+                  {att ? (
+                    <Ionicons
+                      name={att.kind === "question" ? "help-circle" : "shield-half-outline"}
+                      size={13}
+                      color={theme.warn}
+                    />
+                  ) : since ? (
                     <Spinner size={12} color={theme.accent} />
                   ) : (
                     <View style={styles.sessionDot} />

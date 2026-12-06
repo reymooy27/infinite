@@ -41,13 +41,15 @@ export async function notify(
   title: string,
   body: string,
   data: NotifyData = {},
-): Promise<void> {
+): Promise<boolean> {
   try {
+    if (!(await ensureNotifications())) return false;
     await Notifications.scheduleNotificationAsync({
       content: { title, body, sound: "default", data },
       trigger: Platform.OS === "android" ? { channelId: CHANNEL_ID } : null,
     });
+    return true;
   } catch {
-    return;
+    return false;
   }
 }

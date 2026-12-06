@@ -19,6 +19,7 @@
       "expo-router",
       "./plugins/withCleartextTraffic",
       "./plugins/withSizeOptimizations",
+      "./plugins/withForegroundService",
       "expo-notifications",
       [
         "expo-splash-screen",
