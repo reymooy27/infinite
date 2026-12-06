@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.15.0](https://github.com/reymooy27/infinite/compare/infinite-v1.14.0...infinite-v1.15.0) (2026-12-06)
+
+
+### Features
+
+* **mobile:** session open + empty project states ([0ac7e63](https://github.com/reymooy27/infinite/commit/0ac7e630704a2fc794bc4140b76512974226cdf1))
+* **mobile:** session open + empty project states ([399df8e](https://github.com/reymooy27/infinite/commit/399df8efcf9980881072e36212f24946df43b804))
+* **mobile:** tap notification opens its session ([790d244](https://github.com/reymooy27/infinite/commit/790d244bef27989c277c173ddfc8325268d7ea7d))
+
 ## [1.14.0](https://github.com/reymooy27/infinite/compare/infinite-v1.13.0...infinite-v1.14.0) (2026-12-06)
 
 
