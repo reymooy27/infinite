@@ -3,9 +3,15 @@
 const STORAGE_KEY = "infinite.model-prefs";
 const MAX_LAST_USED = 100;
 
+interface SelectedModel {
+  label: string;
+  variant?: string;
+}
+
 interface ModelPrefs {
   bookmarks: string[];
   lastUsed: Record<string, number>;
+  selected: Record<string, SelectedModel>;
 }
 
 let cache: ModelPrefs | null = null;
@@ -19,9 +25,11 @@ function load(): ModelPrefs {
       bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [],
       lastUsed:
         parsed.lastUsed && typeof parsed.lastUsed === "object" ? parsed.lastUsed : {},
+      selected:
+        parsed.selected && typeof parsed.selected === "object" ? parsed.selected : {},
     };
   } catch {
-    cache = { bookmarks: [], lastUsed: {} };
+    cache = { bookmarks: [], lastUsed: {}, selected: {} };
   }
   return cache;
 }
@@ -40,6 +48,16 @@ export function getBookmarks(): string[] {
 
 export function getLastUsed(): Record<string, number> {
   return { ...load().lastUsed };
+}
+
+export function getSelectedModel(projectId: string): SelectedModel | null {
+  return load().selected[projectId] ?? null;
+}
+
+export function setSelectedModel(projectId: string, label: string, variant?: string) {
+  const prefs = load();
+  prefs.selected[projectId] = variant ? { label, variant } : { label };
+  save();
 }
 
 /** Toggle a model bookmark and return the new bookmarked state. */

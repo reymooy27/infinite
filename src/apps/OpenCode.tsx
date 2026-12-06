@@ -53,7 +53,11 @@ import {
   type OcModel,
   type ProviderCatalog,
 } from "./opencode-models";
-import { markModelUsed } from "@/lib/modelPrefs";
+import {
+  markModelUsed,
+  getSelectedModel as getSavedModel,
+  setSelectedModel as persistModel,
+} from "@/lib/modelPrefs";
 import type { Project } from "@/types";
 
 // Backend contract: /api/opencode/:projectId/{start,stop,status} + proxy to the
@@ -1133,15 +1137,22 @@ export default function OpenCode({
     };
   }, [projectId, running, track]);
 
-  // Pre-select opencode's configured default model so the chip is never blank
-  // on a new session (POST /session returns model: null until first prompt).
+  // Pre-select the user's last model for this project, falling back to
+  // opencode's configured default so the chip is never blank on a new session
+  // (POST /session returns model: null until first prompt).
   useEffect(() => {
-    if (selectedModel || models.length === 0) return;
+    if (selectedModel || models.length === 0 || !projectId) return;
+    const saved = getSavedModel(projectId);
+    const savedModel = saved ? models.find((m) => m.label === saved.label) : undefined;
     const def =
+      savedModel ??
       (configDefault ? models.find((m) => m.label === configDefault) : undefined) ??
       models.find((m) => m.isDefault);
     if (def) setSelectedModel(def);
-  }, [models, selectedModel, configDefault]);
+    if (savedModel && saved?.variant && savedModel.variants?.includes(saved.variant)) {
+      setSelectedVariant(saved.variant);
+    }
+  }, [models, selectedModel, configDefault, projectId]);
 
   useEffect(() => {
     if (!selectedModel || models.length === 0) return;
@@ -1461,6 +1472,10 @@ export default function OpenCode({
     ta.style.height = `${Math.min(ta.scrollHeight, 128)}px`;
   }, [input]);
 
+  const rememberModel = (label: string, variant?: string) => {
+    if (projectIdRef.current) persistModel(projectIdRef.current, label, variant);
+  };
+
   const selectSession = (s: OcSession | string) => {
     const id = typeof s === "string" ? s : s.id;
     const sess = typeof s === "string" ? sessions.find((x) => x.id === id) : s;
@@ -1483,10 +1498,15 @@ export default function OpenCode({
             label: `${sessionModel.providerID}/${sessionModel.id}`,
           }
         : null;
-    setSelectedModel(nextModel);
-    setSelectedVariant(
-      nextModel && sessionModel?.variant ? sessionModel.variant : undefined,
-    );
+    if (nextModel) {
+      setSelectedModel(nextModel);
+      setSelectedVariant(
+        sessionModel?.variant && nextModel.variants?.includes(sessionModel.variant)
+          ? sessionModel.variant
+          : undefined,
+      );
+      rememberModel(nextModel.label, sessionModel?.variant);
+    }
     if (projectId) {
       void fetchMessages(projectId, id);
       void fetchStatus(projectId);
@@ -1663,13 +1683,16 @@ export default function OpenCode({
           );
           if (variant) {
             setSelectedVariant(variant);
+            rememberModel(match.label, variant);
             setNotice(`Model → ${match.label} · ${variant}`);
           } else {
             setSelectedVariant(undefined);
+            rememberModel(match.label);
             setNotice(`Unknown variant "${variantArg}" for ${match.label}`);
           }
         } else {
           setSelectedVariant(undefined);
+          rememberModel(match.label);
           setNotice(`Model → ${match.label}`);
         }
       } else {
@@ -2445,12 +2468,14 @@ export default function OpenCode({
           selectedVariant={activeVariant}
           onSelectVariant={(variant) => {
             setSelectedVariant(variant);
+            if (selectedModel) rememberModel(selectedModel.label, variant);
             setNotice(variant ? `Variant → ${variant}` : "Variant → default");
           }}
           onSelect={(m) => {
             setSelectedModel(m);
             setSelectedVariant(undefined);
             markModelUsed(m.label);
+            rememberModel(m.label);
             setNotice(`Model → ${m.label}`);
           }}
           onClose={() => setShowPicker(false)}
