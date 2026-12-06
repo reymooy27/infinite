@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.14.0](https://github.com/reymooy27/infinite/compare/infinite-v1.13.0...infinite-v1.14.0) (2026-12-06)
+
+
+### Features
+
+* **agent:** persist elapsed and show turn total ([354fac7](https://github.com/reymooy27/infinite/commit/354fac71b932221183a1950125ba97173f352d66))
+* **agent:** persist elapsed and show turn total ([41eb177](https://github.com/reymooy27/infinite/commit/41eb177769f5048ba3eaafd74474aa2991a7da65))
+* **mobile:** drawer sidebar + compact header ([d5c7156](https://github.com/reymooy27/infinite/commit/d5c71563cf0dafa6cb4b1a8fce7d6814307b7b00))
+* **mobile:** drawer sidebar + compact header ([c368639](https://github.com/reymooy27/infinite/commit/c368639e503d8b88e3f1f4dca6d2498080040e9d))
+
+
+### Bug Fixes
+
+* **agent:** anchor elapsed to the user prompt ([cdb5de3](https://github.com/reymooy27/infinite/commit/cdb5de377077afcf6772eb4c90117e840219a3d3))
+* **agent:** persist model selection ([437ef8f](https://github.com/reymooy27/infinite/commit/437ef8fba4cfbf9a06d3b1cb882940b774057814))
+* **agent:** persist model selection ([9e876f0](https://github.com/reymooy27/infinite/commit/9e876f03cc68e972e4f8ed17858a88d362bb6d60))
+
 ## [1.13.0](https://github.com/reymooy27/infinite/compare/infinite-v1.12.0...infinite-v1.13.0) (2026-12-05)
 
 
