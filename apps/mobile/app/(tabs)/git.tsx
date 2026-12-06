@@ -4,7 +4,8 @@ import type {
   GitPullRequestList,
   GitStatusPayload,
 } from "@infinite/shared";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useFocusEffect } from "expo-router";
 import { Text } from "@/components/Text";
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { gitApi } from "@/api/endpoints";
@@ -116,10 +117,6 @@ export default function GitScreen() {
     [projectId, ctx],
   );
 
-  useEffect(() => {
-    void loadStatus();
-  }, [loadStatus]);
-
   const loadPullRequests = useCallback(async () => {
     if (!projectId) return;
     setPrLoading(true);
@@ -135,6 +132,13 @@ export default function GitScreen() {
       setPrLoading(false);
     }
   }, [projectId, ctx]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadStatus();
+      void loadPullRequests();
+    }, [loadStatus, loadPullRequests]),
+  );
 
   const mergePr = useCallback(
     (number: number) => {
@@ -546,6 +550,7 @@ export default function GitScreen() {
                     <GhLink label="Repo" url={`https://github.com/${gh.owner}/${gh.repo}`} />
                     <GhLink
                       label="PR"
+                      badge={prData?.available ? prData.pullRequests.length : undefined}
                       url={`https://github.com/${gh.owner}/${gh.repo}/compare/${encodeURIComponent(
                         data.branch,
                       )}?expand=1`}
@@ -589,6 +594,85 @@ export default function GitScreen() {
                   />
                 </View>
               </View>
+
+              {gh ? (
+                <View style={styles.prCard}>
+                  <Pressable
+                    onPress={() => {
+                      const next = !prOpen;
+                      setPrOpen(next);
+                      if (next && !prData) void loadPullRequests();
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: prOpen }}
+                    style={styles.prHead}
+                  >
+                    <Text style={styles.prTitle}>Pull requests</Text>
+                    {prData?.available ? (
+                      <View
+                        style={[
+                          styles.prCountPill,
+                          prData.pullRequests.length === 0 && styles.prCountPillEmpty,
+                        ]}
+                      >
+                        <Text style={styles.prCountText}>
+                          {prData.pullRequests.length}
+                        </Text>
+                      </View>
+                    ) : null}
+                    <Text style={styles.chevron}>{prOpen ? "▾" : "▸"}</Text>
+                  </Pressable>
+                  {prOpen ? (
+                    prLoading ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={theme.fgDim}
+                        style={styles.spinner}
+                      />
+                    ) : !prData?.available ? (
+                      <Text style={styles.dim}>
+                        {prData?.reason ?? "gh CLI unavailable"}
+                      </Text>
+                    ) : prData.pullRequests.length === 0 ? (
+                      <Text style={styles.dim}>No open pull requests</Text>
+                    ) : (
+                      prData.pullRequests.map((pr) => (
+                        <View key={pr.number} style={styles.prRow}>
+                          <Pressable
+                            onPress={() => void Linking.openURL(pr.url)}
+                            style={styles.prInfo}
+                          >
+                            <Text style={styles.commitSubject} numberOfLines={1}>
+                              #{pr.number} {pr.title}
+                            </Text>
+                            <Text style={styles.meta} numberOfLines={1}>
+                              {pr.author} · {pr.headRefName} → {pr.baseRefName}
+                              {pr.mergeable === "CONFLICTING" ? " · conflicts" : ""}
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => mergePr(pr.number)}
+                            disabled={prBusy !== null}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Merge pull request ${pr.number}`}
+                            style={({ pressed }) => [
+                              styles.mergeBtn,
+                              prBusy !== null && styles.disabled,
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            {prBusy === pr.number ? (
+                              <ActivityIndicator size="small" color={theme.fg} />
+                            ) : (
+                              <Text style={styles.mergeBtnText}>Merge</Text>
+                            )}
+                          </Pressable>
+                        </View>
+                      ))
+                    )
+                  ) : null}
+                </View>
+              ) : null}
 
               {!data.available ? (
                 <Text style={styles.notice}>
@@ -735,75 +819,6 @@ export default function GitScreen() {
                 </View>
               ) : null}
 
-              {gh ? (
-                <View style={styles.card}>
-                  <Pressable
-                    onPress={() => {
-                      const next = !prOpen;
-                      setPrOpen(next);
-                      if (next && !prData) void loadPullRequests();
-                    }}
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: prOpen }}
-                    style={styles.sectionHead}
-                  >
-                    <Text style={styles.sectionTitle}>
-                      Pull requests
-                      {prData?.available ? ` · ${prData.pullRequests.length}` : ""}
-                    </Text>
-                    <Text style={styles.chevron}>{prOpen ? "▾" : "▸"}</Text>
-                  </Pressable>
-                  {prOpen ? (
-                    prLoading ? (
-                      <ActivityIndicator
-                        size="small"
-                        color={theme.fgDim}
-                        style={styles.spinner}
-                      />
-                    ) : !prData?.available ? (
-                      <Text style={styles.dim}>
-                        {prData?.reason ?? "gh CLI unavailable"}
-                      </Text>
-                    ) : prData.pullRequests.length === 0 ? (
-                      <Text style={styles.dim}>No open pull requests</Text>
-                    ) : (
-                      prData.pullRequests.map((pr) => (
-                        <View key={pr.number} style={styles.prRow}>
-                          <Pressable
-                            onPress={() => void Linking.openURL(pr.url)}
-                            style={styles.prInfo}
-                          >
-                            <Text style={styles.commitSubject} numberOfLines={1}>
-                              #{pr.number} {pr.title}
-                            </Text>
-                            <Text style={styles.meta} numberOfLines={1}>
-                              {pr.author} · {pr.headRefName} → {pr.baseRefName}
-                              {pr.mergeable === "CONFLICTING" ? " · conflicts" : ""}
-                            </Text>
-                          </Pressable>
-                          <Pressable
-                            onPress={() => mergePr(pr.number)}
-                            disabled={prBusy !== null}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Merge pull request ${pr.number}`}
-                            style={({ pressed }) => [
-                              styles.mergeBtn,
-                              prBusy !== null && styles.disabled,
-                              pressed && styles.pressed,
-                            ]}
-                          >
-                            {prBusy === pr.number ? (
-                              <ActivityIndicator size="small" color={theme.fg} />
-                            ) : (
-                              <Text style={styles.mergeBtnText}>Merge</Text>
-                            )}
-                          </Pressable>
-                        </View>
-                      ))
-                    )
-                  ) : null}
-                </View>
-              ) : null}
             </>
           ) : null}
         </ScrollView>
@@ -886,13 +901,26 @@ export default function GitScreen() {
   );
 }
 
-function GhLink({ label, url }: { label: string; url: string }) {
+function GhLink({
+  label,
+  url,
+  badge,
+}: {
+  label: string;
+  url: string;
+  badge?: number;
+}) {
   return (
     <Pressable
       onPress={() => void Linking.openURL(url)}
       style={({ pressed }) => [styles.ghLink, pressed && styles.pressed]}
     >
       <Text style={styles.ghText}>{label}</Text>
+      {badge && badge > 0 ? (
+        <View style={styles.ghBadge}>
+          <Text style={styles.ghBadgeText}>{badge}</Text>
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -987,6 +1015,9 @@ const styles = StyleSheet.create({
   commitSubject: { color: theme.fg, fontSize: 12, flex: 1 },
   ghRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   ghLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     borderWidth: 1,
     borderColor: theme.border,
     borderRadius: 8,
@@ -994,6 +1025,16 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   ghText: { color: theme.fg, fontSize: 11 },
+  ghBadge: {
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.accent,
+  },
+  ghBadgeText: { color: theme.onPrimary, fontSize: 10, fontWeight: "700" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   gridBtn: {
     flexDirection: "row",
@@ -1049,6 +1090,31 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   stashBtnText: { fontSize: 12, fontWeight: "600" },
+  prCard: {
+    borderWidth: 1,
+    borderColor: `${theme.accent}66`,
+    borderRadius: theme.radius,
+    backgroundColor: theme.bgElevated,
+    padding: 10,
+    gap: 8,
+  },
+  prHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  prTitle: { color: theme.fg, fontSize: 13, fontWeight: "700", flex: 1 },
+  prCountPill: {
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 7,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.accent,
+  },
+  prCountPillEmpty: { backgroundColor: theme.border },
+  prCountText: { color: theme.onPrimary, fontSize: 12, fontWeight: "700" },
   prRow: {
     flexDirection: "row",
     alignItems: "center",
