@@ -165,4 +165,13 @@ assert.equal(turnStart([]), undefined);
 assert.equal(turnStart([{ info: { id: "a0", role: "assistant", time: { created: 1 } }, parts: [] }]), undefined);
 assert.equal(lastTurnDuration([{ info: { id: "a0", role: "assistant" }, parts: [] }]), undefined);
 
+// 2-minute turn across several rounds: start stays on the prompt, total spans all rounds
+const longTask: OcMessageEntry[] = [
+  { info: { id: "u6", role: "user", time: { created: 1_000 } }, parts: [] },
+  { info: { id: "a6", role: "assistant", time: { created: 2_000, completed: 20_000 } }, parts: [] },
+  { info: { id: "a7", role: "assistant", time: { created: 30_000, completed: 121_000 } }, parts: [] },
+];
+assert.equal(turnStart(longTask), 1_000);
+assert.equal(lastTurnDuration(longTask), 120_000);
+
 console.log("opencode-parts: all checks passed");

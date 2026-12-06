@@ -6,6 +6,7 @@ import {
   buildModelCatalog,
   collectSessionDiffs,
   extractLastTodos,
+  formatElapsed,
   lastTurnDuration,
   ocErrorMessage,
   toQuestion,
@@ -117,6 +118,16 @@ assert.equal(turnStart([user, running]), undefined);
 const userEntry: OcMessageEntry = { info: { id: "u3", role: "user", time: { created: 400 } }, parts: [] };
 assert.equal(turnStart([done, userEntry]), 400);
 assert.equal(turnStart([]), undefined);
+
+const longTask: OcMessageEntry[] = [
+  { info: { id: "u6", role: "user", time: { created: 1_000 } }, parts: [] },
+  { info: { id: "a6", role: "assistant", time: { created: 2_000, completed: 20_000 } }, parts: [] },
+  { info: { id: "a7", role: "assistant", time: { created: 30_000, completed: 121_000 } }, parts: [] },
+];
+assert.equal(turnStart(longTask), 1_000);
+assert.equal(lastTurnDuration(longTask), 120_000);
+assert.equal(formatElapsed(120_000), "2m 00s");
+assert.equal(formatElapsed(0), "0s");
 
 const prompt: OcMessageEntry = { info: { id: "u4", role: "user", time: { created: 100 } }, parts: [] };
 assert.equal(lastTurnDuration([prompt, done]), 100);
