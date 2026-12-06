@@ -22,6 +22,10 @@ import {
   type PermissionReply,
 } from "./opencode";
 import { notify, shouldNotify } from "./notify";
+import {
+  getSelectedModel as getSavedModel,
+  setSelectedModel as persistModel,
+} from "./modelPrefs";
 import { useAppStore } from "@/stores/useAppStore";
 
 interface AgentEvent {
@@ -69,6 +73,8 @@ export function useAgent(projectId: string | null) {
   sessionsRef.current = sessions;
   const modelsRef = useRef<OcModel[]>([]);
   modelsRef.current = models;
+  const selectedModelRef = useRef<OcModel | null>(null);
+  selectedModelRef.current = selectedModel;
   const sendingForRef = useRef<string | null>(null);
   sendingForRef.current = sendingFor;
   const repairRef = useRef(false);
@@ -191,8 +197,8 @@ export function useAgent(projectId: string | null) {
       );
       if (match) setSelectedModel(match);
       setSelectedVariant(sessionModel.variant);
-    } else {
-      setSelectedVariant(undefined);
+      const pid = projectRef.current;
+      if (pid) void persistModel(pid, match?.label ?? `${sessionModel.providerID}/${sessionModel.id}`, sessionModel.variant);
     }
   }, []);
 
@@ -227,6 +233,20 @@ export function useAgent(projectId: string | null) {
     } catch (e) {
       setError(ocErrorText(e));
     }
+  }, []);
+
+  const chooseModel = useCallback((m: OcModel) => {
+    setSelectedModel(m);
+    setSelectedVariant(undefined);
+    const pid = projectRef.current;
+    if (pid) void persistModel(pid, m.label);
+  }, []);
+
+  const chooseVariant = useCallback((variant?: string) => {
+    setSelectedVariant(variant);
+    const pid = projectRef.current;
+    const label = selectedModelRef.current?.label;
+    if (pid && label) void persistModel(pid, label, variant);
   }, []);
 
   const send = useCallback(
@@ -490,10 +510,21 @@ export function useAgent(projectId: string | null) {
   }, [projectId, running]);
 
   useEffect(() => {
-    if (selectedModel || models.length === 0) return;
-    const def = models.find((m) => m.isDefault) ?? models[0];
-    setSelectedModel(def ?? null);
-  }, [models, selectedModel]);
+    if (selectedModel || models.length === 0 || !projectId) return;
+    let live = true;
+    void getSavedModel(projectId).then((saved) => {
+      if (!live) return;
+      const savedModel = saved ? models.find((m) => m.label === saved.label) : undefined;
+      const def = savedModel ?? models.find((m) => m.isDefault) ?? models[0];
+      setSelectedModel(def ?? null);
+      if (savedModel && saved?.variant && savedModel.variants?.includes(saved.variant)) {
+        setSelectedVariant(saved.variant);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [models, selectedModel, projectId]);
 
   // SSE: fold events into local state, reconcile on idle, reconnect on drop.
   useEffect(() => {
@@ -732,8 +763,8 @@ export function useAgent(projectId: string | null) {
     replyQuestion,
     dismissQuestion: () => setQuestion(null),
     setMode,
-    setSelectedModel,
-    setSelectedVariant,
+    chooseModel,
+    chooseVariant,
     findFiles,
   };
 }

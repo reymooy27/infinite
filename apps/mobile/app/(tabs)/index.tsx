@@ -176,8 +176,7 @@ export default function AgentScreen() {
   };
 
   const chooseModel = (m: OcModel) => {
-    agent.setSelectedModel(m);
-    agent.setSelectedVariant(undefined);
+    agent.chooseModel(m);
     void markModelUsed(m.label);
     flash(`Model: ${m.name || m.modelID}`);
   };
@@ -389,7 +388,7 @@ export default function AgentScreen() {
         selectedVariant={agent.selectedVariant}
         onSelect={chooseModel}
         onSelectVariant={(variant) => {
-          agent.setSelectedVariant(variant);
+          agent.chooseVariant(variant);
           flash(variant ? `Variant: ${variant}` : "Variant: default");
         }}
       />

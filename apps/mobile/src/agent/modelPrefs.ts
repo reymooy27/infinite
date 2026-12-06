@@ -3,9 +3,15 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 const STORAGE_KEY = "infinite.modelPrefs";
 const MAX_LAST_USED = 100;
 
+interface SelectedModel {
+  label: string;
+  variant?: string;
+}
+
 interface ModelPrefs {
   bookmarks: string[];
   lastUsed: Record<string, number>;
+  selected: Record<string, SelectedModel>;
 }
 
 let cache: ModelPrefs | null = null;
@@ -19,9 +25,11 @@ async function load(): Promise<ModelPrefs> {
       bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [],
       lastUsed:
         parsed.lastUsed && typeof parsed.lastUsed === "object" ? parsed.lastUsed : {},
+      selected:
+        parsed.selected && typeof parsed.selected === "object" ? parsed.selected : {},
     };
   } catch {
-    cache = { bookmarks: [], lastUsed: {} };
+    cache = { bookmarks: [], lastUsed: {}, selected: {} };
   }
   return cache;
 }
@@ -40,6 +48,20 @@ export async function getBookmarks(): Promise<string[]> {
 
 export async function getLastUsed(): Promise<Record<string, number>> {
   return { ...(await load()).lastUsed };
+}
+
+export async function getSelectedModel(projectId: string): Promise<SelectedModel | null> {
+  return (await load()).selected[projectId] ?? null;
+}
+
+export async function setSelectedModel(
+  projectId: string,
+  label: string,
+  variant?: string,
+): Promise<void> {
+  const prefs = await load();
+  prefs.selected[projectId] = variant ? { label, variant } : { label };
+  await save();
 }
 
 export async function toggleBookmark(label: string): Promise<boolean> {
