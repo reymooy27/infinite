@@ -35,10 +35,16 @@ export function shouldNotify(): boolean {
   return useSettingsStore.getState().notify;
 }
 
-export async function notify(title: string, body: string): Promise<void> {
+type NotifyData = { projectId?: string; sessionId?: string };
+
+export async function notify(
+  title: string,
+  body: string,
+  data: NotifyData = {},
+): Promise<void> {
   try {
     await Notifications.scheduleNotificationAsync({
-      content: { title, body, sound: "default" },
+      content: { title, body, sound: "default", data },
       trigger: Platform.OS === "android" ? { channelId: CHANNEL_ID } : null,
     });
   } catch {

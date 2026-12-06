@@ -80,6 +80,8 @@ export default function AgentScreen() {
   );
   const activeConnectionId = useAppStore((s) => s.activeConnectionId);
   const fetchProjects = useAppStore((s) => s.fetchProjects);
+  const requestedSessionId = useAppStore((s) => s.requestedSessionId);
+  const clearRequestedSession = useAppStore((s) => s.clearRequestedSession);
   const connectionId = project?.connectionId ?? activeConnectionId ?? null;
 
   useEffect(() => {
@@ -128,6 +130,22 @@ export default function AgentScreen() {
     if (agent.activeBusy) markBusySince(sid, activeTurnStart);
     else clearBusySince(sid);
   }, [agent.activeSessionId, agent.activeBusy, activeTurnStart]);
+
+  useEffect(() => {
+    if (!requestedSessionId || !agent.running) return;
+    if (agent.sessions.some((s) => s.id === requestedSessionId)) {
+      agent.selectSession(requestedSessionId);
+      clearRequestedSession();
+    } else if (agent.sessions.length > 0) {
+      clearRequestedSession();
+    }
+  }, [
+    requestedSessionId,
+    agent.running,
+    agent.sessions,
+    agent.selectSession,
+    clearRequestedSession,
+  ]);
 
   useEffect(() => {
     if (!agent.activeBusy) return;
