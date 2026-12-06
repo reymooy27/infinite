@@ -11,10 +11,13 @@ import { markModelUsed } from "@/agent/modelPrefs";
 import {
   collectSessionDiffs,
   formatElapsed,
+  lastTurnDuration,
+  turnStart,
   type OcMessageEntry,
   type OcModel,
   type OcTodo,
 } from "@/agent/opencode";
+import { clearBusySince, markBusySince, useBusySince } from "@/agent/busySince";
 import { PermissionBar, QuestionBar } from "@/agent/Panels";
 import { SessionDiffSheet } from "@/agent/SessionDiffSheet";
 import { SessionSheet } from "@/agent/SessionSheet";
@@ -84,7 +87,8 @@ export default function AgentScreen() {
   }, [fetchProjects]);
 
   const agent = useAgent(activeProjectId);
-  const [busyElapsed, setBusyElapsed] = useState(0);
+  const busySince = useBusySince();
+  const [now, setNow] = useState(0);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
@@ -108,16 +112,32 @@ export default function AgentScreen() {
     };
   }, []);
 
+  const activeTurnStart = useMemo(
+    () => (agent.activeBusy ? turnStart(agent.messages) : undefined),
+    [agent.activeBusy, agent.messages],
+  );
+
+  const lastDuration = useMemo(
+    () => (agent.activeBusy ? undefined : lastTurnDuration(agent.messages)),
+    [agent.activeBusy, agent.messages],
+  );
+
   useEffect(() => {
-    if (!agent.activeBusy) {
-      setBusyElapsed(0);
-      return;
-    }
-    const start = Date.now();
-    setBusyElapsed(0);
-    const timer = setInterval(() => setBusyElapsed(Date.now() - start), 1000);
+    const sid = agent.activeSessionId;
+    if (!sid) return;
+    if (agent.activeBusy) markBusySince(sid, activeTurnStart);
+    else clearBusySince(sid);
+  }, [agent.activeSessionId, agent.activeBusy, activeTurnStart]);
+
+  useEffect(() => {
+    if (!agent.activeBusy) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [agent.activeBusy]);
+
+  const since = agent.activeSessionId ? busySince[agent.activeSessionId] : undefined;
+  const busyElapsed = now && since ? Math.max(0, now - since) : 0;
 
   const activeSession = agent.sessions.find((s) => s.id === agent.activeSessionId);
   const sessionDiffs = useMemo(
@@ -291,6 +311,12 @@ export default function AgentScreen() {
                       {formatElapsed(busyElapsed)}
                     </Text>
                   </View>
+                ) : lastDuration != null ? (
+                  <View style={styles.working}>
+                    <Text style={styles.workingDone}>
+                      done in {formatElapsed(lastDuration)}
+                    </Text>
+                  </View>
                 ) : undefined
               }
             />
@@ -440,6 +466,7 @@ const styles = StyleSheet.create({
   working: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 },
   workingText: { color: theme.fgDim, fontSize: 12 },
   workingElapsed: { color: theme.accent, fontSize: 11, fontFamily: theme.mono },
+  workingDone: { color: theme.fgDim, fontSize: 11 },
   errorRow: {
     flexDirection: "row",
     alignItems: "center",

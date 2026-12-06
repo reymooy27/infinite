@@ -6,8 +6,11 @@ import {
   buildModelCatalog,
   collectSessionDiffs,
   extractLastTodos,
+  formatElapsed,
+  lastTurnDuration,
   ocErrorMessage,
   toQuestion,
+  turnStart,
   upsertInfoIn,
   upsertPartIn,
   type OcMessageEntry,
@@ -98,5 +101,39 @@ assert.equal(catalog.length, 1);
 assert.equal(catalog[0].label, "anthropic/claude");
 assert.equal(catalog[0].isDefault, true);
 assert.deepEqual(catalog[0].variants, ["high", "low"]);
+
+const done: OcMessageEntry = {
+  info: { id: "a1", role: "assistant", time: { created: 100, completed: 200 } },
+  parts: [],
+};
+assert.equal(turnStart([user, done]), undefined);
+assert.equal(turnStart([done]), undefined);
+
+const running: OcMessageEntry = {
+  info: { id: "a2", role: "assistant", time: { created: 300 } },
+  parts: [],
+};
+assert.equal(turnStart([user, running]), undefined);
+
+const userEntry: OcMessageEntry = { info: { id: "u3", role: "user", time: { created: 400 } }, parts: [] };
+assert.equal(turnStart([done, userEntry]), 400);
+assert.equal(turnStart([]), undefined);
+
+const longTask: OcMessageEntry[] = [
+  { info: { id: "u6", role: "user", time: { created: 1_000 } }, parts: [] },
+  { info: { id: "a6", role: "assistant", time: { created: 2_000, completed: 20_000 } }, parts: [] },
+  { info: { id: "a7", role: "assistant", time: { created: 30_000, completed: 121_000 } }, parts: [] },
+];
+assert.equal(turnStart(longTask), 1_000);
+assert.equal(lastTurnDuration(longTask), 120_000);
+assert.equal(formatElapsed(120_000), "2m 00s");
+assert.equal(formatElapsed(0), "0s");
+
+const prompt: OcMessageEntry = { info: { id: "u4", role: "user", time: { created: 100 } }, parts: [] };
+assert.equal(lastTurnDuration([prompt, done]), 100);
+const idlePrompt: OcMessageEntry = { info: { id: "u5", role: "user", time: { created: 600 } }, parts: [] };
+assert.equal(lastTurnDuration([prompt, done, idlePrompt]), 100);
+assert.equal(lastTurnDuration([running]), undefined);
+assert.equal(lastTurnDuration([]), undefined);
 
 console.log("opencode.check: ok");

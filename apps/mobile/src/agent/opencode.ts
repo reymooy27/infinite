@@ -190,6 +190,32 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 }
 
+export function turnStart(messages: OcMessageEntry[]): number | undefined {
+  // anchor on the user's input so the timer spans the whole task, not each reply
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const { role, time } = messages[i].info;
+    if (role === "user" && time?.created) return time.created;
+  }
+  return undefined;
+}
+
+export function lastTurnDuration(messages: OcMessageEntry[]): number | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const info = messages[i].info;
+    if (info.role !== "assistant" || info.time?.completed == null) continue;
+    for (let j = i - 1; j >= 0; j--) {
+      const prev = messages[j].info;
+      if (prev.role === "user" && prev.time?.created != null) {
+        return Math.max(0, info.time.completed - prev.time.created);
+      }
+    }
+    return info.time.created != null
+      ? Math.max(0, info.time.completed - info.time.created)
+      : undefined;
+  }
+  return undefined;
+}
+
 export function toQuestion(
   p: { id?: string; sessionID?: string; questions?: unknown } | undefined,
 ): OcQuestion | null {

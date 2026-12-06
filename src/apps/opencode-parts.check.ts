@@ -7,7 +7,9 @@ import {
   extractLastTodos,
   FILE_PATH_RE,
   historyStep,
+  lastTurnDuration,
   ocErrorMessage,
+  turnStart,
   upsertInfoIn,
   upsertPartIn,
   type OcMessageEntry,
@@ -138,5 +140,38 @@ assert.deepEqual(historyStep(hist, 0, 1, "draft"), { value: "two", cursor: 1 });
 assert.deepEqual(historyStep(hist, 1, 1, "draft"), { value: "three", cursor: 2 });
 assert.deepEqual(historyStep(hist, 2, 1, "draft"), { value: "draft", cursor: 3 });
 assert.equal(historyStep(hist, len, 1, "draft"), null);
+
+// turnStart / lastTurnDuration: live turn anchors on the in-flight reply, the
+// finished total spans the prompt that started it, trailing idle prompt ignored
+const finishedTurn: OcMessageEntry[] = [
+  { info: { id: "u1", role: "user", time: { created: 100 } }, parts: [] },
+  { info: { id: "a1", role: "assistant", time: { created: 150, completed: 400 } }, parts: [] },
+];
+assert.equal(turnStart(finishedTurn), 100);
+assert.equal(lastTurnDuration(finishedTurn), 300);
+const runningTurn: OcMessageEntry[] = [
+  ...finishedTurn,
+  { info: { id: "u2", role: "user", time: { created: 500 } }, parts: [] },
+  { info: { id: "a2", role: "assistant", time: { created: 520 } }, parts: [] },
+  { info: { id: "a3", role: "assistant", time: { created: 700, completed: 900 } }, parts: [] },
+];
+assert.equal(turnStart(runningTurn), 500);
+assert.equal(lastTurnDuration(runningTurn), 400);
+assert.equal(
+  lastTurnDuration([...finishedTurn, { info: { id: "u3", role: "user", time: { created: 600 } }, parts: [] }]),
+  300,
+);
+assert.equal(turnStart([]), undefined);
+assert.equal(turnStart([{ info: { id: "a0", role: "assistant", time: { created: 1 } }, parts: [] }]), undefined);
+assert.equal(lastTurnDuration([{ info: { id: "a0", role: "assistant" }, parts: [] }]), undefined);
+
+// 2-minute turn across several rounds: start stays on the prompt, total spans all rounds
+const longTask: OcMessageEntry[] = [
+  { info: { id: "u6", role: "user", time: { created: 1_000 } }, parts: [] },
+  { info: { id: "a6", role: "assistant", time: { created: 2_000, completed: 20_000 } }, parts: [] },
+  { info: { id: "a7", role: "assistant", time: { created: 30_000, completed: 121_000 } }, parts: [] },
+];
+assert.equal(turnStart(longTask), 1_000);
+assert.equal(lastTurnDuration(longTask), 120_000);
 
 console.log("opencode-parts: all checks passed");
