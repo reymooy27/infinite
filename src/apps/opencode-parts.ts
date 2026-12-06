@@ -103,6 +103,37 @@ export function extractLastTodos(messages: OcMessageEntry[]): unknown[] | null {
   return null;
 }
 
+export function turnStart(messages: OcMessageEntry[]): number | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const { role, time } = messages[i].info;
+    if (role === "assistant" && time?.created && time.completed == null) return time.created;
+  }
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const { role, time } = messages[i].info;
+    if (role === "user" && time?.created) return time.created;
+  }
+  return undefined;
+}
+
+// Total wall-clock of the last finished turn: its prompt (or reply creation)
+// through the reply's completion. Undefined while a turn is still in flight.
+export function lastTurnDuration(messages: OcMessageEntry[]): number | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const info = messages[i].info;
+    if (info.role !== "assistant" || info.time?.completed == null) continue;
+    for (let j = i - 1; j >= 0; j--) {
+      const prev = messages[j].info;
+      if (prev.role === "user" && prev.time?.created != null) {
+        return Math.max(0, info.time.completed - prev.time.created);
+      }
+    }
+    return info.time.created != null
+      ? Math.max(0, info.time.completed - info.time.created)
+      : undefined;
+  }
+  return undefined;
+}
+
 export interface OcFilePart {
   type: "file";
   mime: string;

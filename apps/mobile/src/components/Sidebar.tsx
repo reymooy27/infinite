@@ -5,6 +5,7 @@ import { Text } from "@/components/Text";
 import { ActivityIndicator, Animated, Dimensions, Easing, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatElapsed, relTime, type OcSession } from "@/agent/opencode";
+import { clearBusySince, markBusySince, useBusySince } from "@/agent/busySince";
 import { opencodeApi } from "@/api/endpoints";
 import { getApiBase } from "@/config";
 import { Spinner } from "@/components/Spinner";
@@ -248,8 +249,9 @@ function ProjectRow({
 }) {
   const [open, setOpen] = useState(active);
   const [sessions, setSessions] = useState<OcSession[] | null>(null);
-  const [busySince, setBusySince] = useState<Record<string, number>>({});
   const [now, setNow] = useState(0);
+  const busySince = useBusySince();
+  const busyRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!open) return;
@@ -269,23 +271,20 @@ function ProjectRow({
   }, [open, project.id]);
 
   useEffect(() => {
-    if (!open) {
-      setBusySince({});
-      return;
-    }
+    if (!open) return;
     let live = true;
     const poll = async () => {
       try {
         const data = await opencodeApi.sessionStatus(project.id);
         if (!live) return;
-        setBusySince((prev) => {
-          const stamp = Date.now();
-          const next: Record<string, number> = {};
-          for (const [sid, st] of Object.entries(data ?? {})) {
-            if (st?.type && st.type !== "idle") next[sid] = prev[sid] ?? stamp;
-          }
-          return next;
-        });
+        const busy = new Set<string>();
+        for (const [sid, st] of Object.entries(data ?? {})) {
+          if (st?.type && st.type !== "idle") busy.add(sid);
+        }
+        for (const sid of busy) markBusySince(sid);
+        for (const s of sessions ?? []) if (!busy.has(s.id)) clearBusySince(s.id);
+        for (const sid of busyRef.current) if (!busy.has(sid)) clearBusySince(sid);
+        busyRef.current = busy;
       } catch {
         /* best-effort */
       }
@@ -296,9 +295,9 @@ function ProjectRow({
       live = false;
       clearInterval(timer);
     };
-  }, [open, project.id]);
+  }, [open, project.id, sessions]);
 
-  const anyBusy = Object.keys(busySince).length > 0;
+  const anyBusy = (sessions ?? []).some((s) => busySince[s.id] != null);
   useEffect(() => {
     if (!open || !anyBusy) return;
     setNow(Date.now());

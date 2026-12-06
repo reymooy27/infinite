@@ -7,7 +7,9 @@ import {
   extractLastTodos,
   FILE_PATH_RE,
   historyStep,
+  lastTurnDuration,
   ocErrorMessage,
+  turnStart,
   upsertInfoIn,
   upsertPartIn,
   type OcMessageEntry,
@@ -138,5 +140,27 @@ assert.deepEqual(historyStep(hist, 0, 1, "draft"), { value: "two", cursor: 1 });
 assert.deepEqual(historyStep(hist, 1, 1, "draft"), { value: "three", cursor: 2 });
 assert.deepEqual(historyStep(hist, 2, 1, "draft"), { value: "draft", cursor: 3 });
 assert.equal(historyStep(hist, len, 1, "draft"), null);
+
+// turnStart / lastTurnDuration: live turn anchors on the in-flight reply, the
+// finished total spans the prompt that started it, trailing idle prompt ignored
+const finishedTurn: OcMessageEntry[] = [
+  { info: { id: "u1", role: "user", time: { created: 100 } }, parts: [] },
+  { info: { id: "a1", role: "assistant", time: { created: 150, completed: 400 } }, parts: [] },
+];
+assert.equal(turnStart(finishedTurn), 100);
+assert.equal(lastTurnDuration(finishedTurn), 300);
+const runningTurn: OcMessageEntry[] = [
+  ...finishedTurn,
+  { info: { id: "u2", role: "user", time: { created: 500 } }, parts: [] },
+  { info: { id: "a2", role: "assistant", time: { created: 520 } }, parts: [] },
+];
+assert.equal(turnStart(runningTurn), 520);
+assert.equal(lastTurnDuration(runningTurn), 300);
+assert.equal(
+  lastTurnDuration([...finishedTurn, { info: { id: "u3", role: "user", time: { created: 600 } }, parts: [] }]),
+  300,
+);
+assert.equal(turnStart([]), undefined);
+assert.equal(lastTurnDuration([{ info: { id: "a0", role: "assistant" }, parts: [] }]), undefined);
 
 console.log("opencode-parts: all checks passed");

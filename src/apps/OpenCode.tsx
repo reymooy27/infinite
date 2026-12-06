@@ -41,7 +41,9 @@ import {
   extractLastTodos,
   FILE_PATH_RE,
   historyStep,
+  lastTurnDuration,
   ocErrorMessage,
+  turnStart,
   upsertInfoIn,
   upsertPartIn,
   type OcMessageEntry,
@@ -866,6 +868,7 @@ export default function OpenCode({
   const [creatingSession, setCreatingSession] = useState(false);
   const [statusLoading, setStatusLoading] = useState(false);
   const [modelsLoading, setModelsLoading] = useState(false);
+  const [now, setNow] = useState(0);
 
   const controllersRef = useRef<Set<AbortController>>(new Set());
   const falseStreakRef = useRef(0);
@@ -900,6 +903,21 @@ export default function OpenCode({
   // assistant without time.completed) stuck forever on aborted turns, and a
   // global sending flag leaked across session switches.
   const activeBusy = sending || (activeSessionId !== null && !!sessionBusy[activeSessionId]);
+
+  const turnStartMs = useMemo(
+    () => (activeBusy ? turnStart(messages) : undefined),
+    [activeBusy, messages],
+  );
+  const lastDuration = useMemo(
+    () => (activeBusy ? undefined : lastTurnDuration(messages)),
+    [activeBusy, messages],
+  );
+  useEffect(() => {
+    if (!activeBusy) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeBusy]);
 
   const track = useCallback((ctrl: AbortController) => {
     controllersRef.current.add(ctrl);
@@ -2117,12 +2135,21 @@ export default function OpenCode({
                 {messages.map((m) => (
                   <MessageRow key={m.info.id} entry={m} />
                 ))}
-                {activeBusy && (
+                {activeBusy ? (
                   <div className="flex items-center gap-2 text-xs text-neutral-500">
                     <Loader2 size={12} className="animate-spin" />{" "}
                     {aborting ? "stopping…" : sending ? "thinking…" : "working…"}
+                    {turnStartMs != null && (
+                      <span className="font-mono text-neutral-600">
+                        {formatDuration(Math.max(0, now - turnStartMs))}
+                      </span>
+                    )}
                   </div>
-                )}
+                ) : lastDuration != null ? (
+                  <div className="text-[11px] text-neutral-600">
+                    done in {formatDuration(lastDuration)}
+                  </div>
+                ) : null}
               </>
             )}
           </div>
