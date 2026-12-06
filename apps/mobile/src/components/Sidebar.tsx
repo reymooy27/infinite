@@ -1,8 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
-import { type Href, usePathname, useRouter } from "expo-router";
+import { type Href, useNavigation, usePathname, useRouter } from "expo-router";
+import type { DrawerContentComponentProps } from "expo-router/drawer";
+import { DrawerActions } from "expo-router/react-navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Text } from "@/components/Text";
-import { ActivityIndicator, Animated, Dimensions, Easing, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatElapsed, relTime, type OcSession } from "@/agent/opencode";
 import { clearBusySince, markBusySince, useBusySince } from "@/agent/busySince";
@@ -10,7 +12,6 @@ import { opencodeApi } from "@/api/endpoints";
 import { getApiBase } from "@/config";
 import { Spinner } from "@/components/Spinner";
 import { useAppStore } from "@/stores/useAppStore";
-import { useUiStore } from "@/stores/useUiStore";
 import { theme } from "@/theme";
 
 type IoniconName = keyof typeof Ionicons.glyphMap;
@@ -36,131 +37,86 @@ const SETTINGS: NavItem = {
 };
 
 export function MenuButton() {
-  const openSidebar = useUiStore((s) => s.openSidebar);
+  const navigation = useNavigation();
   return (
     <Pressable
-      onPress={openSidebar}
+      onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
       hitSlop={12}
       accessibilityRole="button"
       accessibilityLabel="Open navigation menu"
       style={({ pressed }) => [styles.menuBtn, pressed && styles.pressed]}
     >
-      <Ionicons name="menu-outline" size={26} color={theme.fg} />
+      <Ionicons name="menu-outline" size={22} color={theme.fg} />
     </Pressable>
   );
 }
 
-export function Sidebar() {
-  const sidebarOpen = useUiStore((s) => s.sidebarOpen);
-  const closeSidebar = useUiStore((s) => s.closeSidebar);
-  const fetchProjects = useAppStore((s) => s.fetchProjects);
+export function SidebarContent({ navigation }: DrawerContentComponentProps) {
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const [rendered, setRendered] = useState(false);
-  const anim = useRef(new Animated.Value(0)).current;
-  const width = Math.min(300, Dimensions.get("window").width * 0.82);
+  const fetchProjects = useAppStore((s) => s.fetchProjects);
 
   useEffect(() => {
-    if (sidebarOpen) setRendered(true);
-    Animated.timing(anim, {
-      toValue: sidebarOpen ? 1 : 0,
-      duration: sidebarOpen ? 200 : 140,
-      easing: sidebarOpen ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (finished && !sidebarOpen) setRendered(false);
-    });
-  }, [sidebarOpen, anim]);
-
-  useEffect(() => {
-    if (sidebarOpen) void fetchProjects();
-  }, [sidebarOpen, fetchProjects]);
-
-  if (!rendered) return null;
+    void fetchProjects();
+  }, [fetchProjects]);
 
   const isActive = (path: string) =>
     path === "/" ? pathname === "/" : pathname.startsWith(path);
 
   const go = (path: string) => {
-    closeSidebar();
+    navigation.closeDrawer();
     if (!isActive(path)) router.navigate(path as Href);
   };
 
-  const translateX = anim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-width, 0],
-  });
-
   return (
-    <Modal
-      visible
-      transparent
-      animationType="none"
-      statusBarTranslucent
-      onRequestClose={closeSidebar}
+    <View
+      style={[
+        styles.panel,
+        {
+          paddingTop: insets.top + theme.pad,
+          paddingBottom: insets.bottom + theme.pad,
+        },
+      ]}
     >
-      <View style={styles.overlay}>
-        <Animated.View style={[styles.backdrop, { opacity: anim }]}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={closeSidebar}
-            accessibilityRole="button"
-            accessibilityLabel="Close navigation menu"
-          />
-        </Animated.View>
-
-        <Animated.View
-          style={[
-            styles.panel,
-            {
-              width,
-              paddingTop: insets.top + theme.pad,
-              paddingBottom: insets.bottom + theme.pad,
-              transform: [{ translateX }],
-            },
-          ]}
+      <View style={styles.header}>
+        <Pressable
+          onPress={() => navigation.closeDrawer()}
+          hitSlop={12}
+          accessibilityRole="button"
+          accessibilityLabel="Close navigation menu"
+          style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
         >
-          <View style={styles.header}>
-            <Pressable
-              onPress={closeSidebar}
-              hitSlop={12}
-              accessibilityRole="button"
-              accessibilityLabel="Close navigation menu"
-              style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
-            >
-              <Ionicons name="close" size={22} color={theme.fgDim} />
-            </Pressable>
-          </View>
-
-          <ScrollView
-            style={styles.scroll}
-            contentContainerStyle={styles.nav}
-            showsVerticalScrollIndicator={false}
-          >
-            <ProjectsSection
-              onClose={closeSidebar}
-              onManage={() => go("/projects")}
-            />
-          </ScrollView>
-
-          <View style={styles.systemSection}>
-            <Section title="System" items={SYSTEM} isActive={isActive} onPress={go} />
-          </View>
-
-          <View style={styles.footer}>
-            <Row
-              item={SETTINGS}
-              active={isActive(SETTINGS.path)}
-              onPress={() => go(SETTINGS.path)}
-            />
-            <Text style={styles.server} numberOfLines={1}>
-              {getApiBase()}
-            </Text>
-          </View>
-        </Animated.View>
+          <Ionicons name="close" size={22} color={theme.fgDim} />
+        </Pressable>
       </View>
-    </Modal>
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.nav}
+        showsVerticalScrollIndicator={false}
+      >
+        <ProjectsSection
+          onClose={() => navigation.closeDrawer()}
+          onManage={() => go("/projects")}
+        />
+      </ScrollView>
+
+      <View style={styles.systemSection}>
+        <Section title="System" items={SYSTEM} isActive={isActive} onPress={go} />
+      </View>
+
+      <View style={styles.footer}>
+        <Row
+          item={SETTINGS}
+          active={isActive(SETTINGS.path)}
+          onPress={() => go(SETTINGS.path)}
+        />
+        <Text style={styles.server} numberOfLines={1}>
+          {getApiBase()}
+        </Text>
+      </View>
+    </View>
   );
 }
 
@@ -468,18 +424,8 @@ function Row({
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1 },
-  backdrop: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "#000000",
-  },
   panel: {
     flex: 1,
-    maxWidth: 300,
     backgroundColor: theme.bgAlt,
     borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: theme.border,
@@ -626,11 +572,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   menuBtn: {
-    width: 44,
-    height: 44,
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
-    marginLeft: -8,
+    marginLeft: -6,
   },
   pressed: { opacity: 0.6 },
 });

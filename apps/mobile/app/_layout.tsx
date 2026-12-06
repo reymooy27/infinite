@@ -1,10 +1,11 @@
-import { Stack } from "expo-router";
+import { Drawer } from "expo-router/drawer";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ensureNotifications } from "@/agent/notify";
-import { MenuButton, Sidebar } from "@/components/Sidebar";
+import { MenuButton, SidebarContent } from "@/components/Sidebar";
 import { initConfig } from "@/config";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
@@ -34,24 +35,27 @@ export default function RootLayout() {
   if (!fontsLoaded) return null;
 
   return (
-    <SafeAreaProvider>
-      <StatusBar style="light" />
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: theme.bgAlt },
-          headerTintColor: theme.fg,
-          contentStyle: { backgroundColor: theme.bg },
-          headerLeft: () => <MenuButton />,
-        }}
-      >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="monitor" options={{ headerShown: false }} />
-        <Stack.Screen name="docker" options={{ headerShown: false }} />
-        <Stack.Screen name="connections" options={{ title: "Connections" }} />
-        <Stack.Screen name="projects" options={{ title: "Projects" }} />
-        <Stack.Screen name="settings" options={{ title: "Settings" }} />
-      </Stack>
-      <Sidebar />
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <StatusBar style="light" />
+        <Drawer
+          drawerContent={(props) => <SidebarContent {...props} />}
+          screenOptions={{
+            headerStyle: { backgroundColor: theme.bgAlt },
+            headerTintColor: theme.fg,
+            headerLeft: () => <MenuButton />,
+            sceneStyle: { backgroundColor: theme.bg },
+            drawerType: "front",
+          }}
+        >
+          <Drawer.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Drawer.Screen name="monitor" options={{ headerShown: false }} />
+          <Drawer.Screen name="docker" options={{ headerShown: false }} />
+          <Drawer.Screen name="connections" options={{ title: "Connections" }} />
+          <Drawer.Screen name="projects" options={{ title: "Projects" }} />
+          <Drawer.Screen name="settings" options={{ title: "Settings" }} />
+        </Drawer>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
