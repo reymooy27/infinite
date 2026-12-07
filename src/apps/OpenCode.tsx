@@ -961,6 +961,20 @@ export default function OpenCode({
     }
   }, []);
 
+  // A proxied call answers 409 (native) or 502 (host daemon, before its port
+  // is reaped) once the idle reaper has stopped the serve, but the UI can still
+  // think it is running for a few seconds; start it and retry once so a message
+  // after idle-release lands on the first try.
+  const withRestart = async <T,>(run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run();
+    } catch (err) {
+      const status = (err as { status?: number } | null)?.status;
+      if ((status === 409 || status === 502) && (await startServer())) return await run();
+      throw err;
+    }
+  };
+
   const fetchSessions = useCallback(
     async (pid: string): Promise<OcSession[]> => {
       setSessionsLoading(true);
@@ -1649,9 +1663,12 @@ export default function OpenCode({
     setCreatingSession(true);
     const ctrl = track(new AbortController());
     try {
-      const s = await ocReq<OcSession>(
-        `/api/opencode/${encodeURIComponent(projectId)}/proxy/session`,
-        { method: "POST", body: "{}", signal: ctrl.signal },
+      const s = await withRestart(() =>
+        ocReq<OcSession>(`/api/opencode/${encodeURIComponent(projectId)}/proxy/session`, {
+          method: "POST",
+          body: "{}",
+          signal: ctrl.signal,
+        }),
       );
       setSessions((prev) => [s, ...prev]);
       activeSessionIdRef.current = s.id;
@@ -1785,7 +1802,7 @@ export default function OpenCode({
     const ctrl = track(new AbortController());
     const sameSession = () =>
       projectIdRef.current === projectId && activeSessionIdRef.current === sid;
-    try {
+    const deliver = async () => {
       if (cmd) {
         await ocReq(
           `/api/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(sid)}/command`,
@@ -1801,30 +1818,33 @@ export default function OpenCode({
           },
         );
         setFiles([]);
-      } else {
-        const res = await ocReq<OcMessageEntry>(
-          `/api/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(sid)}/message`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              parts: [
-                ...files.map((f) => ({ type: "file", mime: f.mime, filename: f.name, url: f.dataUrl })),
-                ...mentionParts,
-                ...(text ? [{ type: "text", text }] : []),
-              ],
-              agent: mode,
-              ...(selectedModel
-                ? { model: { providerID: selectedModel.providerID, modelID: selectedModel.modelID } }
-                : {}),
-              ...(activeVariant ? { variant: activeVariant } : {}),
-            }),
-            signal: ctrl.signal,
-          },
-        );
-        if (sameSession()) setMessages((prev) => [...prev.filter((m) => m.info.id !== optimisticId), res]);
-        setFiles([]);
-        setMentions([]);
+        return;
       }
+      const res = await ocReq<OcMessageEntry>(
+        `/api/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(sid)}/message`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            parts: [
+              ...files.map((f) => ({ type: "file", mime: f.mime, filename: f.name, url: f.dataUrl })),
+              ...mentionParts,
+              ...(text ? [{ type: "text", text }] : []),
+            ],
+            agent: mode,
+            ...(selectedModel
+              ? { model: { providerID: selectedModel.providerID, modelID: selectedModel.modelID } }
+              : {}),
+            ...(activeVariant ? { variant: activeVariant } : {}),
+          }),
+          signal: ctrl.signal,
+        },
+      );
+      if (sameSession()) setMessages((prev) => [...prev.filter((m) => m.info.id !== optimisticId), res]);
+      setFiles([]);
+      setMentions([]);
+    };
+    try {
+      await withRestart(deliver);
     } catch (err) {
       if (sameSession()) setMessages((prev) => prev.filter((m) => m.info.id !== optimisticId));
       markBusy(sid, false);
