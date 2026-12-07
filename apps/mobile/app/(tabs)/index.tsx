@@ -159,8 +159,8 @@ export default function AgentScreen() {
 
   const activeSession = agent.sessions.find((s) => s.id === agent.activeSessionId);
   const sessionDiffs = useMemo(
-    () => (diffOpen ? collectSessionDiffs(agent.messages) : []),
-    [diffOpen, agent.messages],
+    () => collectSessionDiffs(agent.messages),
+    [agent.messages],
   );
 
   const scrollToLatest = (animated = true) => {
@@ -221,8 +221,20 @@ export default function AgentScreen() {
 
   const headerRight = (
     <View style={styles.headerActions}>
-      <Pressable onPress={() => setDiffOpen(true)} hitSlop={10} accessibilityLabel="Changes">
+      <Pressable
+        onPress={() => setDiffOpen(true)}
+        hitSlop={10}
+        accessibilityLabel="Changes"
+        style={styles.iconBtn}
+      >
         <Ionicons name="git-compare-outline" size={22} color={theme.fg} />
+        {sessionDiffs.length > 0 ? (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>
+              {sessionDiffs.length > 99 ? "99+" : sessionDiffs.length}
+            </Text>
+          </View>
+        ) : null}
       </Pressable>
       <Pressable
         onPress={() => setSheetOpen(true)}
@@ -457,6 +469,20 @@ export default function AgentScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   headerActions: { flexDirection: "row", alignItems: "center", gap: 15 },
+  iconBtn: { position: "relative" },
+  badge: {
+    position: "absolute",
+    top: -5,
+    right: -7,
+    minWidth: 15,
+    height: 15,
+    borderRadius: 8,
+    paddingHorizontal: 3,
+    backgroundColor: theme.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: { color: theme.onPrimary, fontSize: 9, fontWeight: "700" },
   center: {
     flex: 1,
     alignItems: "center",
