@@ -7,6 +7,8 @@ import { useEffect, useRef } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ensureNotifications } from "@/agent/notify";
+import { startKeepAlive } from "@/agent/keepAlive";
+import { useGlobalNotifications } from "@/agent/useGlobalNotifications";
 import { MenuButton, SidebarContent } from "@/components/Sidebar";
 import { initConfig } from "@/config";
 import { useAppStore } from "@/stores/useAppStore";
@@ -17,6 +19,7 @@ export default function RootLayout() {
   const router = useRouter();
   const lastResponse = Notifications.useLastNotificationResponse();
   const handledRef = useRef<string | null>(null);
+  useGlobalNotifications();
 
   const [fontsLoaded] = useFonts([
     {
@@ -34,8 +37,10 @@ export default function RootLayout() {
     void useSettingsStore
       .getState()
       .load()
-      .then(() => {
-        if (useSettingsStore.getState().notify) void ensureNotifications();
+      .then(async () => {
+        if (!useSettingsStore.getState().notify) return;
+        await ensureNotifications();
+        void startKeepAlive();
       });
   }, []);
 

@@ -9,6 +9,7 @@ import {
   setApiBaseOverride,
 } from "@/config";
 import { ensureNotifications } from "@/agent/notify";
+import { startKeepAlive, stopKeepAlive } from "@/agent/keepAlive";
 import {
   TERMINAL_BG_PRESETS,
   useSettingsStore,
@@ -49,6 +50,8 @@ export default function SettingsScreen() {
       return;
     }
     setSetting("notify", on);
+    if (on) void startKeepAlive();
+    else void stopKeepAlive();
   };
 
   return (

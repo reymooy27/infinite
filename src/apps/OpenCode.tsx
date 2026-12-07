@@ -16,11 +16,13 @@ import {
   FileText,
   GitCompare,
   Hammer,
+  HelpCircle,
   ListChecks,
   Loader2,
   MessageSquarePlus,
   Mic,
   Plus,
+  Shield,
   Square,
   SquarePen,
   Trash2,
@@ -836,6 +838,7 @@ export default function OpenCode({
   const [starting, setStarting] = useState(false);
   const [sessions, setSessions] = useState<OcSession[]>([]);
   const [sessionBusy, setSessionBusy] = useState<Record<string, boolean>>({});
+  const [attention, setAttention] = useState<Record<string, "question" | "permission">>({});
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<OcMessageEntry[]>([]);
   const [sendingFor, setSendingFor] = useState<string | null>(null);
@@ -1016,6 +1019,23 @@ export default function OpenCode({
     });
   }, []);
 
+  const setAttentionFor = useCallback(
+    (sid: string, kind: "question" | "permission" | null) => {
+      if (!sid) return;
+      setAttention((prev) => {
+        if (kind === null) {
+          if (!(sid in prev)) return prev;
+          const next = { ...prev };
+          delete next[sid];
+          return next;
+        }
+        if (prev[sid] === kind) return prev;
+        return { ...prev, [sid]: kind };
+      });
+    },
+    [],
+  );
+
   const fetchMessages = useCallback(
     async (pid: string, sid: string): Promise<OcMessageEntry[]> => {
       const ctrl = track(new AbortController());
@@ -1066,6 +1086,7 @@ export default function OpenCode({
     setLoadingHistory(false);
     setSendingFor(null);
     setSessionBusy({});
+    setAttention({});
     setError(null);
     setNotice(null);
     setTodos([]);
@@ -1373,6 +1394,7 @@ export default function OpenCode({
               label,
               detail: patterns.join(" "),
             });
+            setAttentionFor(String(p.sessionID ?? ""), "permission");
             notifyOc(
               "butuh izin",
               `${label}${patterns.length ? ` — ${clip(patterns.join(" "))}` : ""}`,
@@ -1381,10 +1403,12 @@ export default function OpenCode({
           }
         } else if (type === "permission.replied" || type === "permission.v2.replied") {
           setPermission(null);
+          setAttentionFor(String(data.properties?.sessionID ?? ""), null);
         } else if (type === "question.asked" || type === "question.v2.asked") {
           const q = toQuestion(data.properties as { id?: string; sessionID?: string; questions?: unknown });
           if (q) {
             setQuestion(q);
+            setAttentionFor(q.sessionID, "question");
             const first = q.questions.map((x) => x.question).filter(Boolean).join(" | ");
             notifyOc("bertanya", first || "Menunggu jawaban", "opencode-question");
           }
@@ -1395,6 +1419,7 @@ export default function OpenCode({
           type === "question.v2.rejected"
         ) {
           setQuestion(null);
+          setAttentionFor(String(data.properties?.sessionID ?? ""), null);
         }
       };
       es.onerror = () => {
@@ -1410,7 +1435,7 @@ export default function OpenCode({
       if (retryTimer) clearTimeout(retryTimer);
       es?.close();
     };
-  }, [projectId, running, fetchMessages, fetchSessions, markBusy]);
+  }, [projectId, running, fetchMessages, fetchSessions, markBusy, setAttentionFor]);
 
   // Hydrate pending questions by polling GET /question. SSE only delivers
   // questions asked while connected, so a reload, session switch, or SSE gap
@@ -1433,6 +1458,7 @@ export default function OpenCode({
             notifyOc("bertanya", first || "Menunggu jawaban", "opencode-question");
           }
           setQuestion((prev) => prev ?? q);
+          setAttentionFor(q.sessionID, "question");
         }
       } catch {
         // ignore — serve may be mid-restart
@@ -1444,7 +1470,7 @@ export default function OpenCode({
       stopped = true;
       clearInterval(t);
     };
-  }, [projectId, running]);
+  }, [projectId, running, setAttentionFor]);
 
   // Cleanup on unmount: abort in-flight fetches, drop pending debounce.
   useEffect(() => {
@@ -1585,6 +1611,7 @@ export default function OpenCode({
         { method: "DELETE", signal: ctrl.signal },
       );
       setSessions((prev) => prev.filter((x) => x.id !== s.id));
+      setAttentionFor(s.id, null);
       if (activeSessionIdRef.current === s.id) {
         const rest = sessions.filter((x) => x.id !== s.id);
         if (rest[0]) selectSession(rest[0]);
@@ -1830,6 +1857,7 @@ export default function OpenCode({
     if (!projectId || !permission) return;
     const req = permission;
     setPermission(null);
+    setAttentionFor(req.sessionID, null);
     const ctrl = track(new AbortController());
     try {
       await ocReq(
@@ -1849,6 +1877,7 @@ export default function OpenCode({
     const req = question;
     answeredQuestionsRef.current.add(req.requestID);
     setQuestion(null);
+    setAttentionFor(req.sessionID, null);
     const ctrl = track(new AbortController());
     try {
       await ocReq(
@@ -2093,13 +2122,25 @@ export default function OpenCode({
                     className="block min-w-0 flex-1 px-3 py-1.5 text-left cursor-pointer"
                   >
                     <div className="flex items-center gap-1.5">
-                      {sessionBusy[s.id] && (
+                      {attention[s.id] === "question" ? (
+                        <HelpCircle
+                          size={11}
+                          aria-label="Menunggu jawaban"
+                          className="shrink-0 text-amber-400"
+                        />
+                      ) : attention[s.id] === "permission" ? (
+                        <Shield
+                          size={11}
+                          aria-label="Menunggu izin"
+                          className="shrink-0 text-amber-400"
+                        />
+                      ) : sessionBusy[s.id] ? (
                         <Loader2
                           size={11}
                           aria-label="Running"
                           className="shrink-0 animate-spin text-indigo-300"
                         />
-                      )}
+                      ) : null}
                       <span className="truncate text-xs text-neutral-100">
                         {s.title || "Untitled"}
                       </span>
