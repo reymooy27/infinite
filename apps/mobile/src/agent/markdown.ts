@@ -12,10 +12,11 @@ export type MdBlock =
   | { type: "bullet"; text: string }
   | { type: "ordered"; num: string; text: string }
   | { type: "quote"; text: string }
+  | { type: "table"; header: string[]; rows: string[][] }
   | { type: "paragraph"; text: string };
 
 const INLINE_RE =
-  /(\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*|_[^_\n]+_|`[^`]+`|~~[^~]+~~|\[[^\]]+\]\([^)\s]+\))/g;
+  /(\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*|_[^_\n]+_|`[^`]+`|~~[^~]+~~|\[[^\]]+\]\([^)\s]+\)|https?:\/\/[^\s<>()\[\]"']+)/g;
 
 export function parseInline(text: string): InlineNode[] {
   const out: InlineNode[] = [];
@@ -36,6 +37,12 @@ export function parseInline(text: string): InlineNode[] {
       const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(tok);
       if (link) out.push({ kind: "link", text: link[1], url: link[2] });
       else out.push({ kind: "text", text: tok });
+    } else if (tok.startsWith("http")) {
+      const url = tok.replace(/[.,;:!?]+$/, "");
+      out.push({ kind: "link", text: url, url });
+      if (url.length < tok.length) {
+        out.push({ kind: "text", text: tok.slice(url.length) });
+      }
     } else {
       out.push({ kind: "italic", text: tok.slice(1, -1) });
     }
@@ -50,6 +57,14 @@ const HEADING_RE = /^(#{1,6})\s+(.*)$/;
 const BULLET_RE = /^\s*[-*+]\s+(.*)$/;
 const ORDERED_RE = /^\s*(\d+)[.)]\s+(.*)$/;
 const QUOTE_RE = /^\s*>\s?(.*)$/;
+const TABLE_SEP_RE = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
+
+function splitRow(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|")) s = s.slice(0, -1);
+  return s.split("|").map((c) => c.trim());
+}
 
 function isBlockStart(line: string): boolean {
   return (
@@ -106,6 +121,18 @@ export function parseMarkdown(src: string): MdBlock[] {
     if (quote) {
       blocks.push({ type: "quote", text: quote[1] });
       i++;
+      continue;
+    }
+    // ponytail: GFM tables need a blank line before them; no escaped-pipe (\|)
+    if (line.includes("|") && i + 1 < lines.length && TABLE_SEP_RE.test(lines[i + 1])) {
+      const header = splitRow(line);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+        rows.push(splitRow(lines[i]));
+        i++;
+      }
+      blocks.push({ type: "table", header, rows });
       continue;
     }
     const para = [line];
