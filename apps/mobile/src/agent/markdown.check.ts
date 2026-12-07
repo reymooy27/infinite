@@ -23,4 +23,21 @@ assert.equal(code.type === "code" && code.text, "const x = 1;");
 const unclosed = parseMarkdown("```\nstill code");
 assert.equal(unclosed[0].type === "code" && unclosed[0].text, "still code");
 
+const table = parseMarkdown("| Name | Value |\n| --- | --- |\n| a | 1 |\n| b | 2 |");
+assert.equal(table[0].type, "table");
+if (table[0].type === "table") {
+  assert.deepEqual(table[0].header, ["Name", "Value"]);
+  assert.equal(table[0].rows.length, 2);
+  assert.deepEqual(table[0].rows[1], ["b", "2"]);
+}
+
+const auto = parseInline("see https://example.com/a_b, ok");
+assert.deepEqual(auto[1], {
+  kind: "link",
+  text: "https://example.com/a_b",
+  url: "https://example.com/a_b",
+});
+assert.deepEqual(auto[2], { kind: "text", text: "," });
+assert.deepEqual(auto[3], { kind: "text", text: " ok" });
+
 console.log("markdown.check: ok");

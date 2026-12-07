@@ -161,6 +161,52 @@ export function Markdown({
             </View>
           );
         }
+        if (b.type === "table") {
+          const colW = (j: number) => {
+            const lens = [
+              b.header[j]?.length ?? 0,
+              ...b.rows.map((r) => r[j]?.length ?? 0),
+            ];
+            return Math.min(240, Math.max(72, Math.max(...lens) * 7 + 20));
+          };
+          return (
+            <View key={i} style={styles.table}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View>
+                  <View style={[styles.tr, styles.thead]}>
+                    {b.header.map((c, j) => (
+                      <View key={j} style={[styles.tc, { width: colW(j) }]}>
+                        <Text
+                          selectable
+                          style={[styles.th, { fontSize: scale(12), lineHeight: scale(17) }]}
+                        >
+                          {renderInline(parseInline(c), color, onOpenFile, scale)}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                  {b.rows.map((row, r) => (
+                    <View key={r} style={[styles.tr, r > 0 && styles.rowLine]}>
+                      {row.map((c, j) => (
+                        <View
+                          key={j}
+                          style={[styles.tc, { width: colW(j) }, j > 0 && styles.tcLine]}
+                        >
+                          <Text
+                            selectable
+                            style={[styles.td, { fontSize: scale(12), lineHeight: scale(17) }]}
+                          >
+                            {renderInline(parseInline(c), color, onOpenFile, scale)}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ))}
+                </View>
+              </ScrollView>
+            </View>
+          );
+        }
         return (
           <Text
             key={i}
@@ -207,6 +253,19 @@ const styles = StyleSheet.create({
     paddingLeft: 10,
   },
   quoteText: { color: theme.fgDim, fontSize: 14, lineHeight: 20, fontStyle: "italic" },
+  table: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+    borderRadius: 8,
+    overflow: "hidden",
+  },
+  tr: { flexDirection: "row" },
+  thead: { backgroundColor: "#1b1b1b" },
+  rowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
+  tc: { paddingHorizontal: 8, paddingVertical: 6 },
+  tcLine: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: theme.border },
+  th: { fontWeight: "600", color: theme.fg },
+  td: { color: theme.fg },
   code: {
     backgroundColor: "#111111",
     borderWidth: StyleSheet.hairlineWidth,
