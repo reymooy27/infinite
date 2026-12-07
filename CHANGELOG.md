@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.15.0](https://github.com/reymooy27/infinite/compare/infinite-v1.14.0...infinite-v1.15.0) (2026-12-07)
+
+
+### Features
+
+* cross-project notifications + sidebar flags ([9b0c30c](https://github.com/reymooy27/infinite/commit/9b0c30c20dcebcc0610600ae5a8d4badbf09d967))
+* cross-project notifications + sidebar flags ([ba59803](https://github.com/reymooy27/infinite/commit/ba59803366cf3fae2cbb8d2fca8ee083f86c933c))
+* **mobile:** file-count badge on changes icon ([d49c040](https://github.com/reymooy27/infinite/commit/d49c04076020f65b317d06e37802a13b3e494a92))
+* **mobile:** file-count badge on changes icon ([a8c0a85](https://github.com/reymooy27/infinite/commit/a8c0a85f3526088ad65529e40e8a68639d5cd05d))
+* **mobile:** session open + empty project states ([0ac7e63](https://github.com/reymooy27/infinite/commit/0ac7e630704a2fc794bc4140b76512974226cdf1))
+* **mobile:** session open + empty project states ([399df8e](https://github.com/reymooy27/infinite/commit/399df8efcf9980881072e36212f24946df43b804))
+* **mobile:** tap notification opens its session ([790d244](https://github.com/reymooy27/infinite/commit/790d244bef27989c277c173ddfc8325268d7ea7d))
+
+
+### Bug Fixes
+
+* **mobile:** render tables and clickable links ([3832f9c](https://github.com/reymooy27/infinite/commit/3832f9cc84ac3b396f5669ace532f5a0ea4a0f4f))
+* **mobile:** render tables and clickable links ([7e93fd4](https://github.com/reymooy27/infinite/commit/7e93fd406a83a325ae8405bab140b9af9b0c5f4a))
+
 ## [1.14.0](https://github.com/reymooy27/infinite/compare/infinite-v1.13.0...infinite-v1.14.0) (2026-12-06)
 
 
