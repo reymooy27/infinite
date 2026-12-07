@@ -561,6 +561,11 @@ per project — a full chat UI over the opencode HTTP API:
 - **Chat font size** — adjustable in Settings → Terminal (10–24px)
 - **New terminal** — opens a saved SSH connection in the workspace without
   leaving the agent session
+- **Idle release** — an `opencode serve` with no session busy for 10 minutes is
+  shut down to free RAM, then re-spawned on the next message; opencode persists
+  sessions per directory, so the conversation resumes. Tune with
+  `OPENCODE_IDLE_TIMEOUT_MS` (ms, `0` disables). Under the host daemon path
+  (Docker) set it in `~/.config/infinite/opencode-hostd.env` instead.
 
 #### Host setup
 
