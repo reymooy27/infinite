@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import EventSource from "react-native-sse";
 import { opencodeApi } from "@/api/endpoints";
+import { ApiError } from "@/api/client";
 import {
   appendDeltaIn,
   buildModelCatalog,
@@ -146,6 +147,26 @@ export function useAgent(projectId: string | null) {
     }
   }, []);
 
+  // After idle-release the serve is down but `running` can lag a few seconds;
+  // a proxied call then answers 409/502 — start it and retry once.
+  const withRestart = useCallback(
+    async <T,>(run: () => Promise<T>): Promise<T> => {
+      try {
+        return await run();
+      } catch (e) {
+        if (
+          e instanceof ApiError &&
+          (e.status === 409 || e.status === 502) &&
+          (await startServer())
+        ) {
+          return await run();
+        }
+        throw e;
+      }
+    },
+    [startServer],
+  );
+
   // Manual retry for a stuck/errored agent (e.g. a transient "Network request
   // failed"): re-check status, then refetch sessions/history or restart serve.
   const refresh = useCallback(async () => {
@@ -194,7 +215,7 @@ export function useAgent(projectId: string | null) {
     const pid = projectRef.current;
     if (!pid) return null;
     try {
-      const session = await opencodeApi.createSession(pid);
+      const session = await withRestart(() => opencodeApi.createSession(pid));
       if (projectRef.current !== pid) return null;
       setSessions((prev) => [session, ...prev.filter((s) => s.id !== session.id)]);
       selectSession(session.id);
@@ -203,7 +224,7 @@ export function useAgent(projectId: string | null) {
       setError(ocErrorText(e));
       return null;
     }
-  }, [selectSession]);
+  }, [selectSession, withRestart]);
 
   const deleteSession = useCallback(async (id: string) => {
     const pid = projectRef.current;
@@ -279,7 +300,7 @@ export function useAgent(projectId: string | null) {
 
       const sameSession = () =>
         projectRef.current === pid && activeRef.current === sid;
-      try {
+      const deliver = async () => {
         if (cmd) {
           await opencodeApi.sendCommand(pid, sid, {
             command: cmd.name,
@@ -287,32 +308,35 @@ export function useAgent(projectId: string | null) {
             ...(selectedModel ? { model: selectedModel.label } : {}),
             ...(variant ? { variant } : {}),
           });
-        } else {
-          const res = await opencodeApi.sendMessage(pid, sid, {
-            parts: [
-              ...mentionParts,
-              ...(text ? [{ type: "text", text }] : []),
-            ],
-            agent: mode,
-            ...(selectedModel
-              ? {
-                  model: {
-                    providerID: selectedModel.providerID,
-                    modelID: selectedModel.modelID,
-                  },
-                }
-              : {}),
-            ...(variant ? { variant } : {}),
-          });
-          if (sameSession()) {
-            setMessages((prev) => [
-              ...prev.filter(
-                (m) => m.info.id !== optimisticId && m.info.id !== res.info.id,
-              ),
-              res,
-            ]);
-          }
+          return;
         }
+        const res = await opencodeApi.sendMessage(pid, sid, {
+          parts: [
+            ...mentionParts,
+            ...(text ? [{ type: "text", text }] : []),
+          ],
+          agent: mode,
+          ...(selectedModel
+            ? {
+                model: {
+                  providerID: selectedModel.providerID,
+                  modelID: selectedModel.modelID,
+                },
+              }
+            : {}),
+          ...(variant ? { variant } : {}),
+        });
+        if (sameSession()) {
+          setMessages((prev) => [
+            ...prev.filter(
+              (m) => m.info.id !== optimisticId && m.info.id !== res.info.id,
+            ),
+            res,
+          ]);
+        }
+      };
+      try {
+        await withRestart(deliver);
       } catch (e) {
         if (sameSession()) {
           setMessages((prev) => prev.filter((m) => m.info.id !== optimisticId));
@@ -328,6 +352,7 @@ export function useAgent(projectId: string | null) {
     [
       running,
       startServer,
+      withRestart,
       createSession,
       markBusy,
       fetchMessages,
