@@ -46,6 +46,7 @@ export default function FilesScreen() {
 
   const [mode, setMode] = useState<Mode>("upload");
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
   const [selected, setSelected] = useState<PickedFile[]>([]);
   const [destPath, setDestPath] = useState("./");
   const [pathInput, setPathInput] = useState(".");
@@ -315,47 +316,16 @@ export default function FilesScreen() {
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
         {mode === "download" ? (
-          <View style={styles.queueCard}>
-            <View style={styles.cardHead}>
-              <Text style={styles.cardTitle}>Queue ({queue.length})</Text>
-              {queue.length > 0 ? (
-                <Pressable
-                  onPress={() => setQueue([])}
-                  hitSlop={8}
-                  accessibilityLabel="Clear queue"
-                  style={styles.clearBtn}
-                >
-                  <Text style={styles.clearText}>Clear</Text>
-                </Pressable>
-              ) : null}
-            </View>
-            {queue.length === 0 ? (
-              <Text style={styles.dim}>Select files or folders above.</Text>
-            ) : (
-              <ScrollView
-                style={styles.queueList}
-                nestedScrollEnabled
-                keyboardShouldPersistTaps="handled"
-              >
-                {queue.map((p) => (
-                  <View key={p} style={styles.row}>
-                    <Text style={styles.rowName} numberOfLines={1}>
-                      {p}
-                    </Text>
-                    <Pressable
-                      onPress={() => removeFromQueue(p)}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Remove ${p}`}
-                      style={styles.addBtn}
-                    >
-                      <Ionicons name="close" size={15} color={theme.fgDim} />
-                    </Pressable>
-                  </View>
-                ))}
-              </ScrollView>
-            )}
-          </View>
+          <Pressable
+            onPress={() => setQueueOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Download queue, ${queue.length} items`}
+            style={({ pressed }) => [styles.queueBtn, pressed && styles.pressed]}
+          >
+            <Ionicons name="list-outline" size={16} color={theme.accent} />
+            <Text style={styles.queueBtnText}>Queue ({queue.length})</Text>
+            <Ionicons name="chevron-up" size={16} color={theme.fgDim} />
+          </Pressable>
         ) : null}
 
         {busy || transfer.progress ? (
@@ -417,6 +387,54 @@ export default function FilesScreen() {
               </Pressable>
             );
           })}
+        </View>
+      </Sheet>
+
+      <Sheet visible={queueOpen} onClose={() => setQueueOpen(false)} detents={[0.5, 0.9]}>
+        <View style={styles.sheetPad}>
+          <View style={styles.cardHead}>
+            <Text style={styles.cardTitle}>
+              Download queue ({queue.length})
+            </Text>
+            {queue.length > 0 ? (
+              <Pressable
+                onPress={() => setQueue([])}
+                hitSlop={8}
+                accessibilityLabel="Clear queue"
+                style={styles.clearBtn}
+              >
+                <Text style={styles.clearText}>Clear</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {queue.length === 0 ? (
+            <Text style={styles.dim}>
+              No items queued. Select files or folders from the browser.
+            </Text>
+          ) : (
+            <ScrollView
+              style={styles.queueList}
+              contentContainerStyle={styles.queueListContent}
+              nestedScrollEnabled
+            >
+              {queue.map((p) => (
+                <View key={p} style={styles.row}>
+                  <Text style={styles.rowName} numberOfLines={1}>
+                    {p}
+                  </Text>
+                  <Pressable
+                    onPress={() => removeFromQueue(p)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${p}`}
+                    style={styles.addBtn}
+                  >
+                    <Ionicons name="close" size={15} color={theme.fgDim} />
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
+          )}
         </View>
       </Sheet>
     </Screen>
@@ -495,15 +513,20 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     gap: 8,
   },
-  queueCard: {
+  queueBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: theme.radius,
     borderWidth: 1,
     borderColor: theme.border,
-    borderRadius: theme.radius,
     backgroundColor: theme.bg,
-    padding: 10,
-    gap: 6,
   },
-  queueList: { maxHeight: 140 },
+  queueBtnText: { color: theme.fg, fontWeight: "600", flex: 1 },
+  queueList: { flexGrow: 0 },
+  queueListContent: { gap: 2 },
   body: { padding: theme.pad, gap: 12, paddingBottom: 40 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 },
   emptyText: { color: theme.fgDim, textAlign: "center" },
