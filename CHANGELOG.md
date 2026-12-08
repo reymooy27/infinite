@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.15.1](https://github.com/reymooy27/infinite/compare/infinite-v1.15.0...infinite-v1.15.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **mobile:** commit details as scrollable sheet ([0017752](https://github.com/reymooy27/infinite/commit/00177524fa61dc107dd23c2899752e6476333fb9))
+* **mobile:** commit details as scrollable sheet ([74c5de7](https://github.com/reymooy27/infinite/commit/74c5de70234da29bc3c7d11cc381a2f8e85ccb8c))
+
 ## [1.15.0](https://github.com/reymooy27/infinite/compare/infinite-v1.14.0...infinite-v1.15.0) (2026-12-07)
 
 
