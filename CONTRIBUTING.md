@@ -69,7 +69,7 @@ openssl rand -hex 32
 ### 5. Initialize the Database
 
 ```bash
-npm run db:push
+npm run db:deploy
 ```
 
 ### 6. Run the App

@@ -382,8 +382,9 @@ docker compose up -d --build
 
 Open: <http://localhost:9871>
 
-The server container runs `prisma db push` on first start to create the
-SQLite schema automatically. No manual database setup needed.
+The server container runs `prisma migrate deploy` on start to apply the
+committed migrations and create/upgrade the SQLite schema automatically. No
+manual database setup needed.
 
 ### 3. Verify
 
@@ -474,16 +475,20 @@ Variable reference:
 ### 2. Set up the database
 
 Infinite uses a local SQLite file (default `./infinite.db`, created next to
-the Prisma schema). No external database server is required — `npm run
-db:push` below creates the schema automatically. To use a different location,
-set `DATABASE_URL=file:/path/to/infinite.db` in `.env`.
+the Prisma schema). No external database server is required — the committed
+migrations create the schema. To use a different location, set
+`DATABASE_URL=file:/path/to/infinite.db` in `.env`.
 
-### 3. Install dependencies and push the schema
+### 3. Install dependencies and apply migrations
 
 ```bash
 npm install
-npm run db:push
+npm run db:deploy
 ```
+
+After editing `server/prisma/schema.prisma`, run `npm run db:migrate` to
+generate a new migration and commit it — production applies migrations
+(`db:deploy`), not `db push`.
 
 `npm install` also runs `patch-package` and `prisma generate` via
 `postinstall`, so you don't need to run them manually.
@@ -735,7 +740,7 @@ npm run dev
 npm run build
 npm run start
 npm run lint
-npm run db:push
+npm run db:deploy
 npm run db:migrate
 npm run db:studio
 npm run setup:opencode   # optional: one-time OpenCode host daemon setup
