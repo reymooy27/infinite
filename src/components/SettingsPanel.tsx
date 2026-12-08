@@ -62,7 +62,9 @@ function ToggleRow({
 export default function SettingsPanel({
   currentPage,
   onOpenTerminal,
+  onOpenTransfer,
   onOpenSection,
+  transferRequest,
 }: SettingsPanelProps) {
   const showTerminalShortcuts = useSettingsStore(
     (s) => s.showTerminalShortcuts,
