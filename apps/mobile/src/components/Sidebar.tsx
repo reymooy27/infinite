@@ -467,7 +467,7 @@ function Row({
     >
       <Ionicons
         name={item.icon}
-        size={20}
+        size={18}
         color={active ? theme.accent : theme.fgDim}
       />
       <Text style={[styles.rowLabel, active && styles.rowLabelActive]}>
@@ -500,9 +500,9 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius,
   },
   scroll: { flex: 1 },
-  nav: { gap: 20, paddingBottom: 8 },
-  systemSection: { paddingTop: 16, paddingBottom: 8 },
-  section: { gap: 8 },
+  nav: { gap: 14, paddingBottom: 6 },
+  systemSection: { paddingTop: 8, paddingBottom: 4 },
+  section: { gap: 6 },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -530,18 +530,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  sectionItems: { gap: 4 },
+  sectionItems: { gap: 2 },
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    minHeight: 48,
-    paddingHorizontal: 12,
+    gap: 10,
+    minHeight: 44,
+    paddingHorizontal: 10,
     borderRadius: theme.radius,
   },
   rowActive: { backgroundColor: `${theme.accent}1f` },
   rowPressed: { backgroundColor: theme.bgElevated },
-  rowLabel: { color: theme.fg, fontSize: 15, flex: 1 },
+  rowLabel: { color: theme.fg, fontSize: 14, flex: 1 },
   rowLabelActive: { color: theme.accent, fontWeight: "600" },
   activeDot: {
     width: 6,
@@ -617,8 +617,8 @@ const styles = StyleSheet.create({
   footer: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: theme.border,
-    paddingTop: 10,
-    gap: 8,
+    paddingTop: 6,
+    gap: 4,
   },
   server: {
     color: theme.fgDim,
