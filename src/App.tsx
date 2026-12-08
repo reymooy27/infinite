@@ -1,51 +1,30 @@
 // @ts-nocheck
-import { useEffect, useRef, useState } from "react";
-import registry from "@/apps/registry";
-import Canvas from "@/components/Canvas";
-import Dock from "@/components/Dock";
+import { useEffect, useState } from "react";
 import DockerPanel from "@/components/DockerPanel";
 import SysMonPanel from "@/components/SysMonPanel";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import FocusModeLayout from "@/components/FocusModeLayout";
-import GitPanel from "@/components/GitPanel";
-import CodeEditorPanel from "@/components/CodeEditorPanel";
 import NavigationBlockModal from "@/components/NavigationBlockModal";
-import NavigationIndicator from "@/components/NavigationIndicator";
 import Sidebar from "@/components/Sidebar";
 import SettingsSidebar from "@/components/SettingsSidebar";
 import ProjectSwitcher from "@/components/ProjectSwitcher";
-import WindowFrame from "@/components/WindowFrame";
-import { getVisibleSSHWindows } from "@/lib/sshWindowNavigation";
 import { useNavigationBlockStore } from "@/stores/useNavigationBlockStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { useTerminalSessionStore } from "@/stores/useTerminalSessionStore";
 import { useWindowStore } from "@/stores/useWindowStore";
 import { useProjectStore } from "@/stores/useProjectStore";
-import { useSSHStore } from "@/stores/useSSHStore";
-import { canvasTransform } from "@/lib/canvasTransform";
-import { getSSHMetadata } from "@/types";
+import { useFileTransferStore } from "@/stores/useFileTransferStore";
 
 export default function App() {
   const { block, unblock } = useNavigationBlockStore();
   const windows = useWindowStore((s) => s.windows);
-  const focusTargetId = useWindowStore((s) => s.focusTargetId);
   const fetchProjects = useProjectStore((s) => s.fetchProjects);
-  const activeProjectId = useProjectStore((s) => s.activeProjectId);
-  const activeProjectConnectionId = useProjectStore((s) => {
-    const project = s.projects.find((entry) => entry.id === s.activeProjectId);
-    return project?.connectionId ?? undefined;
-  });
-  const sshConnections = useSSHStore((s) => s.connections);
-  const fetchConnections = useSSHStore((s) => s.fetchConnections);
   const bgColor = useSettingsStore((s) => s.bgColor);
-  const focusMode = useSettingsStore((s) => s.focusMode);
-  const focusModeWindowId = useSettingsStore((s) => s.focusModeWindowId);
+  const transferRequest = useFileTransferStore((s) => s.request);
+  const clearTransferRequest = useFileTransferStore((s) => s.clearRequest);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pendingSection, setPendingSection] = useState<string | null>(null);
-  const savedTransformRef = useRef<{ x: number; y: number; scale: number } | null>(null);
-  const prevFocusModeRef = useRef(focusMode);
   const openSection = (section: string) => {
     if (section === "settings") {
       setPendingSection(null);
@@ -54,28 +33,6 @@ export default function App() {
     }
     setPendingSection(section);
   };
-  const visibleSSHWindows = getVisibleSSHWindows(windows);
-  const activeSSHWindow =
-    visibleSSHWindows.find((win) => win.id === focusTargetId) ??
-    visibleSSHWindows[0] ??
-    null;
-  const activeSSHMetadata = activeSSHWindow ? getSSHMetadata(activeSSHWindow) : null;
-  const activeSSHTab =
-    activeSSHMetadata?.tabs.find((tab) => tab.id === activeSSHMetadata.activeTabId) ??
-    activeSSHMetadata?.tabs[0] ??
-    null;
-  const gitConnectionId =
-    activeSSHTab?.connectionId ??
-    (activeSSHWindow?.metadata?.connectionId as number | undefined) ??
-    activeProjectConnectionId ??
-    (sshConnections.length === 1 ? sshConnections[0].id : undefined);
-  const gitSessionId =
-    activeSSHWindow && activeSSHTab
-      ? `${activeSSHWindow.id}-${activeSSHTab.id}`
-      : "";
-  const gitDirectory = useTerminalSessionStore(
-    (s) => (gitSessionId ? s.terminalCwds[gitSessionId] : undefined),
-  );
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
@@ -95,9 +52,11 @@ export default function App() {
     fetchProjects();
   }, [fetchProjects]);
 
+  // A terminal header upload/download button (or any caller) raises a transfer
+  // request; open Settings so the File Transfer page can service it.
   useEffect(() => {
-    void fetchConnections();
-  }, [fetchConnections]);
+    if (transferRequest) setSettingsOpen(true);
+  }, [transferRequest]);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -137,59 +96,6 @@ export default function App() {
     document.body.style.backgroundColor = bgColor;
   }, [bgColor]);
 
-  // Save/restore canvas transform when toggling focus mode
-  useEffect(() => {
-    const wasInFocus = prevFocusModeRef.current;
-    prevFocusModeRef.current = focusMode;
-
-    if (!wasInFocus && focusMode) {
-      // Entering focus mode — save current canvas transform
-      const state = canvasTransform.getState();
-      if (state?.scale != null && state.positionX != null && state.positionY != null) {
-        savedTransformRef.current = {
-          x: state.positionX,
-          y: state.positionY,
-          scale: state.scale,
-        };
-      }
-    } else if (wasInFocus && !focusMode) {
-      // Exiting focus mode — restore exact canvas viewport from before focus mode.
-      const saved = savedTransformRef.current;
-      const state = useWindowStore.getState();
-      const activeFocusWindow = focusModeWindowId
-        ? state.windows.find((w) => w.id === focusModeWindowId)
-        : null;
-      const visibleWindows = state.windows.filter(
-        (w) => !w.minimized && !w.maximized,
-      );
-      if (activeFocusWindow) state.focusWindow(activeFocusWindow.id);
-      const restore = () => {
-        const inst = canvasTransform.getInstance();
-
-        if (!inst) return false;
-        if (saved) {
-          return canvasTransform.applyTransform(inst, saved.x, saved.y, saved.scale);
-        }
-        if (activeFocusWindow) {
-          return canvasTransform.centerOnWindow(activeFocusWindow);
-        }
-        if (visibleWindows.length > 0) {
-          canvasTransform.fitToWindows(visibleWindows);
-          return true;
-        }
-        return false;
-      };
-      // Retry until Canvas is mounted and instance is ready
-      let attempts = 0;
-      const tryRestore = () => {
-        if (restore() || attempts++ > 30) return;
-        requestAnimationFrame(tryRestore);
-      };
-      requestAnimationFrame(tryRestore);
-      savedTransformRef.current = null;
-    }
-  }, [focusMode, focusModeWindowId]);
-
   // Keyboard shortcuts
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -197,9 +103,6 @@ export default function App() {
         if (e.key === "p" || e.key === "P") {
           e.preventDefault();
           setSwitcherOpen((prev) => !prev);
-        } else if (e.key === "f" || e.key === "F") {
-          e.preventDefault();
-          useSettingsStore.getState().setFocusMode(!useSettingsStore.getState().focusMode);
         }
       }
     };
@@ -218,7 +121,7 @@ export default function App() {
             <div className="text-sm text-neutral-400 space-y-2 text-left">
               <p>• <strong className="text-neutral-200">OpenCode</strong> is your primary workspace and starts with the active project</p>
               <p>• <strong className="text-neutral-200">Workspace panels</strong> — switch Agent, Terminal, Git, and Code from the panel bar</p>
-              <p>• <strong className="text-neutral-200">Canvas</strong> — switch to the spatial workspace with Cmd/Ctrl+Shift+F</p>
+              <p>• <strong className="text-neutral-200">Settings</strong> — file transfer, terminal options, and notifications</p>
             </div>
             <button
               onClick={() => { setShowOnboarding(false); localStorage.setItem("infinite-onboarded", "1"); }}
@@ -229,84 +132,13 @@ export default function App() {
           </div>
         </div>
       )}
-      {focusMode ? (
-        <FocusModeLayout
-          switcherOpen={switcherOpen}
-          setSwitcherOpen={setSwitcherOpen}
-          settingsOpen={settingsOpen}
-          onSettingsOpenChange={setSettingsOpen}
-          onOpenSection={openSection}
-        />
-      ) : (
-        <>
-          <Canvas>
-            {windows
-              .filter((w) => !w.minimized && !w.maximized)
-              .map((win) => {
-                const app = registry[win.appId];
-                if (!app) return null;
-                const AppComponent = app.component;
-                return (
-                  <WindowFrame
-                    key={win.id}
-                    id={win.id}
-                    title={(win.metadata?.title as string) || app.title}
-                    defaultX={win.x}
-                    defaultY={win.y}
-                    defaultWidth={app.defaultWidth}
-                    defaultHeight={app.defaultHeight}
-                  >
-                    <AppComponent
-                      connectionId={win.metadata?.connectionId as number}
-                      windowId={win.id}
-                    />
-                  </WindowFrame>
-                );
-              })}
-          </Canvas>
-          {windows
-            .filter((w) => !w.minimized && w.maximized)
-            .map((win) => {
-              const app = registry[win.appId];
-              if (!app) return null;
-              const AppComponent = app.component;
-              return (
-                <WindowFrame
-                  key={win.id}
-                  id={win.id}
-                  title={(win.metadata?.title as string) || app.title}
-                  defaultX={win.x}
-                  defaultY={win.y}
-                  defaultWidth={app.defaultWidth}
-                  defaultHeight={app.defaultHeight}
-                >
-                  <AppComponent
-                    key={`${win.id}-${win.maximized}`}
-                    connectionId={win.metadata?.connectionId as number}
-                    windowId={win.id}
-                  />
-                </WindowFrame>
-              );
-            })}
-          <NavigationIndicator />
-          <ProjectSwitcher
-            isOpen={switcherOpen}
-            onOpenChange={setSwitcherOpen}
-            onOpenSection={openSection}
-          />
-          <Dock />
-          <GitPanel
-            projectId={activeProjectId}
-            connectionId={gitConnectionId}
-            directory={gitDirectory}
-          />
-          <CodeEditorPanel
-            projectId={activeProjectId}
-            connectionId={gitConnectionId}
-            directory={gitDirectory}
-          />
-        </>
-      )}
+      <FocusModeLayout
+        switcherOpen={switcherOpen}
+        setSwitcherOpen={setSwitcherOpen}
+        settingsOpen={settingsOpen}
+        onSettingsOpenChange={setSettingsOpen}
+        onOpenSection={openSection}
+      />
       <DockerPanel />
       <SysMonPanel />
       <Sidebar
@@ -316,6 +148,8 @@ export default function App() {
       <SettingsSidebar
         isOpen={settingsOpen}
         onOpenChange={setSettingsOpen}
+        transferRequest={transferRequest}
+        onTransferConsumed={clearTransferRequest}
         onOpenSection={(section) => {
           setSettingsOpen(false);
           openSection(section);

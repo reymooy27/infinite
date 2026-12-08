@@ -13,7 +13,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, InputHTMLAttributes } from "react";
 import { buildWsUrl } from "@/lib/ws";
-import { useWindowStore } from "@/stores/useWindowStore";
 
 function formatSize(bytes: number): string {
   if (bytes === 0) return "0 B";
@@ -62,18 +61,15 @@ type DirectoryInputProps = InputHTMLAttributes<HTMLInputElement> & {
   directory?: string;
 };
 
-export default function FileTransferWindow({ windowId }: { windowId?: string }) {
-  const closeWindow = useWindowStore((s) => s.closeWindow);
-  const metadata = useWindowStore((s) => s.windows.find((w) => w.id === windowId)?.metadata);
-
-  const initialMode: TransferMode = metadata?.mode === "download" ? "download" : "upload";
-  const connectionId = typeof metadata?.connectionId === "number" ? metadata.connectionId : null;
-  const connectionName = typeof metadata?.connectionName === "string" ? metadata.connectionName : "SSH Session";
-  const connection = useMemo(
-    () => (connectionId === null ? null : { id: connectionId, name: connectionName }),
-    [connectionId, connectionName],
-  );
-
+export default function FileTransferPanel({
+  connection,
+  initialMode = "upload",
+  onRequestConnection,
+}: {
+  connection: { id: number; name: string } | null;
+  initialMode?: TransferMode;
+  onRequestConnection?: () => void;
+}) {
   const [viewMode, setViewMode] = useState<TransferMode>(initialMode);
   const isUpload = viewMode === "upload";
 
@@ -482,8 +478,10 @@ export default function FileTransferWindow({ windowId }: { windowId?: string }) 
   const handleCancel = useCallback(() => {
     wsRef.current?.close();
     browserWsRef.current?.close();
-    if (windowId) closeWindow(windowId);
-  }, [closeWindow, windowId]);
+    setProgress(null);
+    setErrorMessage("");
+    setStatus("input");
+  }, []);
 
   const handleModeSwitch = useCallback((nextMode: TransferMode) => {
     if (status === "connecting" || status === "transferring" || nextMode === viewMode) return;
@@ -495,10 +493,19 @@ export default function FileTransferWindow({ windowId }: { windowId?: string }) 
 
   if (!connection) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-neutral-950 p-4">
-        <div className="px-3 py-2 bg-red-500/10 border border-red-500/30 rounded-lg">
-          <p className="text-[11px] text-red-400">Missing SSH connection</p>
-        </div>
+      <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 p-4 text-center">
+        <p className="text-[12px] text-neutral-300">No SSH connection selected</p>
+        <p className="mt-1 text-[11px] text-neutral-500">
+          Pick a connection above, or add one first.
+        </p>
+        {onRequestConnection && (
+          <button
+            onClick={onRequestConnection}
+            className="mt-3 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors cursor-pointer hover:bg-blue-500"
+          >
+            Add SSH connection
+          </button>
+        )}
       </div>
     );
   }
@@ -520,17 +527,8 @@ export default function FileTransferWindow({ windowId }: { windowId?: string }) 
   };
 
   return (
-    <div className="w-full h-full bg-neutral-950 p-4 overflow-auto">
-      <div className="relative bg-neutral-900 border border-neutral-800 rounded-lg p-4 shadow-xl w-full min-h-full">
-        <button
-          onClick={handleCancel}
-          className="absolute top-3 right-3 text-neutral-500 hover:text-white transition-colors cursor-pointer"
-          title={isTransferring ? "Close and cancel transfer" : "Close"}
-        >
-          <X size={16} />
-        </button>
-
-        <div className="flex items-center gap-2 mb-4">
+    <div className="relative bg-neutral-900 border border-neutral-800 rounded-lg p-4 w-full">
+      <div className="flex items-center gap-2 mb-4">
           <div className={`p-1.5 rounded-lg ${isUpload ? "bg-blue-500/20 text-blue-400" : "bg-green-500/20 text-green-400"}`}>
             {isUpload ? <Upload size={16} /> : <Download size={16} />}
           </div>
@@ -835,7 +833,6 @@ export default function FileTransferWindow({ windowId }: { windowId?: string }) 
             </button>
           )}
         </div>
-      </div>
     </div>
   );
 }

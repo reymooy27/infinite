@@ -10,11 +10,9 @@ import {
   Copy,
   Download,
   FileTerminal,
-  Globe,
   Image as ImageIcon,
   Loader2,
   Mic,
-  NotepadText,
   RefreshCw,
   SquareTerminal,
   Upload,
@@ -25,9 +23,6 @@ import { suggest, recordCommand, isShellPromptLine } from "@/lib/commandSuggesti
 import { ShortcutDrawer } from "@/components/ShortcutDrawer";
 import VoiceInputOverlay from "@/components/VoiceInputOverlay";
 import TerminalNextButton from "@/components/TerminalNextButton";
-import FileTransferWindow from "@/components/FileTransferModal";
-import DevBrowser from "./DevBrowser";
-import Notes from "./Notes";
 import OpenCode from "./OpenCode";
 import { useFileTransferStore } from "@/stores/useFileTransferStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
@@ -1997,17 +1992,6 @@ const SSHTerminal = ({
 };
 
 export const registry: Record<AppId, AppDefinition> = {
-  notes: {
-    id: "notes",
-    title: "Notes",
-    icon: <NotepadText />,
-    component: Notes as React.ComponentType<{
-      connectionId?: number;
-      windowId?: string;
-    }>,
-    defaultWidth: 600,
-    defaultHeight: 450,
-  },
   ssh: {
     id: "ssh",
     title: "SSH",
@@ -2029,30 +2013,6 @@ export const registry: Record<AppId, AppDefinition> = {
     }>,
     defaultWidth: 720,
     defaultHeight: 560,
-  },
-  devBrowser: {
-    id: "devBrowser",
-    title: "Dev Browser",
-    icon: <Globe />,
-    component: DevBrowser as React.ComponentType<{
-      connectionId?: number;
-      windowId?: string;
-      initialUrl?: string;
-      sshHost?: string;
-    }>,
-    defaultWidth: 1024,
-    defaultHeight: 768,
-  },
-  fileTransfer: {
-    id: "fileTransfer",
-    title: "File Transfer",
-    icon: <Download />,
-    component: FileTransferWindow as React.ComponentType<{
-      connectionId?: number;
-      windowId?: string;
-    }>,
-    defaultWidth: 560,
-    defaultHeight: 520,
   },
 };
 

@@ -5,13 +5,18 @@ import {
   AVAILABLE_SHORTCUTS,
   AVAILABLE_TMUX_SHORTCUTS,
 } from "@/stores/useSettingsStore";
+import { useSSHStore } from "@/stores/useSSHStore";
+import FileTransferPanel from "@/components/FileTransferPanel";
 import { enablePush, disablePush, isPushEnabled } from "@/lib/push";
 import { DEFAULT_ROUTER_USAGE_BASE_URL, normalizeRouterUsageBaseUrl } from "@/lib/routerUsage";
+import type { TransferRequest } from "@/stores/useFileTransferStore";
 
 interface SettingsPanelProps {
-  currentPage: "root" | "terminal";
+  currentPage: "root" | "terminal" | "transfer";
   onOpenTerminal: () => void;
+  onOpenTransfer: () => void;
   onOpenSection?: (section: string) => void;
+  transferRequest?: TransferRequest | null;
 }
 
 function ToggleRow({
@@ -101,6 +106,70 @@ export default function SettingsPanel({
     else setPushError(result.reason);
   };
 
+  const connections = useSSHStore((s) => s.connections);
+  const fetchConnections = useSSHStore((s) => s.fetchConnections);
+  useEffect(() => {
+    void fetchConnections();
+  }, [fetchConnections]);
+
+  const [transferConnectionId, setTransferConnectionId] = useState<number | null>(
+    transferRequest?.connection.id ?? null,
+  );
+  useEffect(() => {
+    if (transferRequest) setTransferConnectionId(transferRequest.connection.id);
+  }, [transferRequest]);
+  const selectedTransferConnection =
+    connections.find((c) => c.id === transferConnectionId) ?? null;
+
+  if (currentPage === "transfer") {
+    return (
+      <div className="space-y-2.5 p-2.5">
+        <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 p-3">
+          <label className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
+            Connection
+          </label>
+          {connections.length === 0 ? (
+            <p className="mt-2 text-[11px] text-neutral-500">
+              No SSH connections yet.{" "}
+              <button
+                onClick={() => onOpenSection?.("ssh")}
+                className="text-blue-400 underline transition-colors cursor-pointer hover:text-blue-300"
+              >
+                Add one
+              </button>
+            </p>
+          ) : (
+            <select
+              value={transferConnectionId ?? ""}
+              onChange={(e) =>
+                setTransferConnectionId(e.target.value ? Number(e.target.value) : null)
+              }
+              className="mt-2 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-[12px] text-neutral-100 outline-none transition-colors focus:border-blue-500"
+            >
+              <option value="">Select a connection…</option>
+              {connections.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.username}@{c.host})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <FileTransferPanel
+          key={`${selectedTransferConnection?.id ?? "none"}:${transferRequest?.mode ?? "upload"}`}
+          connection={
+            selectedTransferConnection
+              ? { id: selectedTransferConnection.id, name: selectedTransferConnection.name }
+              : null
+          }
+          initialMode={transferRequest?.mode ?? "upload"}
+          onRequestConnection={() => onOpenSection?.("ssh")}
+        />
+      </div>
+    );
+  }
+
   if (currentPage === "root") {
     return (
       <div className="space-y-2.5 p-2.5">
@@ -120,6 +189,11 @@ export default function SettingsPanel({
             description:
               "Shortcut rows, tmux controls, and terminal UI options.",
             onClick: onOpenTerminal,
+          },
+          {
+            title: "File Transfer",
+            description: "Upload and download files over SSH.",
+            onClick: onOpenTransfer,
           },
         ].map((item) => (
           <button
@@ -273,7 +347,7 @@ export default function SettingsPanel({
           Background color
         </h3>
         <p className="mt-1 text-[11px] leading-4.5 text-neutral-400">
-          Choose app background and canvas color.
+          Choose the app background color.
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
           {[

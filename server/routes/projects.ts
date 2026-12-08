@@ -42,21 +42,12 @@ router.post("/", async (req, res) => {
 
     const existing = await prisma.project.count({ where: { userId: LOCAL_USER_ID } });
 
-    let canvasData: object = { windows: [] };
-    if (existing === 0) {
-      const layout = await prisma.layout.findFirst({
-        where: { userId: LOCAL_USER_ID },
-        orderBy: { updatedAt: "desc" },
-      });
-      if (layout?.data) canvasData = layout.data as object;
-    }
-
     const project = await prisma.project.create({
       data: {
         name,
         userId: LOCAL_USER_ID,
         isDefault: existing === 0,
-        canvasData,
+        canvasData: { windows: [] },
         ...(directory && typeof directory === "string" && { directory }),
         ...(typeof connectionId === "number" && { connectionId }),
       },
@@ -132,7 +123,7 @@ router.get("/:id/canvas", async (req, res) => {
   try {
     const project = await prisma.project.findFirst({
       where: { id: req.params.id, userId: LOCAL_USER_ID },
-      select: { canvasData: true, canvasTransform: true },
+      select: { canvasData: true },
     });
     if (!project) {
       res.status(404).json({ error: "Not found" });
@@ -141,7 +132,6 @@ router.get("/:id/canvas", async (req, res) => {
     const canvasData = project.canvasData as { windows?: unknown[] } | null;
     res.json({
       windows: Array.isArray(canvasData?.windows) ? canvasData.windows : [],
-      canvasTransform: project.canvasTransform ?? null,
     });
   } catch {
     res.status(500).json({ error: "Failed to fetch canvas" });
@@ -151,12 +141,11 @@ router.get("/:id/canvas", async (req, res) => {
 // POST /api/projects/:id/canvas
 router.post("/:id/canvas", async (req, res) => {
   try {
-    const { windows, canvasTransform } = req.body;
+    const { windows } = req.body;
     const updated = await prisma.project.updateMany({
       where: { id: req.params.id, userId: LOCAL_USER_ID },
       data: {
         canvasData: { windows: windows ?? [] },
-        ...(canvasTransform !== undefined && { canvasTransform }),
       },
     });
     if (updated.count === 0) {

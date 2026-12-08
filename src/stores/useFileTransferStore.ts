@@ -1,24 +1,23 @@
 import { create } from "zustand";
-import { useWindowStore } from "@/stores/useWindowStore";
 
 type TransferMode = "upload" | "download";
-type TransferConnection = { id: number; name: string };
+export type TransferConnection = { id: number; name: string };
+
+export interface TransferRequest {
+  connection: TransferConnection;
+  mode: TransferMode;
+}
 
 interface FileTransferState {
+  request: TransferRequest | null;
   openUpload: (conn: TransferConnection) => void;
   openDownload: (conn: TransferConnection) => void;
+  clearRequest: () => void;
 }
 
-function openTransferWindow(conn: TransferConnection, mode: TransferMode) {
-  useWindowStore.getState().openApp("fileTransfer", undefined, undefined, {
-    connectionId: conn.id,
-    connectionName: conn.name,
-    mode,
-    title: `File Transfer - ${conn.name}`,
-  });
-}
-
-export const useFileTransferStore = create<FileTransferState>(() => ({
-  openUpload: (conn) => openTransferWindow(conn, "upload"),
-  openDownload: (conn) => openTransferWindow(conn, "download"),
+export const useFileTransferStore = create<FileTransferState>((set) => ({
+  request: null,
+  openUpload: (conn) => set({ request: { connection: conn, mode: "upload" } }),
+  openDownload: (conn) => set({ request: { connection: conn, mode: "download" } }),
+  clearRequest: () => set({ request: null }),
 }));

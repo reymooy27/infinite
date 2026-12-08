@@ -117,19 +117,6 @@ export default function SSHPanel() {
     useWindowStore.getState().openApp("ssh", undefined, undefined, metadata);
   };
 
-  const handleOpenDevBrowser = (conn: {
-    id: number;
-    name: string;
-    host: string;
-  }) => {
-    useWindowStore.getState().openApp("devBrowser", undefined, undefined, {
-      connectionId: conn.id,
-      sshHost: conn.host,
-      initialUrl: `http://${conn.host}:`,
-      title: `${conn.name} Dev Browser`,
-    });
-  };
-
   const isEditing = editingConnection !== null;
 
   return (
@@ -171,13 +158,6 @@ export default function SSHPanel() {
                 title="Open terminal"
               >
                 Connect
-              </button>
-              <button
-                onClick={() => handleOpenDevBrowser(conn)}
-                className="shrink-0 px-2 py-1 text-xs bg-neutral-700 hover:bg-neutral-600 text-neutral-100 rounded cursor-pointer transition-colors"
-                title="Open Dev Browser attached to this SSH connection"
-              >
-                Dev
               </button>
               <button
                 onClick={() => openEditForm(conn)}
