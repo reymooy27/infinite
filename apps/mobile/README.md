@@ -35,6 +35,8 @@ screens. Agent tab is live: OpenCode chat over SSE (sessions, streaming,
 permissions, questions, plan, model picker, slash commands, @mentions, session
 diff). Code tab is live: lazy file tree (search, create/rename/delete), a
 CodeMirror 6 editor in a WebView (`npm run build:editor` regenerates
-`src/code/editorHtml.ts`), git diff overlay, and persisted session. Integration
-pending: `expo-libghostty` terminal surface (seam in
-`src/terminal/TerminalView.tsx`).
+`src/code/editorHtml.ts`), git diff overlay, and persisted session. Files screen
+is live: SFTP upload/download over `/ws/sftp` — pick files with the document
+picker to upload, browse the remote tree and download to a SAF folder (folders
+arrive as `.tar.gz`). Integration pending: `expo-libghostty` terminal surface
+(seam in `src/terminal/TerminalView.tsx`).
