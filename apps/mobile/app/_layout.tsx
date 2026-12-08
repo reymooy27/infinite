@@ -77,7 +77,7 @@ export default function RootLayout() {
           <Drawer.Screen name="monitor" options={{ headerShown: false }} />
           <Drawer.Screen name="docker" options={{ headerShown: false }} />
           <Drawer.Screen name="connections" options={{ title: "Connections" }} />
-          <Drawer.Screen name="files" options={{ title: "Files" }} />
+          <Drawer.Screen name="files" options={{ headerShown: false }} />
           <Drawer.Screen name="projects" options={{ title: "Projects" }} />
           <Drawer.Screen name="settings" options={{ title: "Settings" }} />
         </Drawer>
