@@ -1,7 +1,7 @@
 {
   "name": "infinite",
   "private": true,
-  "version": "1.15.1",
+  "version": "1.16.0",
   "type": "module",
   "scripts": {
     "dev": "concurrently \"vite\" \"node scripts/dev-server.mjs\"",

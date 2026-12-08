@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.16.0](https://github.com/reymooy27/infinite/compare/infinite-v1.15.1...infinite-v1.16.0) (2026-12-08)
+
+
+### Features
+
+* **mobile:** add SFTP file upload/download screen ([cc80d10](https://github.com/reymooy27/infinite/commit/cc80d10262803d994244ce934e014400be22b495))
+* **mobile:** back nav, compact sidebar/projects, server folder picker ([#63](https://github.com/reymooy27/infinite/issues/63)) ([f203e6f](https://github.com/reymooy27/infinite/commit/f203e6f164df649c3d6913873a9b7152bc8cd36c))
+* **mobile:** lazy-create session on first send ([#65](https://github.com/reymooy27/infinite/issues/65)) ([c7ceb67](https://github.com/reymooy27/infinite/commit/c7ceb67ef0b09ead8304814a06af138105786bc6))
+* **mobile:** swipe drawer from anywhere ([#64](https://github.com/reymooy27/infinite/issues/64)) ([c83453d](https://github.com/reymooy27/infinite/commit/c83453d43e569632ca545fa899186fb827caa142))
+* **opencode:** reclaim idle serve processes ([4f77df1](https://github.com/reymooy27/infinite/commit/4f77df129851732b8eb8c85b326a1dceb90a6b63))
+
+
+### Bug Fixes
+
+* **server:** use prisma migrate deploy on start ([#61](https://github.com/reymooy27/infinite/issues/61)) ([c7c2dce](https://github.com/reymooy27/infinite/commit/c7c2dce748759d6458ccabd85d3bbc265d1c3d4e))
+* **settings:** destructure transfer props in SettingsPanel ([#62](https://github.com/reymooy27/infinite/issues/62)) ([44932d5](https://github.com/reymooy27/infinite/commit/44932d5ceaa225dfb4d22746f6ec7a526d0399dc))
+
 ## [1.15.1](https://github.com/reymooy27/infinite/compare/infinite-v1.15.0...infinite-v1.15.1) (2026-12-08)
 
 
