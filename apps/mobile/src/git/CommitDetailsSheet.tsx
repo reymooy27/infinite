@@ -1,10 +1,12 @@
 import type { GitCommitDetails } from "@infinite/shared";
+import { useRef } from "react";
 import { Text } from "@/components/Text";
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Sheet } from "@/components/Sheet";
 import { DiffView } from "@/git/DiffView";
 import { theme } from "@/theme";
 
-export interface CommitDetailsModalProps {
+export interface CommitDetailsSheetProps {
   visible: boolean;
   details: GitCommitDetails | null;
   loading: boolean;
@@ -32,7 +34,7 @@ const STATUS_LETTER: Record<string, string> = {
   modified: "M",
 };
 
-export function CommitDetailsModal({
+export function CommitDetailsSheet({
   visible,
   details,
   loading,
@@ -44,9 +46,16 @@ export function CommitDetailsModal({
   onCherryPick,
   onRevert,
   onClose,
-}: CommitDetailsModalProps) {
+}: CommitDetailsSheetProps) {
+  const scrollRef = useRef<any>(null);
+
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      detents={[0.7, 0.95]}
+      scrollableRef={scrollRef}
+    >
       <View style={styles.root}>
         <View style={styles.header}>
           <View style={styles.headerText}>
@@ -71,7 +80,11 @@ export function CommitDetailsModal({
             <Text style={styles.error}>{error ?? "Failed to load commit"}</Text>
           </View>
         ) : (
-          <>
+          <ScrollView
+            ref={scrollRef}
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+          >
             <View style={styles.meta}>
               <Text style={styles.subject}>{details.subject}</Text>
               <Text style={styles.metaLine}>
@@ -134,10 +147,10 @@ export function CommitDetailsModal({
                 <DiffView diff={selectedFile ? (fileDiff ?? "") : details.diff} />
               )}
             </View>
-          </>
+          </ScrollView>
         )}
       </View>
-    </Modal>
+    </Sheet>
   );
 }
 
@@ -147,7 +160,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    padding: theme.pad,
+    paddingHorizontal: theme.pad,
+    paddingBottom: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: theme.border,
   },
@@ -155,6 +169,8 @@ const styles = StyleSheet.create({
   title: { color: theme.fg, fontSize: 15, fontWeight: "600" },
   hash: { color: theme.fgDim, fontSize: 11, fontFamily: theme.mono, marginTop: 2 },
   close: { color: theme.accent, fontSize: 13 },
+  scroll: { flex: 1 },
+  scrollContent: { paddingBottom: 24 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: theme.pad },
   error: { color: theme.danger, fontSize: 13 },
   meta: {
@@ -191,5 +207,5 @@ const styles = StyleSheet.create({
   fileChipOn: { borderColor: theme.accent, backgroundColor: theme.bgElevated },
   fileStatus: { fontWeight: "700", fontSize: 11 },
   filePath: { color: theme.fg, fontFamily: theme.mono, fontSize: 11, flexShrink: 1 },
-  diffArea: { flex: 1 },
+  diffArea: { paddingTop: 4 },
 });
