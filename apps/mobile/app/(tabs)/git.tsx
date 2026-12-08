@@ -11,7 +11,7 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Platform, Pres
 import { gitApi } from "@/api/endpoints";
 import { BranchPickerModal } from "@/git/BranchPickerModal";
 import { CommitComposer } from "@/git/CommitComposer";
-import { CommitDetailsModal } from "@/git/CommitDetailsModal";
+import { CommitDetailsSheet } from "@/git/CommitDetailsSheet";
 import { FileDiffSheet } from "@/git/FileDiffSheet";
 import { GitChangeTree } from "@/git/GitChangeTree";
 import {
@@ -863,7 +863,7 @@ export default function GitScreen() {
         onCreate={(branch) => requestAction({ action: "create_branch", branch })}
       />
 
-      <CommitDetailsModal
+      <CommitDetailsSheet
         visible={commitModalOpen}
         details={commitDetails}
         loading={commitDetailsLoading}
