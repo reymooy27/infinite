@@ -53,6 +53,21 @@ export function MenuButton() {
   );
 }
 
+export function BackButton() {
+  const router = useRouter();
+  return (
+    <Pressable
+      onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+      hitSlop={12}
+      accessibilityRole="button"
+      accessibilityLabel="Go back"
+      style={({ pressed }) => [styles.menuBtn, pressed && styles.pressed]}
+    >
+      <Ionicons name="arrow-back" size={22} color={theme.fg} />
+    </Pressable>
+  );
+}
+
 export function SidebarContent({ navigation }: DrawerContentComponentProps) {
   const router = useRouter();
   const pathname = usePathname();

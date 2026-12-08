@@ -670,7 +670,7 @@ export default function MonitorScreen() {
 
   if (!connection) {
     return (
-      <Screen title="System Monitor">
+      <Screen title="System Monitor" back>
         <View style={styles.center}>
           <Text style={styles.dim}>No SSH connection configured.</Text>
           <Text style={styles.hint}>Add one in Connections.</Text>
@@ -689,6 +689,7 @@ export default function MonitorScreen() {
   return (
     <Screen
       title="System Monitor"
+      back
       subtitle={stats ? `up ${fmtUptime(stats.uptimeSec)}` : undefined}
       right={
         <Pressable
