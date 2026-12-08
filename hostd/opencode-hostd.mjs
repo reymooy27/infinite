@@ -34,6 +34,14 @@ const SERVE_HOST = process.env.OPENCODE_SERVE_HOST || "0.0.0.0";
 const TOKEN = String(process.env["OPENCODE_HOSTD" + "_TOKEN"] ?? "");
 const READY_TIMEOUT_MS = 60_000;
 const KILL_GRACE_MS = 5_000;
+// Idle release: killing an idle serve is safe because opencode persists
+// sessions per directory — the next message re-spawns and resumes.
+// OPENCODE_IDLE_TIMEOUT_MS=0 disables. Default 10 min.
+const IDLE_TIMEOUT_MS =
+  process.env.OPENCODE_IDLE_TIMEOUT_MS === "0"
+    ? 0
+    : Math.max(30_000, Number(process.env.OPENCODE_IDLE_TIMEOUT_MS) || 10 * 60_000);
+const REAP_INTERVAL_MS = 30_000;
 const RANGE_START = 4791;
 const RANGE_END = 4891;
 const STATE_FILE =
@@ -113,22 +121,65 @@ async function loadState() {
   }
   for (const [dir, e] of Object.entries(raw ?? {})) {
     if (typeof e?.pid === "number" && typeof e?.port === "number" && alive(e.pid) && (await health(e.port, 600))) {
-      serves.set(dir, { pid: e.pid, port: e.port, proc: null });
+      serves.set(dir, { pid: e.pid, port: e.port, proc: null, idleSince: Date.now() });
     }
   }
   saveState();
 }
 
+// Pure idle-release policy (mirrors server/routes/opencode.ts). busy === null
+// means the status probe failed — never kill on a transient hiccup.
+function idleDecision(idleSince, now, busy, timeoutMs) {
+  if (busy === null) return { action: "skip", idleSince };
+  if (busy) return { action: "busy", idleSince: null };
+  if (idleSince === null) return { action: "idle", idleSince: now };
+  return now - idleSince >= timeoutMs
+    ? { action: "release", idleSince }
+    : { action: "idle", idleSince };
+}
+
+async function anySessionBusy(port) {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/session/status`, {
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!res.ok) {
+      void res.body?.cancel();
+      return null;
+    }
+    const json = await res.json();
+    return Object.values(json).some((s) => Boolean(s?.type && s.type !== "idle"));
+  } catch {
+    return null;
+  }
+}
+
 // A crashed/reclaimed child leaves a stale pid in the map — sweep it so the
 // port is reclaimable and `/status` never reports a ghost as running.
-function startReaper() {
-  const t = setInterval(async () => {
-    for (const [dir, entry] of serves) {
-      if (await isLive(entry)) continue;
+async function reapServes() {
+  for (const [dir, entry] of [...serves]) {
+    if (!(await isLive(entry))) {
       serves.delete(dir);
       saveState();
+      continue;
     }
-  }, 30_000);
+    if (IDLE_TIMEOUT_MS <= 0) continue;
+    const now = Date.now();
+    const busy = await anySessionBusy(entry.port);
+    if (serves.get(dir) !== entry) continue;
+    const d = idleDecision(entry.idleSince ?? null, now, busy, IDLE_TIMEOUT_MS);
+    entry.idleSince = d.idleSince;
+    if (d.action === "release") {
+      serves.delete(dir);
+      killEntry(entry);
+      saveState();
+      console.log(`idle-released opencode serve dir=${dir} pid=${entry.pid} idleMs=${now - (d.idleSince ?? now)}`);
+    }
+  }
+}
+
+function startReaper() {
+  const t = setInterval(() => void reapServes(), REAP_INTERVAL_MS);
   t.unref();
 }
 
@@ -264,7 +315,7 @@ async function beginStart(dir, cancel = { hit: false }) {
     return { status: 502, body: { error: detail } };
   }
 
-  serves.set(dir, { pid: proc.pid, port, proc });
+  serves.set(dir, { pid: proc.pid, port, proc, idleSince: Date.now() });
   saveState();
   console.log(`started opencode serve dir=${dir} port=${port} pid=${proc.pid}`);
   return { status: 200, body: { running: true, port } };
@@ -367,6 +418,11 @@ async function runSelfcheck(port) {
     assert.equal((await post("/stop", { dir: tmp }, auth)).status, 200, "stop idempotent");
     assert.equal((await fetch(`${base}/nope`, { headers: auth })).status, 404, "unknown route 404");
     fs.rmSync(tmp, { recursive: true, force: true });
+    assert.equal(idleDecision(null, 1_000, null, 500).action, "skip", "unknown status never releases");
+    assert.equal(idleDecision(null, 1_000, true, 500).action, "busy", "busy resets the idle clock");
+    assert.equal(idleDecision(null, 1_000, false, 500).action, "idle", "first idle tick starts the clock");
+    assert.equal(idleDecision(0, 100, false, 500).action, "idle", "idle before the timeout is kept");
+    assert.equal(idleDecision(0, 1_000, false, 500).action, "release", "idle past the timeout releases");
     console.log("SELFCHECK_OK");
     return true;
   } catch (err) {

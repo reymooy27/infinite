@@ -11,6 +11,14 @@ const PORT_RANGE_START = 4791;
 const PORT_RANGE_END = 4891;
 const READY_TIMEOUT_MS = 60_000;
 const KILL_GRACE_MS = 5_000;
+// Idle release: killing an idle serve is safe because opencode persists
+// sessions per directory — the next message re-spawns and resumes.
+// OPENCODE_IDLE_TIMEOUT_MS=0 disables. Default 10 min.
+const IDLE_TIMEOUT_MS =
+  process.env.OPENCODE_IDLE_TIMEOUT_MS === "0"
+    ? 0
+    : Math.max(30_000, Number(process.env.OPENCODE_IDLE_TIMEOUT_MS) || 10 * 60_000);
+const IDLE_REAP_INTERVAL_MS = 30_000;
 
 // Two execution modes: local spawn, or remote control of the host daemon
 // (OPENCODE_HOSTD_URL set), in which case the opencode API is proxied to the
@@ -85,6 +93,7 @@ async function hostdCall(
 interface Managed {
   proc: ChildProcess;
   port: number;
+  idleSince: number | null;
 }
 
 const managed = new Map<string, Managed>();
@@ -153,8 +162,7 @@ async function waitUntilReady(
   }
 }
 
-function stopOne(entry: Managed) {
-  const { proc } = entry;
+function stopOne(proc: ChildProcess) {
   if (proc.exitCode === null && proc.pid) {
     killTree(proc.pid, "SIGTERM");
     setTimeout(() => {
@@ -165,12 +173,64 @@ function stopOne(entry: Managed) {
 
 // Kill every managed child when the API server dies, whatever the signal.
 function killAll() {
-  for (const entry of managed.values()) stopOne(entry);
+  for (const entry of managed.values()) stopOne(entry.proc);
   managed.clear();
 }
 for (const signal of ["exit", "SIGINT", "SIGTERM"] as const) {
   process.on(signal, killAll);
 }
+
+// Pure idle-release policy (mirrors hostd/opencode-hostd.mjs). busy === null
+// means the status probe failed — never kill on a transient hiccup.
+function idleDecision(
+  idleSince: number | null,
+  now: number,
+  busy: boolean | null,
+  timeoutMs: number,
+): { action: "busy" | "idle" | "skip" | "release"; idleSince: number | null } {
+  if (busy === null) return { action: "skip", idleSince };
+  if (busy) return { action: "busy", idleSince: null };
+  if (idleSince === null) return { action: "idle", idleSince: now };
+  return now - idleSince >= timeoutMs
+    ? { action: "release", idleSince }
+    : { action: "idle", idleSince };
+}
+
+async function anySessionBusy(port: number): Promise<boolean | null> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/session/status`, {
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!res.ok) {
+      void res.body?.cancel();
+      return null;
+    }
+    const json = (await res.json()) as Record<string, { type?: string } | undefined>;
+    return Object.values(json).some((s) => Boolean(s?.type && s.type !== "idle"));
+  } catch {
+    return null;
+  }
+}
+
+async function reapIdle() {
+  for (const [id, entry] of [...managed]) {
+    if (entry.proc.exitCode !== null) {
+      managed.delete(id);
+      continue;
+    }
+    if (IDLE_TIMEOUT_MS <= 0) continue;
+    const now = Date.now();
+    const d = idleDecision(entry.idleSince, now, await anySessionBusy(entry.port), IDLE_TIMEOUT_MS);
+    if (managed.get(id) !== entry) continue;
+    entry.idleSince = d.idleSince;
+    if (d.action === "release") {
+      managed.delete(id);
+      logger.info("[OpenCode] idle release", { projectId: id, idleMs: now - (d.idleSince ?? now) });
+      stopOne(entry.proc);
+    }
+  }
+}
+setInterval(() => void reapIdle(), IDLE_REAP_INTERVAL_MS).unref();
 
 async function getProjectWithDirectory(
   req: Request,
@@ -253,7 +313,7 @@ router.post("/:projectId/start", async (req, res) => {
     const ready = await waitUntilReady(proc, port, READY_TIMEOUT_MS, () => spawnError !== null || job.cancelled);
     if (starting.get(project.id) === job) starting.delete(project.id);
     if (job.cancelled) {
-      stopOne({ proc, port });
+      stopOne(proc);
       res.json({ running: false });
       return;
     }
@@ -269,7 +329,7 @@ router.post("/:projectId/start", async (req, res) => {
       return;
     }
 
-    managed.set(project.id, { proc, port });
+    managed.set(project.id, { proc, port, idleSince: Date.now() });
     logger.info("[OpenCode] started", { projectId: project.id, port, pid: proc.pid });
     res.json({ running: true, port });
   } catch (err) {
@@ -301,7 +361,7 @@ router.post("/:projectId/stop", async (req, res) => {
   const entry = managed.get(id);
   if (entry) {
     managed.delete(id);
-    stopOne(entry);
+    stopOne(entry.proc);
   }
   res.json({ running: false });
 });
