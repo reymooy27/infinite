@@ -9,6 +9,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Screen } from "@/components/Screen";
 import { Sheet } from "@/components/Sheet";
 import { useAppStore } from "@/stores/useAppStore";
@@ -41,6 +42,7 @@ export default function FilesScreen() {
   const connectionId = connection?.id ?? null;
 
   const transfer = useTransfer(connectionId);
+  const insets = useSafeAreaInsets();
 
   const [mode, setMode] = useState<Mode>("upload");
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -150,6 +152,7 @@ export default function FilesScreen() {
       </View>
 
       <ScrollView
+        style={styles.scroll}
         contentContainerStyle={styles.body}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
@@ -205,13 +208,6 @@ export default function FilesScreen() {
               placeholderTextColor={theme.fgDim}
               autoCapitalize="none"
               autoCorrect={false}
-            />
-
-            <ActionButton
-              label="Start upload"
-              color={theme.primary}
-              disabled={busy || selected.length === 0}
-              onPress={() => transfer.startUpload(selected, destPath)}
             />
           </>
         ) : (
@@ -351,16 +347,11 @@ export default function FilesScreen() {
             <Text style={styles.dim}>
               Saving to: {transfer.downloadDirectory ?? "choose a folder on first download"}
             </Text>
-
-            <ActionButton
-              label="Start download"
-              color={theme.ok}
-              disabled={busy || queue.length === 0}
-              onPress={onConfirmDownload}
-            />
           </>
         )}
+      </ScrollView>
 
+      <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
         {busy || transfer.progress ? (
           <Progress progress={transfer.progress} />
         ) : null}
@@ -377,7 +368,23 @@ export default function FilesScreen() {
             </Text>
           </View>
         ) : null}
-      </ScrollView>
+
+        {mode === "upload" ? (
+          <ActionButton
+            label="Start upload"
+            color={theme.primary}
+            disabled={busy || selected.length === 0}
+            onPress={() => transfer.startUpload(selected, destPath)}
+          />
+        ) : (
+          <ActionButton
+            label="Start download"
+            color={theme.ok}
+            disabled={busy || queue.length === 0}
+            onPress={onConfirmDownload}
+          />
+        )}
+      </View>
 
       <Sheet visible={pickerOpen} onClose={() => setPickerOpen(false)} detents={[0.5, 0.9]}>
         <View style={styles.sheetPad}>
@@ -473,6 +480,15 @@ function Progress({ progress }: { progress: TransferProgress | null }) {
 }
 
 const styles = StyleSheet.create({
+  scroll: { flex: 1 },
+  footer: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.border,
+    backgroundColor: theme.bgAlt,
+    paddingHorizontal: theme.pad,
+    paddingTop: 10,
+    gap: 8,
+  },
   body: { padding: theme.pad, gap: 12, paddingBottom: 40 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 },
   emptyText: { color: theme.fgDim, textAlign: "center" },
