@@ -244,7 +244,7 @@ export default function AgentScreen() {
         <Ionicons name="chatbubbles-outline" size={22} color={theme.fg} />
       </Pressable>
       <Pressable
-        onPress={() => void agent.createSession()}
+        onPress={() => agent.newSession()}
         hitSlop={10}
         disabled={!agent.running}
         accessibilityLabel="New session"
@@ -430,7 +430,7 @@ export default function AgentScreen() {
         }}
         onNew={() => {
           setSheetOpen(false);
-          void agent.createSession();
+          agent.newSession();
         }}
         onDelete={(id) => void agent.deleteSession(id)}
       />

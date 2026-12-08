@@ -68,6 +68,7 @@ export function useAgent(projectId: string | null) {
   const sendingForRef = useRef<string | null>(null);
   sendingForRef.current = sendingFor;
   const repairRef = useRef(false);
+  const draftRef = useRef(false);
   const answeredRef = useRef<Set<string>>(new Set());
   const permissionRef = useRef<OcPermission | null>(null);
   permissionRef.current = permission;
@@ -192,6 +193,7 @@ export function useAgent(projectId: string | null) {
   }, [fetchSessions, fetchStatus, fetchMessages, startServer]);
 
   const selectSession = useCallback((id: string) => {
+    draftRef.current = false;
     repairRef.current = false;
     activeRef.current = id;
     setActiveSessionId(id);
@@ -225,6 +227,20 @@ export function useAgent(projectId: string | null) {
       return null;
     }
   }, [selectSession, withRestart]);
+
+  // Local-only draft; the server session is created on first send so empty
+  // drafts never hit history.
+  const newSession = useCallback(() => {
+    draftRef.current = true;
+    repairRef.current = false;
+    activeRef.current = null;
+    setActiveSessionId(null);
+    setMessages([]);
+    setTodos([]);
+    setError(null);
+    setPermission(null);
+    setQuestion(null);
+  }, []);
 
   const deleteSession = useCallback(async (id: string) => {
     const pid = projectRef.current;
@@ -425,6 +441,7 @@ export function useAgent(projectId: string | null) {
     setSelectedModel(null);
     setSelectedVariant(undefined);
     repairRef.current = false;
+    draftRef.current = false;
     answeredRef.current.clear();
 
     if (!projectId) return;
@@ -457,7 +474,7 @@ export function useAgent(projectId: string | null) {
 
   // Keep the selected session valid as the list changes.
   useEffect(() => {
-    if (!running) return;
+    if (!running || draftRef.current) return;
     setActiveSessionId((prev) =>
       prev && sessions.some((s) => s.id === prev) ? prev : sessions[0]?.id ?? null,
     );
@@ -741,6 +758,7 @@ export function useAgent(projectId: string | null) {
     fetchSessions,
     selectSession,
     createSession,
+    newSession,
     deleteSession,
     send,
     stop,
