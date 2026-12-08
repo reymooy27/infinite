@@ -2,13 +2,14 @@ import type { ReactNode } from "react";
 import { Text } from "@/components/Text";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { MenuButton } from "@/components/Sidebar";
+import { BackButton, MenuButton } from "@/components/Sidebar";
 import { theme } from "@/theme";
 
 interface ScreenProps {
   title?: string;
   subtitle?: string;
   right?: ReactNode;
+  back?: boolean;
   onHeaderHeight?: (height: number) => void;
   children: ReactNode;
 }
@@ -17,6 +18,7 @@ export function Screen({
   title,
   subtitle,
   right,
+  back,
   onHeaderHeight,
   children,
 }: ScreenProps) {
@@ -30,7 +32,7 @@ export function Screen({
             onHeaderHeight?.(insets.top + e.nativeEvent.layout.height)
           }
         >
-          <MenuButton />
+          {back ? <BackButton /> : <MenuButton />}
           <View style={styles.headerText}>
             <Text style={styles.title}>{title}</Text>
             {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}

@@ -9,7 +9,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ensureNotifications } from "@/agent/notify";
 import { startKeepAlive } from "@/agent/keepAlive";
 import { useGlobalNotifications } from "@/agent/useGlobalNotifications";
-import { MenuButton, SidebarContent } from "@/components/Sidebar";
+import { BackButton, SidebarContent } from "@/components/Sidebar";
 import { initConfig } from "@/config";
 import { useAppStore } from "@/stores/useAppStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
@@ -68,7 +68,8 @@ export default function RootLayout() {
           screenOptions={{
             headerStyle: { backgroundColor: theme.bgAlt },
             headerTintColor: theme.fg,
-            headerLeft: () => <MenuButton />,
+            headerLeft: () => <BackButton />,
+            headerLeftContainerStyle: { paddingStart: theme.pad },
             sceneStyle: { backgroundColor: theme.bg },
             drawerType: "front",
           }}

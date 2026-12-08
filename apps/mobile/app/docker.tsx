@@ -262,7 +262,7 @@ export default function DockerScreen() {
 
   if (!connection) {
     return (
-      <Screen title="Docker">
+      <Screen title="Docker" back>
         <View style={styles.center}>
           <Text style={styles.dim}>No SSH connection configured.</Text>
           <Text style={styles.hint}>Add one in Connections.</Text>
@@ -283,6 +283,7 @@ export default function DockerScreen() {
   return (
     <Screen
       title="Docker"
+      back
       subtitle={`${count} ${tab}`}
       right={
         <View style={styles.headActions}>

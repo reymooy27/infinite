@@ -99,7 +99,7 @@ export default function FilesScreen() {
 
   if (!connection) {
     return (
-      <Screen title="Files" subtitle="No SSH connection">
+      <Screen title="Files" back subtitle="No SSH connection">
         <View style={styles.empty}>
           <Ionicons name="cloud-offline-outline" size={40} color={theme.fgDim} />
           <Text style={styles.emptyText}>
@@ -113,6 +113,7 @@ export default function FilesScreen() {
   return (
     <Screen
       title="Files"
+      back
       subtitle={connection.name}
       right={
         <Pressable
