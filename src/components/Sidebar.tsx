@@ -13,7 +13,8 @@ type SidebarPage =
   | "ssh"
   | "usage"
   | "settings"
-  | "settings-terminal";
+  | "settings-terminal"
+  | "settings-transfer";
 
 const ROOT_ITEMS = [
   {
@@ -80,7 +81,8 @@ export default function Sidebar({
     value === "ssh" ||
     value === "usage" ||
     value === "settings" ||
-    value === "settings-terminal";
+    value === "settings-terminal" ||
+    value === "settings-transfer";
 
   // Open to a specific section on external request
   useEffect(() => {
@@ -161,11 +163,14 @@ export default function Sidebar({
             ? "Usage"
             : activePage === "settings"
               ? "Settings"
-              : "Terminal";
+              : activePage === "settings-transfer"
+                ? "File Transfer"
+                : "Terminal";
 
   const handleBack = () => {
     if (
-      activePage === "settings-terminal"
+      activePage === "settings-terminal" ||
+      activePage === "settings-transfer"
     ) {
       setActivePage("settings");
       return;
@@ -287,12 +292,18 @@ export default function Sidebar({
                 {activePage === "ssh" && <SSHPanel />}
                 {activePage === "usage" && <UsagePanel />}
                 {(activePage === "settings" ||
-                  activePage === "settings-terminal") && (
+                  activePage === "settings-terminal" ||
+                  activePage === "settings-transfer") && (
                   <SettingsPanel
                     currentPage={
-                      activePage === "settings-terminal" ? "terminal" : "root"
+                      activePage === "settings-terminal"
+                        ? "terminal"
+                        : activePage === "settings-transfer"
+                          ? "transfer"
+                          : "root"
                     }
                     onOpenTerminal={() => setActivePage("settings-terminal")}
+                    onOpenTransfer={() => setActivePage("settings-transfer")}
                     onOpenSection={(section) => {
                       if (isSidebarPage(section)) setActivePage(section);
                     }}

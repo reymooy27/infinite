@@ -1,7 +1,6 @@
 // @ts-nocheck
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  LayoutGrid,
   RefreshCw,
   Plus,
   Terminal,
@@ -70,7 +69,6 @@ export default function FocusModeLayout({
   const setActiveTerminalTab = useWindowStore((s) => s.setActiveTerminalTab);
   const focusModeWindowId = useSettingsStore((s) => s.focusModeWindowId);
   const setFocusModeWindowId = useSettingsStore((s) => s.setFocusModeWindowId);
-  const setFocusMode = useSettingsStore((s) => s.setFocusMode);
   const bgColor = useSettingsStore((s) => s.bgColor);
   const dockerOpen = useDockerStore((s) => s.open);
   const toggleDockerPanel = useDockerStore((s) => s.togglePanel);
@@ -186,13 +184,6 @@ export default function FocusModeLayout({
       meta?.tabs[0]?.label ??
       "Terminal"
     );
-  };
-
-  const handleExitFocusMode = () => {
-    if (activeWindow) {
-      focusWindow(activeWindow.id);
-    }
-    setFocusMode(false);
   };
 
   const handleCloseWindow = (windowId: string) => {
@@ -485,14 +476,6 @@ export default function FocusModeLayout({
             className="px-1.5 text-neutral-500 hover:text-white transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed rounded hover:bg-neutral-800"
           >
             <RefreshCw size={14} />
-          </button>
-
-          <button
-            onClick={handleExitFocusMode}
-            title="Switch to canvas mode"
-            className="px-1.5 text-neutral-500 hover:text-white transition-colors cursor-pointer rounded hover:bg-neutral-800"
-          >
-            <LayoutGrid size={14} />
           </button>
         </div>
       </div>

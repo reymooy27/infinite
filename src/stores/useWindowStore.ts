@@ -2,7 +2,6 @@ import { create } from "zustand";
 import { api } from "@/lib/api";
 import type { AppId, WindowData, TerminalTab } from "@/types";
 import { isAppId, normalizeWindow } from "@/types";
-import { canvasTransform } from "@/lib/canvasTransform";
 import { triggerTerminalCleanup, triggerTerminalTabCleanup } from "@/lib/terminalCleanup";
 
 interface WindowState {
@@ -52,11 +51,8 @@ interface WindowState {
 }
 
 const DEFAULT_DIMENSIONS: Record<AppId, { width: number; height: number }> = {
-  notes: { width: 600, height: 450 },
   ssh: { width: 400, height: 350 },
   opencode: { width: 720, height: 560 },
-  devBrowser: { width: 1024, height: 768 },
-  fileTransfer: { width: 560, height: 520 },
 };
 
 export const useWindowStore = create<WindowState>((set, get) => ({
@@ -90,15 +86,8 @@ export const useWindowStore = create<WindowState>((set, get) => ({
 
   openApp: (appId, x, y, metadata) => {
     if (x === undefined || y === undefined) {
-      const center = canvasTransform.getViewportCenter();
-      if (center) {
-        const { width, height } = DEFAULT_DIMENSIONS[appId];
-        x = center.x - width / 2 + (Math.random() - 0.5) * 100;
-        y = center.y - height / 2 + (Math.random() - 0.5) * 100;
-      } else {
-        x = Math.random() * 400 + 100;
-        y = Math.random() * 300 + 100;
-      }
+      x = 100 + Math.random() * 100;
+      y = 100 + Math.random() * 100;
     }
     const id = `window-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     const { width, height } = DEFAULT_DIMENSIONS[appId];
@@ -185,13 +174,6 @@ export const useWindowStore = create<WindowState>((set, get) => ({
   },
 
   maximizeWindow: (id) => {
-    const win = get().windows.find((w) => w.id === id);
-    const isMaximizing = !win?.maximized;
-    
-    if (isMaximizing) {
-      canvasTransform.resetZoom();
-    }
-    
     set((state) => ({
       windows: state.windows.map((w) => {
         if (w.id !== id) return w;
@@ -237,20 +219,6 @@ export const useWindowStore = create<WindowState>((set, get) => ({
       const { activeProjectId } = useProjectStore.getState();
       if (activeProjectId) {
         await get().loadProjectCanvas(activeProjectId);
-        return;
-      }
-      // Fallback: legacy /api/layout
-      const data = await api.get<{ windows?: WindowData[] }>("/api/layout");
-      if (data.windows) {
-        const normalized: WindowData[] = data.windows
-          .filter((w: WindowData) => isAppId(w.appId))
-          .map(normalizeWindow);
-        const topZ = Math.max(0, ...normalized.map((w) => w.z || 0));
-        const topmost = normalized.reduce<WindowData | null>(
-          (best, w) => ((w.z || 0) > (best?.z || 0) ? w : best),
-          null,
-        );
-        set({ windows: normalized, topZ, focusTargetId: topmost?.id ?? null });
       }
     } catch (err) {
       console.error("Failed to load layout", err);
@@ -263,10 +231,7 @@ export const useWindowStore = create<WindowState>((set, get) => ({
       const { activeProjectId } = useProjectStore.getState();
       if (activeProjectId) {
         await get().saveProjectCanvas(activeProjectId);
-        return;
       }
-      const { windows } = get();
-      await api.post("/api/layout", { windows });
     } catch (err) {
       console.error("Failed to save layout", err);
     }
@@ -274,7 +239,7 @@ export const useWindowStore = create<WindowState>((set, get) => ({
 
   loadProjectCanvas: async (projectId) => {
     try {
-      const data = await api.get<{ windows?: WindowData[]; canvasTransform?: unknown }>(`/api/projects/${projectId}/canvas`);
+      const data = await api.get<{ windows?: WindowData[] }>(`/api/projects/${projectId}/canvas`);
       if (data.windows) {
         const normalized: WindowData[] = data.windows
           .filter((w: WindowData) => isAppId(w.appId))
@@ -304,11 +269,7 @@ export const useWindowStore = create<WindowState>((set, get) => ({
   saveProjectCanvas: async (projectId) => {
     try {
       const { windows } = get();
-      const state = canvasTransform.getState();
-      const transform = state
-        ? { scale: state.scale, x: state.positionX, y: state.positionY }
-        : undefined;
-      await api.post(`/api/projects/${projectId}/canvas`, { windows, canvasTransform: transform });
+      await api.post(`/api/projects/${projectId}/canvas`, { windows });
     } catch (err) {
       console.error("Failed to save project canvas", err);
     }

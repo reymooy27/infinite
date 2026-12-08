@@ -1,24 +1,37 @@
 // @ts-nocheck
 import { useEffect, useRef, useState } from "react";
 import SettingsPanel from "./SettingsPanel";
+import type { TransferRequest } from "@/stores/useFileTransferStore";
 
 interface SettingsSidebarProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onOpenSection?: (section: string) => void;
+  transferRequest?: TransferRequest | null;
+  onTransferConsumed?: () => void;
 }
 
 export default function SettingsSidebar({
   isOpen,
   onOpenChange,
   onOpenSection,
+  transferRequest,
+  onTransferConsumed,
 }: SettingsSidebarProps) {
-  const [page, setPage] = useState<"root" | "terminal">("root");
+  const [page, setPage] = useState<"root" | "terminal" | "transfer">("root");
+  const [activeTransfer, setActiveTransfer] = useState<TransferRequest | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (isOpen) setPage("root");
+    if (!isOpen) setPage("root");
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!transferRequest) return;
+    setActiveTransfer(transferRequest);
+    setPage("transfer");
+    onTransferConsumed?.();
+  }, [transferRequest, onTransferConsumed]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -49,7 +62,7 @@ export default function SettingsSidebar({
     >
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-neutral-800 shrink-0">
         <div className="flex items-center gap-1.5">
-          {page === "terminal" && (
+          {page !== "root" && (
             <button
               onClick={() => setPage("root")}
               className="flex h-6 w-6 items-center justify-center rounded-md text-neutral-400 transition-colors cursor-pointer hover:bg-neutral-800 hover:text-neutral-200"
@@ -70,7 +83,7 @@ export default function SettingsSidebar({
             </button>
           )}
           <h2 className="text-[13px] font-semibold text-neutral-200">
-            {page === "root" ? "Settings" : "Terminal"}
+            {page === "root" ? "Settings" : page === "terminal" ? "Terminal" : "File Transfer"}
           </h2>
         </div>
         <button
@@ -96,7 +109,12 @@ export default function SettingsSidebar({
         <SettingsPanel
           currentPage={page}
           onOpenTerminal={() => setPage("terminal")}
+          onOpenTransfer={() => {
+            setActiveTransfer(null);
+            setPage("transfer");
+          }}
           onOpenSection={onOpenSection}
+          transferRequest={activeTransfer}
         />
       </div>
     </div>

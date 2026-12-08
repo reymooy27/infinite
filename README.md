@@ -2,8 +2,7 @@
 
 > A browser-based developer tool belt: an OpenCode agent first, with SSH
 > terminals, Docker / system-monitor / git / code-editor panels, and project
-> context — opening in a distraction-free agent workspace by default, with an
-> optional infinite canvas for spatial layouts.
+> context — opening in a distraction-free agent workspace.
 
 ## What It Does
 
@@ -19,12 +18,9 @@
 - **Git view** — status, diff, commit/push/pull, AI commit messages
 - **Code editor** — Monaco with git diff overlay
 - **Relay agent** — reach private-network, Tailscale, or LAN-only SSH hosts
-- **Dev browser** — tunnel a localhost port on the SSH host
-- **File transfer** — SFTP upload/download over a saved connection
+- **File transfer** — SFTP upload/download over a saved connection (Settings → File Transfer)
 - **Usage analytics** — live [9router](https://9router.dev) dashboard (requests, tokens, cost, errors)
-- **Projects, notes & bookmarks** — workspace state in a local SQLite file
-- **Canvas (optional)** — infinite pan/zoom, draggable/resizable windows,
-  persistent layouts; switch to it from focus mode
+- **Projects** — workspace state in a local SQLite file
 - **Mobile UX** — quick bar, tmux keypad, voice input, shortcuts
 - **Docker deploy** — nginx frontend + Node.js backend
 
@@ -42,18 +38,14 @@
 
 ## Features
 
-### Agent-first workspace (default) & canvas
+### Agent-first workspace (default)
 
 **OpenCode is the first view** when the app opens. The workspace panel bar
 switches between **Agent**, **Terminal**, **Git**, and **Code**; on wide screens
 the selected panel stays beside the agent, while mobile switches the full
 viewport to the selected panel. Use **New terminal** in the OpenCode header to
 attach an SSH terminal. Docker and system monitor stay one tap (or
-`Ctrl+Shift+G/E/B/M/O`) away. Switch to the **canvas** with the layout-grid
-button or `Cmd+Shift+F` for an infinite, pannable/zoomable canvas — windows
-(SSH terminals, browsers, notes, file transfer, Docker manager) are draggable
-and resizable, and layout state is saved automatically and restored on reload.
-The mode you chose is remembered across reloads.
+`Ctrl+Shift+G/E/B/M/O`) away.
 
 ### SSH terminals
 
@@ -67,22 +59,20 @@ For SSH targets not publicly reachable: a small Node.js process (`agent/`)
 runs on a machine with access to the target and bridges the session back over
 WebSocket. See [Agent Mode](#agent-mode).
 
-### Dev browser
-
-- Opens a localhost URL *on the SSH host* by tunneling the
-  port through the relay, so you can view a dev server running remotely.
-
 ### File transfer
 
-SFTP upload/download launched from the Dock. Pairs with a saved SSH connection.
+SFTP upload/download for a saved SSH connection, opened from **Settings → File
+Transfer** (also reachable from the Upload/Download buttons in a terminal
+header). Pick a connection, then upload files/folders or browse the remote
+filesystem to queue downloads.
 
 ### Docker manager
 
 Full Docker control — list/start/stop/restart/pause/remove/prune containers,
 images, volumes, and networks, plus logs and inspect — executed **over SSH**
 against a saved connection. Live **`docker stats`** (CPU % / memory) stream
-alongside each container. Open it from the Dock, the Focus Mode Docker
-toggle, or as a slide-in **Docker panel**.
+alongside each container. Use the Focus Mode Docker toggle
+(`Ctrl+Shift+B`) to open the slide-in **Docker panel**.
 
 ### System monitor
 
@@ -111,7 +101,7 @@ CPU% and network rates are true deltas, not cumulative counters.
   target that had nothing to give says so instead of claiming success. Nothing
   is deleted before you select it.
 
-Open it from the Dock, the Focus Mode monitor toggle, or as a slide-in panel.
+Use the Focus Mode monitor toggle (`Ctrl+Shift+M`) to open the slide-in panel.
 Process/port ownership for other users' sockets requires privileges on the host.
 The package cache and journal entries usually need root, so those two report a
 permission error instead of failing silently.
@@ -167,15 +157,6 @@ The Usage panel (sidebar → **Usage**) shows:
 The same "today" summary also appears at a glance in the Projects
 switcher. Point the endpoint at your 9router base URL; Infinite only
 reads the summary — the source of truth stays in 9router.
-
-### Dev browser console & viewport
-
-The Dev browser adds two tools on top of the localhost tunnel:
-
-- a **console panel** that captures the remote page's JS console
-  (log / warn / error / info), filterable and drag-resizable
-- **viewport presets** — desktop, tablet (768px), and mobile (390px)
-  — to emulate responsive layouts against the remote dev server
 
 ### Terminal customization
 
@@ -258,31 +239,16 @@ The on-screen tmux keypad in Infinite sends these default bindings:
 
 If you change the prefix in tmux, update **Settings → Terminal → Quick bar buttons** accordingly.
 
-### Canvas navigation aids
+### Projects
 
-When many windows are spread across the infinite canvas:
-
-- a **navigation indicator** (compass) appears when the nearest window
-  is off-screen — it points in that window's direction, shows the
-  distance, and centers the view on click
-- a **next terminal** control cycles focus to the next visible SSH
-  terminal window
-- a **leave-page guard** confirms before navigating away with unsaved
-  canvas state
-
-### Projects, notes & bookmarks
-
-- **Projects** group workspace state (canvas + directory) and can be switched
+- **Projects** group workspace state (directory + connection) and can be switched
   with Cmd+Shift+P.
-- **Notes** are canvas note windows, persisted.
-- **Bookmarks** are saved URLs, used as quick-links in the Dev browser.
 
 ### Agent-first focus mode & mobile UX
 
-- **Focus mode** (the default view) opens OpenCode first; the panel bar switches
+- **Focus mode** opens OpenCode first; the panel bar switches
   Terminal, Git, and Code beside the agent. Terminals are opened from the agent
-  header and can be hidden without leaving the agent. The canvas is one toggle
-  (`Cmd+Shift+F`) away.
+  header and can be hidden without leaving the agent.
 - **Quick bar** and **shortcut drawer** surface copy/paste and terminal/tmux/nav
   key pads for touch devices.
 - **`j` / `k` history navigation** in Focus Mode steps through the terminal
@@ -615,11 +581,9 @@ npm run lint
 Main models in [server/prisma/schema.prisma](/home/rey/project/infinite/server/prisma/schema.prisma:1):
 
 - `Connection`: saved SSH targets and encrypted credentials
-- `Layout`: saved canvas/window state
-- `Agent`: relay agents for private-network SSH
-- `Project`: project workspace state
-- `Note`: notes
-- `Bookmark`: saved URLs
+- `Project`: project workspace state (directory, connection, saved terminal windows)
+- `PushSubscription`: web-push subscriptions
+- `VpnProfile`: OpenVPN profiles for a connection
 
 For local development this app uses a fixed local user id, so no auth setup
 is currently required.
@@ -646,40 +610,32 @@ In the SSH panel:
    reachable from the relay server
 4. Save and click `Connect`
 
-This opens an SSH terminal — in focus mode it appears beside OpenCode; on the
-canvas it becomes a window. You can also start from **New terminal** in the
-OpenCode header.
+This opens an SSH terminal beside OpenCode. You can also start from **New
+terminal** in the OpenCode header.
 
-### 2. Open a browser window
+### 2. Transfer files
 
-- **Dev browser (localhost tunnel):** on a saved connection, use the `Dev`
-  button to open a browser window that tunnels a localhost port on the SSH
-  host — handy for viewing a remote dev server. Bookmarks appear as quick-links.
+Open **Settings → File Transfer**, pick a saved connection, then upload or
+download. Transfers run over SFTP on that SSH connection. The Upload/Download
+buttons in a terminal header jump straight here with the connection selected.
 
-### 3. Transfer files
+### 3. Manage Docker
 
-From the Dock, pick a saved connection and choose upload or download. Transfers
-run over SFTP on that SSH connection.
+Open the Docker manager from the Docker toggle in Focus Mode (`Ctrl+Shift+B`).
+It runs Docker commands **over SSH** against the selected connection — start,
+stop, restart, pause, remove, or prune containers, plus images, volumes,
+networks, logs, and inspect.
 
-### 4. Manage Docker
-
-Open the Docker manager from the Dock (or the Docker toggle in Focus Mode). It
-runs Docker commands **over SSH** against the selected connection — start, stop,
-restart, pause, remove, or prune containers, plus images, volumes, networks,
-logs, and inspect.
-
-### 5. Use Git
+### 4. Use Git
 
 Focus mode is on by default, so open the git sidebar (git icon or
 `Ctrl+Shift+G`). For the active project you can view the status tree, open a
 diff, and stage / unstage / discard / commit / branch / push / pull / stash.
-On the canvas the git panel is still available from the Dock.
 
-### 6. Projects, notes & bookmarks
+### 5. Projects
 
 - Create and switch **Projects** from the Projects panel or Cmd+Shift+P; each
-  project stores its own canvas and working directory.
-- Add **Notes** as canvas windows and **Bookmarks** as saved URLs.
+  project stores its own working directory and saved terminal windows.
 
 ## Agent Mode
 
@@ -788,15 +744,11 @@ npm run setup:opencode   # optional: one-time OpenCode host daemon setup
 ## Important Files
 
 - [src/App.tsx](/home/rey/project/infinite/src/App.tsx:1): top-level workspace layout
-- [src/components/Canvas.jsx](/home/rey/project/infinite/src/components/Canvas.jsx:1): infinite canvas wrapper
-- [src/components/WindowFrame.jsx](/home/rey/project/infinite/src/components/WindowFrame.jsx:1): draggable/resizable window shell
 - [src/apps/registry.tsx](/home/rey/project/infinite/src/apps/registry.tsx:1): app registry including SSH terminal wiring
+- [src/components/FocusModeLayout.tsx](/home/rey/project/infinite/src/components/FocusModeLayout.tsx:1): agent-first workspace layout
 - [src/components/SSHPanel.tsx](/home/rey/project/infinite/src/components/SSHPanel.tsx:1): saved SSH connections UI
-- [src/components/AgentPanel.tsx](/home/rey/project/infinite/src/components/AgentPanel.tsx:1): create/list agent UI
-- [src/apps/DockerManager.tsx](/home/rey/project/infinite/src/apps/DockerManager.tsx:1): Docker manager window
-- [src/components/FocusModeGitPanel.tsx](/home/rey/project/infinite/src/components/FocusModeGitPanel.tsx:1): git status/diff/commit UI
-- [src/components/SettingsPanel.tsx](/home/rey/project/infinite/src/components/SettingsPanel.tsx:1): settings + AI API management
-- [src/components/FileTransferModal.tsx](/home/rey/project/infinite/src/components/FileTransferModal.tsx:1): SFTP transfer UI
+- [src/components/SettingsPanel.tsx](/home/rey/project/infinite/src/components/SettingsPanel.tsx:1): settings, file transfer, and terminal options
+- [src/components/FileTransferPanel.tsx](/home/rey/project/infinite/src/components/FileTransferPanel.tsx:1): SFTP transfer UI
 - [server/index.ts](/home/rey/project/infinite/server/index.ts:1): Express + WebSocket server
 - [server/lib/ssh.ts](/home/rey/project/infinite/server/lib/ssh.ts:1): SSH session handling and agent proxy logic
 - [server/lib/docker.ts](/home/rey/project/infinite/server/lib/docker.ts:1): Docker-over-SSH control
@@ -809,8 +761,8 @@ Infinite has three components, plus an optional agent:
 | Component  | Process                | Default port | Role                                                              |
 | ---------- | ---------------------- | ------------ | ----------------------------------------------------------------- |
 | `frontend` | Vite (dev) / Nginx (prod) | `9871`   | UI, static files, API/WS proxy                                    |
-| `server`   | Express + WebSocket    | `7891`       | SSH sessions, browser control, agent relay, Docker, Git           |
-| `db`       | SQLite file            | n/a          | Persisted state (connections, layouts, notes, projects, AI keys)  |
+| `server`   | Express + WebSocket    | `7891`       | SSH sessions, agent relay, Docker, Git                            |
+| `db`       | SQLite file            | n/a          | Persisted state (connections, projects, push, VPN)                |
 | `agent`    | Standalone Node.js     | outbound WS  | Optional proxy that runs where the SSH target is reachable        |
 
 The `frontend` and `server` can run on the same host or different hosts.
