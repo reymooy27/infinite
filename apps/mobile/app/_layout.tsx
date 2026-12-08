@@ -69,6 +69,7 @@ export default function RootLayout() {
             headerStyle: { backgroundColor: theme.bgAlt },
             headerTintColor: theme.fg,
             headerLeft: () => <BackButton />,
+            headerLeftContainerStyle: { paddingStart: theme.pad },
             sceneStyle: { backgroundColor: theme.bg },
             drawerType: "front",
           }}
