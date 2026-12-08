@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "setup:opencode": "node scripts/install-opencode-hostd.mjs",
     "db:migrate": "prisma migrate dev --schema server/prisma/schema.prisma",
+    "db:deploy": "prisma migrate deploy --schema server/prisma/schema.prisma",
     "db:push": "prisma db push --schema server/prisma/schema.prisma",
     "db:studio": "prisma studio --schema server/prisma/schema.prisma",
     "postinstall": "patch-package && prisma generate"
