@@ -306,26 +306,38 @@ export default function FilesScreen() {
               )}
             </View>
 
-            <View style={styles.card}>
-              <View style={styles.cardHead}>
-                <Text style={styles.cardTitle}>
-                  Queue ({queue.length})
-                </Text>
-                {queue.length > 0 ? (
-                  <Pressable
-                    onPress={() => setQueue([])}
-                    hitSlop={8}
-                    accessibilityLabel="Clear queue"
-                    style={styles.clearBtn}
-                  >
-                    <Text style={styles.clearText}>Clear</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-              {queue.length === 0 ? (
-                <Text style={styles.dim}>Select files or folders above.</Text>
-              ) : (
-                queue.map((p) => (
+            <Text style={styles.dim}>
+              Saving to: {transfer.downloadDirectory ?? "choose a folder on first download"}
+            </Text>
+          </>
+        )}
+      </ScrollView>
+
+      <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
+        {mode === "download" ? (
+          <View style={styles.queueCard}>
+            <View style={styles.cardHead}>
+              <Text style={styles.cardTitle}>Queue ({queue.length})</Text>
+              {queue.length > 0 ? (
+                <Pressable
+                  onPress={() => setQueue([])}
+                  hitSlop={8}
+                  accessibilityLabel="Clear queue"
+                  style={styles.clearBtn}
+                >
+                  <Text style={styles.clearText}>Clear</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            {queue.length === 0 ? (
+              <Text style={styles.dim}>Select files or folders above.</Text>
+            ) : (
+              <ScrollView
+                style={styles.queueList}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+              >
+                {queue.map((p) => (
                   <View key={p} style={styles.row}>
                     <Text style={styles.rowName} numberOfLines={1}>
                       {p}
@@ -340,18 +352,12 @@ export default function FilesScreen() {
                       <Ionicons name="close" size={15} color={theme.fgDim} />
                     </Pressable>
                   </View>
-                ))
-              )}
-            </View>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        ) : null}
 
-            <Text style={styles.dim}>
-              Saving to: {transfer.downloadDirectory ?? "choose a folder on first download"}
-            </Text>
-          </>
-        )}
-      </ScrollView>
-
-      <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
         {busy || transfer.progress ? (
           <Progress progress={transfer.progress} />
         ) : null}
@@ -489,6 +495,15 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     gap: 8,
   },
+  queueCard: {
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: theme.radius,
+    backgroundColor: theme.bg,
+    padding: 10,
+    gap: 6,
+  },
+  queueList: { maxHeight: 140 },
   body: { padding: theme.pad, gap: 12, paddingBottom: 40 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 },
   emptyText: { color: theme.fgDim, textAlign: "center" },
