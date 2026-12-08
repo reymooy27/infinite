@@ -28,6 +28,7 @@ const SESSIONS_PER_PROJECT = 3;
 const SYSTEM: NavItem[] = [
   { label: "System Monitor", path: "/monitor", icon: "speedometer-outline" },
   { label: "Docker", path: "/docker", icon: "cube-outline" },
+  { label: "Files", path: "/files", icon: "swap-vertical-outline" },
   { label: "Connections", path: "/connections", icon: "server-outline" },
 ];
 
