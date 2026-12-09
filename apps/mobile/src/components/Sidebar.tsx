@@ -23,8 +23,6 @@ interface NavItem {
   icon: IoniconName;
 }
 
-const SESSIONS_PER_PROJECT = 3;
-
 const SYSTEM: NavItem[] = [
   { label: "System Monitor", path: "/monitor", icon: "speedometer-outline" },
   { label: "Docker", path: "/docker", icon: "cube-outline" },
@@ -195,7 +193,7 @@ function ProjectsSection({
       {ordered.length === 0 ? (
         <Text style={styles.emptyProjects}>No projects yet</Text>
       ) : (
-        <View style={styles.sectionItems}>
+        <View style={[styles.sectionItems, styles.projectList]}>
           {ordered.map((p) => (
             <ProjectRow
               key={p.id}
@@ -222,21 +220,13 @@ function ProjectRow({
   onOpenProject: () => void;
   onOpenSession: (sessionId: string) => void;
 }) {
-  const [open, setOpen] = useState(active);
   const [sessions, setSessions] = useState<OcSession[] | null>(null);
   const [now, setNow] = useState(0);
   const busySince = useBusySince();
   const attention = useAttention();
   const busyRef = useRef<Set<string>>(new Set());
 
-  // The active project should always be expanded so its sessions and the
-  // busy loader are visible when the drawer opens.
   useEffect(() => {
-    if (active) setOpen(true);
-  }, [active]);
-
-  useEffect(() => {
-    if (!open) return;
     let live = true;
     setSessions(null);
     const load = () => {
@@ -250,17 +240,14 @@ function ProjectRow({
         });
     };
     load();
-    // Sessions created after mount (e.g. the one you're actively using) must
-    // show up, so keep the list fresh while the row is expanded.
     const timer = setInterval(load, 5000);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [open, project.id]);
+  }, [project.id]);
 
   useEffect(() => {
-    if (!open) return;
     let live = true;
     const poll = async () => {
       try {
@@ -283,135 +270,112 @@ function ProjectRow({
       live = false;
       clearInterval(timer);
     };
-  }, [open, project.id]);
+  }, [project.id]);
 
-  const anyBusy = (sessions ?? []).some((s) => busySince[s.id] != null);
-  useEffect(() => {
-    if (!open || !anyBusy) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [open, anyBusy]);
-
-  const ordered = useMemo(
+  const session = useMemo(
     () =>
       [...(sessions ?? [])].sort(
         (a, b) =>
           (b.time?.updated ?? b.time?.created ?? 0) -
           (a.time?.updated ?? a.time?.created ?? 0),
-      ),
+      )[0],
     [sessions],
   );
+
+  const since = session ? busySince[session.id] : undefined;
+  const busy = since != null;
+  useEffect(() => {
+    if (!busy) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
 
   const projectAttention = useMemo(
     () => Object.values(attention).find((a) => a.projectId === project.id),
     [attention, project.id],
   );
+  const sessionAttention = session
+    ? attention[`${project.id}:${session.id}`]
+    : undefined;
 
   return (
-    <View>
-      <View style={[styles.projRow, active && styles.projRowActive]}>
-        <Pressable
-          onPress={() => setOpen((o) => !o)}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel={open ? "Hide sessions" : "Show sessions"}
-          style={({ pressed }) => [styles.projChevron, pressed && styles.pressed]}
-        >
-          <Ionicons
-            name={open ? "chevron-down" : "chevron-forward"}
-            size={15}
-            color={theme.fgDim}
-          />
-        </Pressable>
-        <Pressable
-          onPress={onOpenProject}
-          accessibilityRole="button"
-          accessibilityLabel={project.name}
-          style={({ pressed }) => [styles.projMain, pressed && styles.rowPressed]}
-        >
-          <View style={styles.projText}>
-            <Text
-              numberOfLines={1}
-              style={[styles.projName, active && styles.projNameActive]}
-            >
-              {project.name}
+    <View style={[styles.projCard, active && styles.projCardActive]}>
+      <Pressable
+        onPress={onOpenProject}
+        accessibilityRole="button"
+        accessibilityLabel={project.name}
+        style={({ pressed }) => [styles.projMain, pressed && styles.rowPressed]}
+      >
+        <View style={styles.projText}>
+          <Text
+            numberOfLines={1}
+            style={[styles.projName, active && styles.projNameActive]}
+          >
+            {project.name}
+          </Text>
+          {project.directory ? (
+            <Text numberOfLines={1} style={styles.projDir}>
+              {project.directory}
             </Text>
-            {project.directory ? (
-              <Text numberOfLines={1} style={styles.projDir}>
-                {project.directory}
-              </Text>
-            ) : null}
-          </View>
-          {active ? <Text style={styles.activeTag}>active</Text> : null}
-          {projectAttention ? (
-            <Ionicons
-              name={
-                projectAttention.kind === "question"
-                  ? "help-circle"
-                  : "shield-half-outline"
-              }
-              size={14}
-              color={theme.warn}
-            />
           ) : null}
-        </Pressable>
-      </View>
-
-      {open ? (
-        <View style={styles.sessionList}>
-          {sessions === null ? (
-            <ActivityIndicator
-              size="small"
-              color={theme.fgDim}
-              style={styles.sessionLoading}
-            />
-          ) : sessions.length === 0 ? (
-            <Text style={styles.sessionEmpty}>No sessions</Text>
-          ) : (
-            ordered.slice(0, SESSIONS_PER_PROJECT).map((s) => {
-              const since = busySince[s.id];
-              const att = attention[`${project.id}:${s.id}`];
-              return (
-                <Pressable
-                  key={s.id}
-                  onPress={() => onOpenSession(s.id)}
-                  accessibilityRole="button"
-                  accessibilityLabel={s.title || "Session"}
-                  style={({ pressed }) => [
-                    styles.sessionRow,
-                    pressed && styles.rowPressed,
-                  ]}
-                >
-                  {att ? (
-                    <Ionicons
-                      name={att.kind === "question" ? "help-circle" : "shield-half-outline"}
-                      size={13}
-                      color={theme.warn}
-                    />
-                  ) : since ? (
-                    <Spinner size={12} color={theme.accent} />
-                  ) : (
-                    <View style={styles.sessionDot} />
-                  )}
-                  <Text numberOfLines={1} style={styles.sessionTitle}>
-                    {s.title || "Untitled"}
-                  </Text>
-                  {since ? (
-                    <Text style={styles.sessionElapsed}>
-                      {formatElapsed(now - since)}
-                    </Text>
-                  ) : (
-                    <Text style={styles.sessionTime}>
-                      {relTime(s.time?.updated ?? s.time?.created)}
-                    </Text>
-                  )}
-                </Pressable>
-              );
-            })
-          )}
         </View>
-      ) : null}
+        {active ? <Text style={styles.activeTag}>active</Text> : null}
+        {projectAttention ? (
+          <Ionicons
+            name={
+              projectAttention.kind === "question"
+                ? "help-circle"
+                : "shield-half-outline"
+            }
+            size={14}
+            color={theme.warn}
+          />
+        ) : null}
+      </Pressable>
+
+      <View style={styles.sessionList}>
+        {sessions === null ? (
+          <ActivityIndicator
+            size="small"
+            color={theme.fgDim}
+            style={styles.sessionLoading}
+          />
+        ) : session ? (
+          <Pressable
+            onPress={() => onOpenSession(session.id)}
+            accessibilityRole="button"
+            accessibilityLabel={session.title || "Session"}
+            style={({ pressed }) => [styles.sessionRow, pressed && styles.rowPressed]}
+          >
+            {sessionAttention ? (
+              <Ionicons
+                name={sessionAttention.kind === "question" ? "help-circle" : "shield-half-outline"}
+                size={13}
+                color={theme.warn}
+              />
+            ) : busy ? (
+              <Spinner size={12} color={theme.accent} />
+            ) : (
+              <View style={styles.sessionDot} />
+            )}
+            <Text numberOfLines={1} style={styles.sessionTitle}>
+              {session.title || "Untitled"}
+            </Text>
+            {busy ? (
+              <Text style={styles.sessionElapsed}>
+                {formatElapsed(now - (since as number))}
+              </Text>
+            ) : (
+              <Text style={styles.sessionTime}>
+                {relTime(session.time?.updated ?? session.time?.created)}
+              </Text>
+            )}
+          </Pressable>
+        ) : (
+          <Text style={styles.sessionEmpty}>No sessions</Text>
+        )}
+      </View>
     </View>
   );
 }
@@ -549,25 +513,24 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: theme.accent,
   },
-  projRow: {
-    flexDirection: "row",
-    alignItems: "center",
+  projectList: { gap: 6 },
+  projCard: {
     borderRadius: theme.radius,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+    backgroundColor: theme.bgElevated,
+    overflow: "hidden",
   },
-  projRowActive: { backgroundColor: `${theme.accent}1f` },
-  projChevron: {
-    width: 32,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
+  projCardActive: {
+    borderColor: theme.accent,
+    backgroundColor: `${theme.accent}1f`,
   },
   projMain: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+    paddingHorizontal: 10,
     paddingVertical: 8,
-    paddingRight: 10,
   },
   projText: { flex: 1 },
   projName: { color: theme.fg, fontSize: 14 },
@@ -580,24 +543,22 @@ const styles = StyleSheet.create({
   },
   activeTag: { color: theme.accent, fontSize: 10, fontWeight: "700" },
   sessionList: {
-    marginLeft: 16,
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderLeftColor: theme.border,
-    paddingLeft: 8,
-    paddingBottom: 4,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.border,
+    paddingVertical: 4,
   },
-  sessionLoading: { alignSelf: "flex-start", marginVertical: 8, marginLeft: 8 },
+  sessionLoading: { alignSelf: "flex-start", marginVertical: 8, marginLeft: 10 },
   sessionEmpty: {
     color: theme.fgDim,
     fontSize: 11,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 6,
   },
   sessionRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: theme.radius,
   },
