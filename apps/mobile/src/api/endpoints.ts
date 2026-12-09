@@ -376,6 +376,16 @@ export const opencodeApi = {
     api.post<{ ok?: boolean }>(
       `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/abort`,
     ),
+  summarize: (
+    projectId: string,
+    sessionId: string,
+    body: { providerID: string; modelID: string },
+  ) =>
+    api.post<boolean>(
+      `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/summarize`,
+      body,
+      0,
+    ),
   sessionStatus: (projectId: string) =>
     api.get<Record<string, { type?: string }>>(
       `/api/opencode/${enc(projectId)}/proxy/session/status`,

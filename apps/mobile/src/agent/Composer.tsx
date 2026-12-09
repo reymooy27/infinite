@@ -5,10 +5,17 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "reac
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   buildMentionParts,
+  formatTokens,
   type OcCommand,
   type OcFilePart,
 } from "@/agent/opencode";
 import { theme } from "@/theme";
+
+export interface ComposerContext {
+  tokens: number;
+  limit: number;
+  pct: number | null;
+}
 
 export interface ComposerProps {
   mode: "plan" | "build";
@@ -20,6 +27,9 @@ export interface ComposerProps {
   busy: boolean;
   sending: boolean;
   aborting: boolean;
+  compacting: boolean;
+  context: ComposerContext | null;
+  onCompact: () => void;
   onSend: (text: string, parts: OcFilePart[]) => void;
   onStop: () => void;
   findFiles: (query: string) => Promise<string[]>;
@@ -38,6 +48,9 @@ export const Composer = ({
   busy,
   sending,
   aborting,
+  compacting,
+  context,
+  onCompact,
   onSend,
   onStop,
   findFiles,
@@ -135,6 +148,55 @@ export const Composer = ({
       {snack ? (
         <View style={styles.snack}>
           <Text style={styles.snackText}>{snack}</Text>
+        </View>
+      ) : null}
+
+      {running ? (
+        <View style={styles.statusRow}>
+          <Pressable
+            style={[styles.compactBtn, (busy || compacting) && styles.compactBtnOff]}
+            onPress={onCompact}
+            disabled={busy || compacting}
+            accessibilityRole="button"
+            accessibilityLabel={compacting ? "Compacting context" : "Compact context"}
+          >
+            {compacting ? (
+              <>
+                <ActivityIndicator size="small" color={theme.accent} />
+                <Text style={styles.compactText}>Compacting…</Text>
+              </>
+            ) : (
+              <>
+                <Ionicons name="contract-outline" size={13} color={theme.fgDim} />
+                {context?.pct != null ? (
+                  <View style={styles.ctxBar}>
+                    <View
+                      style={[
+                        styles.ctxFill,
+                        {
+                          width: `${context.pct}%`,
+                          backgroundColor:
+                            context.pct >= 85
+                              ? theme.danger
+                              : context.pct >= 60
+                                ? theme.warn
+                                : theme.ok,
+                        },
+                      ]}
+                    />
+                  </View>
+                ) : null}
+                <Text style={styles.compactValue}>
+                  {context
+                    ? context.pct != null
+                      ? `${context.pct}%`
+                      : `${formatTokens(context.tokens)} tok`
+                    : ""}
+                </Text>
+                <Text style={styles.compactLabel}>Compact</Text>
+              </>
+            )}
+          </Pressable>
         </View>
       ) : null}
 
@@ -242,6 +304,35 @@ const styles = StyleSheet.create({
     borderColor: theme.border,
   },
   snackText: { color: theme.fg, fontSize: 12 },
+  statusRow: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    marginBottom: 5,
+  },
+  compactBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    backgroundColor: theme.bgAlt,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+  },
+  compactBtnOff: { opacity: 0.5 },
+  compactText: { color: theme.fgDim, fontSize: 11 },
+  compactValue: { color: theme.fg, fontSize: 11, fontFamily: theme.mono },
+  compactLabel: { color: theme.fgDim, fontSize: 11, fontWeight: "600" },
+  ctxBar: {
+    width: 56,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: theme.border,
+    overflow: "hidden",
+  },
+  ctxFill: { height: 6, borderRadius: 3 },
   composer: {
     flexDirection: "row",
     alignItems: "flex-end",
