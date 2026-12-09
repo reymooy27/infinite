@@ -272,36 +272,29 @@ function ProjectRow({
     };
   }, [project.id]);
 
-  const session = useMemo(
-    () =>
-      [...(sessions ?? [])].sort((a, b) => {
-        const aBusy = busySince[a.id] != null ? 1 : 0;
-        const bBusy = busySince[b.id] != null ? 1 : 0;
-        if (aBusy !== bBusy) return bBusy - aBusy;
-        return (
-          (b.time?.updated ?? b.time?.created ?? 0) -
-          (a.time?.updated ?? a.time?.created ?? 0)
-        );
-      })[0],
-    [sessions, busySince],
-  );
+  const visibleSessions = useMemo(() => {
+    const byUpdated = (a: OcSession, b: OcSession) =>
+      (b.time?.updated ?? b.time?.created ?? 0) -
+      (a.time?.updated ?? a.time?.created ?? 0);
+    const list = sessions ?? [];
+    const running = list.filter((s) => busySince[s.id] != null).sort(byUpdated);
+    if (running.length > 0) return running;
+    const latest = [...list].sort(byUpdated)[0];
+    return latest ? [latest] : [];
+  }, [sessions, busySince]);
 
-  const since = session ? busySince[session.id] : undefined;
-  const busy = since != null;
+  const anyBusy = visibleSessions.some((s) => busySince[s.id] != null);
   useEffect(() => {
-    if (!busy) return;
+    if (!anyBusy) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [busy]);
+  }, [anyBusy]);
 
   const projectAttention = useMemo(
     () => Object.values(attention).find((a) => a.projectId === project.id),
     [attention, project.id],
   );
-  const sessionAttention = session
-    ? attention[`${project.id}:${session.id}`]
-    : undefined;
 
   return (
     <View style={[styles.projCard, active && styles.projCardActive]}>
@@ -346,38 +339,45 @@ function ProjectRow({
             style={styles.sessionLoading}
           />
         </View>
-      ) : session ? (
+      ) : visibleSessions.length > 0 ? (
         <View style={styles.sessionList}>
-          <Pressable
-            onPress={() => onOpenSession(session.id)}
-            accessibilityRole="button"
-            accessibilityLabel={session.title || "Session"}
-            style={({ pressed }) => [styles.sessionRow, pressed && styles.rowPressed]}
-          >
-            {sessionAttention ? (
-              <Ionicons
-                name={sessionAttention.kind === "question" ? "help-circle" : "shield-half-outline"}
-                size={13}
-                color={theme.warn}
-              />
-            ) : busy ? (
-              <Spinner size={12} color={theme.accent} />
-            ) : (
-              <View style={styles.sessionDot} />
-            )}
-            <Text numberOfLines={1} style={styles.sessionTitle}>
-              {session.title || "Untitled"}
-            </Text>
-            {busy ? (
-              <Text style={styles.sessionElapsed}>
-                {formatElapsed(now - (since as number))}
-              </Text>
-            ) : (
-              <Text style={styles.sessionTime}>
-                {relTime(session.time?.updated ?? session.time?.created)}
-              </Text>
-            )}
-          </Pressable>
+          {visibleSessions.map((s) => {
+            const since = busySince[s.id];
+            const att = attention[`${project.id}:${s.id}`];
+            return (
+              <Pressable
+                key={s.id}
+                onPress={() => onOpenSession(s.id)}
+                accessibilityRole="button"
+                accessibilityLabel={s.title || "Session"}
+                style={({ pressed }) => [styles.sessionRow, pressed && styles.rowPressed]}
+              >
+                {att ? (
+                  <Ionicons
+                    name={att.kind === "question" ? "help-circle" : "shield-half-outline"}
+                    size={13}
+                    color={theme.warn}
+                  />
+                ) : since != null ? (
+                  <Spinner size={12} color={theme.accent} />
+                ) : (
+                  <View style={styles.sessionDot} />
+                )}
+                <Text numberOfLines={1} style={styles.sessionTitle}>
+                  {s.title || "Untitled"}
+                </Text>
+                {since != null ? (
+                  <Text style={styles.sessionElapsed}>
+                    {formatElapsed(now - since)}
+                  </Text>
+                ) : (
+                  <Text style={styles.sessionTime}>
+                    {relTime(s.time?.updated ?? s.time?.created)}
+                  </Text>
+                )}
+              </Pressable>
+            );
+          })}
         </View>
       ) : null}
     </View>

@@ -22,7 +22,6 @@ const SIDEBAR_SECTIONS = [
 ] as const;
 
 const RECENT_PROJECTS_KEY = "infinite-recent-projects";
-const SESSIONS_PER_PROJECT = 1;
 const OC_POLL_MS = 5000;
 
 interface OcSession {
@@ -291,14 +290,15 @@ export default function ProjectSwitcher({
             nextBusy[project.id] = busy;
             const list = await fetchJson(`/api/opencode/${pid}/proxy/session`);
             if (Array.isArray(list)) {
-              nextSessions[project.id] = [...list]
-                .sort((a: OcSession, b: OcSession) => {
-                  const aBusy = busy[a.id] ? 1 : 0;
-                  const bBusy = busy[b.id] ? 1 : 0;
-                  if (aBusy !== bBusy) return bBusy - aBusy;
-                  return (b.time?.updated ?? 0) - (a.time?.updated ?? 0);
-                })
-                .slice(0, SESSIONS_PER_PROJECT);
+              const byUpdated = (a: OcSession, b: OcSession) =>
+                (b.time?.updated ?? 0) - (a.time?.updated ?? 0);
+              const running = list
+                .filter((s: OcSession) => busy[s.id])
+                .sort(byUpdated);
+              nextSessions[project.id] =
+                running.length > 0
+                  ? running
+                  : [...list].sort(byUpdated).slice(0, 1);
             }
           } catch {
             // serve down or proxy failed — no activity for this project
@@ -390,7 +390,6 @@ export default function ProjectSwitcher({
     const busyMap = ocBusy[project.id] ?? {};
     const projectBusy = Object.keys(busyMap).length > 0;
     const sessions = ocSessions[project.id];
-    const session = sessions?.[0];
     return (
       <div key={project.id} className="px-2 pb-1.5">
         <div
@@ -424,22 +423,26 @@ export default function ProjectSwitcher({
             <div className="mt-1 flex items-center gap-1.5 text-[11px] text-neutral-500">
               <Spinner className="text-neutral-500" /> Sessions…
             </div>
-          ) : session ? (
-            <div className="mt-1 flex items-center gap-1.5">
-              {busyMap[session.id] ? (
-                <Spinner />
-              ) : (
-                <span className="w-1.5 h-1.5 rounded-full bg-neutral-700 shrink-0" />
-              )}
-              <span
-                className="flex-1 min-w-0 truncate text-[11px] text-neutral-300"
-                title={session.title}
-              >
-                {session.title || session.id}
-              </span>
-              <span className="shrink-0 text-[10px] text-neutral-600 whitespace-nowrap">
-                {formatSessionTime(session.time?.updated)}
-              </span>
+          ) : sessions.length > 0 ? (
+            <div className="mt-1 flex flex-col gap-1">
+              {sessions.map((session) => (
+                <div key={session.id} className="flex items-center gap-1.5">
+                  {busyMap[session.id] ? (
+                    <Spinner />
+                  ) : (
+                    <span className="w-1.5 h-1.5 rounded-full bg-neutral-700 shrink-0" />
+                  )}
+                  <span
+                    className="flex-1 min-w-0 truncate text-[11px] text-neutral-300"
+                    title={session.title}
+                  >
+                    {session.title || session.id}
+                  </span>
+                  <span className="shrink-0 text-[10px] text-neutral-600 whitespace-nowrap">
+                    {formatSessionTime(session.time?.updated)}
+                  </span>
+                </div>
+              ))}
             </div>
           ) : null}
         </div>
