@@ -418,32 +418,28 @@ export default function ProjectSwitcher({
             )}
           </div>
 
-          <div className="mt-1 flex items-center gap-1.5">
-            {sessions === undefined ? (
-              <span className="flex items-center gap-1.5 text-[11px] text-neutral-500">
-                <Spinner className="text-neutral-500" /> Sessions…
+          {sessions === undefined ? (
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-neutral-500">
+              <Spinner className="text-neutral-500" /> Sessions…
+            </div>
+          ) : session ? (
+            <div className="mt-1 flex items-center gap-1.5">
+              {busyMap[session.id] ? (
+                <Spinner />
+              ) : (
+                <span className="w-1.5 h-1.5 rounded-full bg-neutral-700 shrink-0" />
+              )}
+              <span
+                className="flex-1 min-w-0 truncate text-[11px] text-neutral-300"
+                title={session.title}
+              >
+                {session.title || session.id}
               </span>
-            ) : session ? (
-              <>
-                {busyMap[session.id] ? (
-                  <Spinner />
-                ) : (
-                  <span className="w-1.5 h-1.5 rounded-full bg-neutral-700 shrink-0" />
-                )}
-                <span
-                  className="flex-1 min-w-0 truncate text-[11px] text-neutral-300"
-                  title={session.title}
-                >
-                  {session.title || session.id}
-                </span>
-                <span className="shrink-0 text-[10px] text-neutral-600 whitespace-nowrap">
-                  {formatSessionTime(session.time?.updated)}
-                </span>
-              </>
-            ) : (
-              <span className="text-[11px] text-neutral-600">No sessions</span>
-            )}
-          </div>
+              <span className="shrink-0 text-[10px] text-neutral-600 whitespace-nowrap">
+                {formatSessionTime(session.time?.updated)}
+              </span>
+            </div>
+          ) : null}
         </div>
       </div>
     );

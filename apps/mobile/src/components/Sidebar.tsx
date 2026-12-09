@@ -334,14 +334,16 @@ function ProjectRow({
         ) : null}
       </Pressable>
 
-      <View style={styles.sessionList}>
-        {sessions === null ? (
+      {sessions === null ? (
+        <View style={styles.sessionList}>
           <ActivityIndicator
             size="small"
             color={theme.fgDim}
             style={styles.sessionLoading}
           />
-        ) : session ? (
+        </View>
+      ) : session ? (
+        <View style={styles.sessionList}>
           <Pressable
             onPress={() => onOpenSession(session.id)}
             accessibilityRole="button"
@@ -372,10 +374,8 @@ function ProjectRow({
               </Text>
             )}
           </Pressable>
-        ) : (
-          <Text style={styles.sessionEmpty}>No sessions</Text>
-        )}
-      </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -548,12 +548,6 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   sessionLoading: { alignSelf: "flex-start", marginVertical: 8, marginLeft: 10 },
-  sessionEmpty: {
-    color: theme.fgDim,
-    fontSize: 11,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
   sessionRow: {
     flexDirection: "row",
     alignItems: "center",
