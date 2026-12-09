@@ -1,8 +1,14 @@
 // @ts-nocheck
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
 import { Boxes, Activity } from "lucide-react";
 import { api, API_BASE } from "@/lib/api";
 import { normalizeRouterUsageBaseUrl } from "@/lib/routerUsage";
+import {
+  subscribeBusySince,
+  getBusySince,
+  markBusySince,
+  clearBusySince,
+} from "@/lib/busySince";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useActivityStore, anyTerminalBusy } from "@/stores/useActivityStore";
@@ -107,6 +113,14 @@ function formatSessionTime(updated: number | undefined) {
   return formatDate(new Date(updated).toISOString());
 }
 
+function formatElapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
 function Spinner({ className = "text-blue-400" }: { className?: string }) {
   return (
     <svg
@@ -155,7 +169,12 @@ export default function ProjectSwitcher({
   const [usageError, setUsageError] = useState("");
   const [ocSessions, setOcSessions] = useState<Record<string, OcSession[]>>({});
   const [ocBusy, setOcBusy] = useState<Record<string, Record<string, boolean>>>({});
-  const [, setTick] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const busySince = useSyncExternalStore(
+    subscribeBusySince,
+    getBusySince,
+    getBusySince,
+  );
   const dropdownRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -196,10 +215,10 @@ export default function ProjectSwitcher({
     }
   }, [isOpen]);
 
-  // Refresh "terminal busy" countdown rendering + opencode busy state
   useEffect(() => {
     if (!isOpen) return;
-    const id = window.setInterval(() => setTick((t) => t + 1), 1000);
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [isOpen]);
 
@@ -288,8 +307,12 @@ export default function ProjectSwitcher({
               if (type && type !== "idle") busy[sid] = true;
             }
             nextBusy[project.id] = busy;
+            for (const sid of Object.keys(busy)) markBusySince(sid);
             const list = await fetchJson(`/api/opencode/${pid}/proxy/session`);
             if (Array.isArray(list)) {
+              for (const s of list) {
+                if (!busy[s.id]) clearBusySince(s.id);
+              }
               const byUpdated = (a: OcSession, b: OcSession) =>
                 (b.time?.updated ?? 0) - (a.time?.updated ?? 0);
               const running = list
@@ -425,24 +448,30 @@ export default function ProjectSwitcher({
             </div>
           ) : sessions.length > 0 ? (
             <div className="mt-1 flex flex-col gap-1">
-              {sessions.map((session) => (
-                <div key={session.id} className="flex items-center gap-1.5">
-                  {busyMap[session.id] ? (
-                    <Spinner />
-                  ) : (
-                    <span className="w-1.5 h-1.5 rounded-full bg-neutral-700 shrink-0" />
-                  )}
-                  <span
-                    className="flex-1 min-w-0 truncate text-[11px] text-neutral-300"
-                    title={session.title}
-                  >
-                    {session.title || session.id}
-                  </span>
-                  <span className="shrink-0 text-[10px] text-neutral-600 whitespace-nowrap">
-                    {formatSessionTime(session.time?.updated)}
-                  </span>
-                </div>
-              ))}
+              {sessions.map((session) => {
+                const running = busyMap[session.id];
+                const since = busySince[session.id];
+                return (
+                  <div key={session.id} className="flex items-center gap-1.5">
+                    {running ? (
+                      <Spinner />
+                    ) : (
+                      <span className="w-1.5 h-1.5 rounded-full bg-neutral-700 shrink-0" />
+                    )}
+                    <span
+                      className="flex-1 min-w-0 truncate text-[11px] text-neutral-300"
+                      title={session.title}
+                    >
+                      {session.title || session.id}
+                    </span>
+                    <span className="shrink-0 text-[10px] text-neutral-600 whitespace-nowrap">
+                      {running
+                        ? formatElapsed(now - (since ?? now))
+                        : formatSessionTime(session.time?.updated)}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           ) : null}
         </div>
