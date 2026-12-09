@@ -292,10 +292,12 @@ export default function ProjectSwitcher({
             const list = await fetchJson(`/api/opencode/${pid}/proxy/session`);
             if (Array.isArray(list)) {
               nextSessions[project.id] = [...list]
-                .sort(
-                  (a: OcSession, b: OcSession) =>
-                    (b.time?.updated ?? 0) - (a.time?.updated ?? 0),
-                )
+                .sort((a: OcSession, b: OcSession) => {
+                  const aBusy = busy[a.id] ? 1 : 0;
+                  const bBusy = busy[b.id] ? 1 : 0;
+                  if (aBusy !== bBusy) return bBusy - aBusy;
+                  return (b.time?.updated ?? 0) - (a.time?.updated ?? 0);
+                })
                 .slice(0, SESSIONS_PER_PROJECT);
             }
           } catch {

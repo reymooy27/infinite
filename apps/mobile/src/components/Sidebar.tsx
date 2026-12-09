@@ -274,12 +274,16 @@ function ProjectRow({
 
   const session = useMemo(
     () =>
-      [...(sessions ?? [])].sort(
-        (a, b) =>
+      [...(sessions ?? [])].sort((a, b) => {
+        const aBusy = busySince[a.id] != null ? 1 : 0;
+        const bBusy = busySince[b.id] != null ? 1 : 0;
+        if (aBusy !== bBusy) return bBusy - aBusy;
+        return (
           (b.time?.updated ?? b.time?.created ?? 0) -
-          (a.time?.updated ?? a.time?.created ?? 0),
-      )[0],
-    [sessions],
+          (a.time?.updated ?? a.time?.created ?? 0)
+        );
+      })[0],
+    [sessions, busySince],
   );
 
   const since = session ? busySince[session.id] : undefined;
