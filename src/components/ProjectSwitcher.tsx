@@ -22,7 +22,7 @@ const SIDEBAR_SECTIONS = [
 ] as const;
 
 const RECENT_PROJECTS_KEY = "infinite-recent-projects";
-const SESSIONS_PER_PROJECT = 5;
+const SESSIONS_PER_PROJECT = 1;
 const OC_POLL_MS = 5000;
 
 interface OcSession {
@@ -136,24 +136,6 @@ function Spinner({ className = "text-blue-400" }: { className?: string }) {
   );
 }
 
-function Chevron({ open }: { open: boolean }) {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={`shrink-0 text-neutral-500 transition-transform duration-150 ${open ? "rotate-90" : ""}`}
-    >
-      <path d="M9 18l6-6-6-6" />
-    </svg>
-  );
-}
-
 export default function ProjectSwitcher({
   isOpen,
   onOpenChange,
@@ -172,7 +154,6 @@ export default function ProjectSwitcher({
     useState<ProjectSwitcherUsageStats | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState("");
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [ocSessions, setOcSessions] = useState<Record<string, OcSession[]>>({});
   const [ocBusy, setOcBusy] = useState<Record<string, Record<string, boolean>>>({});
   const [, setTick] = useState(0);
@@ -366,13 +347,6 @@ export default function ProjectSwitcher({
     [onOpenChange, onOpenSection],
   );
 
-  const toggleExpanded = (id: string) => {
-    setExpanded((prev) => {
-      const open = prev[id] ?? (ocSessions[id]?.length ?? 0) > 0;
-      return { ...prev, [id]: !open };
-    });
-  };
-
   const [focusedIdx, setFocusedIdx] = useState(0);
 
   const handleDropdownKeyDown = useCallback(
@@ -414,76 +388,63 @@ export default function ProjectSwitcher({
     const busyMap = ocBusy[project.id] ?? {};
     const projectBusy = Object.keys(busyMap).length > 0;
     const sessions = ocSessions[project.id];
-    const isOpenRow = expanded[project.id] ?? (sessions?.length ?? 0) > 0;
+    const session = sessions?.[0];
     return (
-      <div key={project.id}>
+      <div key={project.id} className="px-2 pb-1.5">
         <div
           role="option"
           aria-selected={isActive || focusedIdx === index}
           onClick={() => (isActive ? onOpenChange(false) : handleSwitch(project.id))}
-          className={`${isActive ? "bg-blue-950/30" : "hover:bg-neutral-800"} ${itemClassName(index)} flex w-full items-center gap-1.5 px-2 py-2 text-left transition-colors cursor-pointer ${switching === project.id ? "opacity-50" : ""}`}
+          className={`rounded-lg border px-2.5 py-2 transition-colors cursor-pointer ${
+            isActive
+              ? "border-blue-600 bg-blue-950/30"
+              : "border-neutral-800 hover:bg-neutral-800"
+          } ${itemClassName(index)} ${switching === project.id ? "opacity-50" : ""}`}
         >
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleExpanded(project.id);
-            }}
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-neutral-700 cursor-pointer"
-            title={isOpenRow ? "Hide sessions" : "Show sessions"}
-            aria-expanded={isOpenRow}
-          >
-            <Chevron open={isOpenRow} />
-          </button>
-          <div className="flex-1 min-w-0">
-            <div className={`text-[13px] truncate ${isActive ? "font-medium text-neutral-100" : "text-neutral-100"}`}>
-              {switching === project.id ? "Switching…" : project.name}
-            </div>
-            {project.directory && (
-              <div className="text-[10px] text-neutral-500 font-mono truncate">
-                {project.directory}
+          <div className="flex items-center gap-1.5">
+            <div className="flex-1 min-w-0">
+              <div className={`text-[13px] truncate ${isActive ? "font-medium text-neutral-100" : "text-neutral-100"}`}>
+                {switching === project.id ? "Switching…" : project.name}
               </div>
+              {project.directory && (
+                <div className="text-[10px] text-neutral-500 font-mono truncate">
+                  {project.directory}
+                </div>
+              )}
+            </div>
+            {projectBusy && <Spinner />}
+            {isActive && (
+              <span className="text-[10px] text-blue-400 shrink-0">active</span>
             )}
           </div>
-          {projectBusy && <Spinner />}
-          {isActive && (
-            <span className="text-[10px] text-blue-400 shrink-0">active</span>
-          )}
-        </div>
 
-        {isOpenRow && (
-          <div className="ml-6 border-l border-neutral-800 pl-2 pb-1">
+          <div className="mt-1 flex items-center gap-1.5">
             {sessions === undefined ? (
-              <div className="flex items-center gap-1.5 px-2 py-1.5 text-[11px] text-neutral-500">
+              <span className="flex items-center gap-1.5 text-[11px] text-neutral-500">
                 <Spinner className="text-neutral-500" /> Sessions…
-              </div>
-            ) : sessions.length === 0 ? (
-              <div className="px-2 py-1.5 text-[11px] text-neutral-600">
-                No sessions
-              </div>
-            ) : (
-              sessions.map((session) => (
-                <div
-                  key={session.id}
-                  className="flex items-center gap-1.5 px-2 py-1 rounded hover:bg-neutral-800/60 cursor-pointer"
-                  onClick={() => !isActive && handleSwitch(project.id)}
+              </span>
+            ) : session ? (
+              <>
+                {busyMap[session.id] ? (
+                  <Spinner />
+                ) : (
+                  <span className="w-1.5 h-1.5 rounded-full bg-neutral-700 shrink-0" />
+                )}
+                <span
+                  className="flex-1 min-w-0 truncate text-[11px] text-neutral-300"
                   title={session.title}
                 >
-                  {busyMap[session.id] ? (
-                    <Spinner />
-                  ) : (
-                    <span className="w-1.5 h-1.5 rounded-full bg-neutral-700 shrink-0" />
-                  )}
-                  <span className="flex-1 min-w-0 truncate text-[11px] text-neutral-300">
-                    {session.title || session.id}
-                  </span>
-                  <span className="shrink-0 text-[10px] text-neutral-600 whitespace-nowrap">
-                    {formatSessionTime(session.time?.updated)}
-                  </span>
-                </div>
-              ))
+                  {session.title || session.id}
+                </span>
+                <span className="shrink-0 text-[10px] text-neutral-600 whitespace-nowrap">
+                  {formatSessionTime(session.time?.updated)}
+                </span>
+              </>
+            ) : (
+              <span className="text-[11px] text-neutral-600">No sessions</span>
             )}
           </div>
-        )}
+        </div>
       </div>
     );
   };
