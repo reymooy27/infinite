@@ -8,6 +8,7 @@ import {
   type OcCommand,
   type OcFilePart,
 } from "@/agent/opencode";
+import { useDictation } from "@/agent/useDictation";
 import { theme } from "@/theme";
 
 export interface ComposerProps {
@@ -50,6 +51,13 @@ export const Composer = ({
   const [mentions, setMentions] = useState<string[]>([]);
   const [fileHits, setFileHits] = useState<string[]>([]);
   const [mentionDismissed, setMentionDismissed] = useState(false);
+
+  const dict = useDictation({
+    onEnd: (transcript) => {
+      const trimmed = transcript.trim();
+      if (trimmed) setInput((prev) => (prev ? `${prev} ${trimmed}` : trimmed));
+    },
+  });
 
   const atQuery = /(?:^|\s)@([\w./@+-]*)$/.exec(input)?.[1];
   const slashQuery = /^\/(\S*)$/.exec(input)?.[1];
@@ -138,6 +146,15 @@ export const Composer = ({
         </View>
       ) : null}
 
+      {dict.recording ? (
+        <View style={styles.dictStrip}>
+          <Ionicons name="mic" size={13} color={theme.accent} />
+          <Text style={styles.dictText} numberOfLines={2}>
+            {dict.text || "Mendengarkan\u2026"}
+          </Text>
+        </View>
+      ) : null}
+
       <View style={styles.composer}>
         <Pressable
           style={[styles.modeBtn, mode === "plan" && styles.modeBtnPlan]}
@@ -191,15 +208,32 @@ export const Composer = ({
             )}
           </Pressable>
         ) : (
-          <Pressable
-            style={[styles.sendBtn, !input.trim() && styles.sendBtnDisabled]}
-            onPress={submit}
-            disabled={!input.trim() && mentions.length === 0}
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-          >
-            <Ionicons name="arrow-up" size={18} color={theme.bg} />
-          </Pressable>
+          <>
+            <Pressable
+              style={[styles.micBtn, dict.recording && styles.micBtnActive]}
+              onPress={() => (dict.recording ? dict.stop() : void dict.start())}
+              accessibilityRole="button"
+              accessibilityLabel={dict.recording ? "Stop dictation" : "Voice input"}
+            >
+              <Ionicons
+                name={dict.recording ? "mic" : "mic-outline"}
+                size={18}
+                color={dict.recording ? theme.accent : theme.fgDim}
+              />
+            </Pressable>
+            <Pressable
+              style={[
+                styles.sendBtn,
+                (!input.trim() || dict.recording) && styles.sendBtnDisabled,
+              ]}
+              onPress={submit}
+              disabled={dict.recording || (!input.trim() && mentions.length === 0)}
+              accessibilityRole="button"
+              accessibilityLabel="Send"
+            >
+              <Ionicons name="arrow-up" size={18} color={theme.bg} />
+            </Pressable>
+          </>
         )}
       </View>
     </View>
@@ -242,6 +276,19 @@ const styles = StyleSheet.create({
     borderColor: theme.border,
   },
   snackText: { color: theme.fg, fontSize: 12 },
+  dictStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: `${theme.accent}14`,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: `${theme.accent}55`,
+  },
+  dictText: { color: theme.fg, fontSize: 12, flex: 1 },
   composer: {
     flexDirection: "row",
     alignItems: "flex-end",
@@ -289,6 +336,15 @@ const styles = StyleSheet.create({
     backgroundColor: theme.fg,
   },
   sendBtnDisabled: { opacity: 0.35 },
+  micBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.bg,
+  },
+  micBtnActive: { backgroundColor: `${theme.accent}1f` },
   stopBtn: {
     width: 40,
     height: 40,

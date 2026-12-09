@@ -20,6 +20,13 @@
       "./plugins/withCleartextTraffic",
       "./plugins/withSizeOptimizations",
       "./plugins/withForegroundService",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Infinite to use the microphone for voice input.",
+          "speechRecognitionPermission": "Allow Infinite to use speech recognition."
+        }
+      ],
       "expo-notifications",
       [
         "expo-splash-screen",
