@@ -1749,7 +1749,7 @@ export default function FocusModeGitPanel({
                           href={`https://github.com/${gh.owner}/${gh.repo}/compare/${encodeURIComponent(data.branch)}?expand=1`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-800 bg-neutral-950/70 px-2.5 py-1.5 text-[11px] text-neutral-200 hover:bg-neutral-800"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20"
                           title="Open pull request form for this branch"
                         >
                           <GitPullRequest size={12} />
@@ -1761,25 +1761,35 @@ export default function FocusModeGitPanel({
                 })()}
 
                 {data.remoteUrl && parseGitHubUrl(data.remoteUrl) && (
-                  <div className="mt-2 overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/80">
+                  <div className="mt-2 overflow-hidden rounded-xl border border-sky-500/40 bg-neutral-900/80">
                     <button
                       onClick={() => {
                         const next = !prOpen;
                         setPrOpen(next);
                         if (next && !prData) void fetchPullRequests();
                       }}
-                      className={`flex w-full items-center justify-between px-3 py-1.5 text-[10px] uppercase tracking-[0.16em] text-neutral-500 hover:bg-neutral-800/40 ${
-                        prOpen ? "border-b border-neutral-800" : ""
+                      className={`flex w-full items-center justify-between px-3 py-1.5 text-[10px] uppercase tracking-[0.16em] text-neutral-300 hover:bg-neutral-800/40 ${
+                        prOpen ? "border-b border-sky-500/20" : ""
                       }`}
                     >
                       <span className="flex items-center gap-2">
-                        <GitPullRequest size={12} />
+                        <GitPullRequest size={12} className="text-sky-300" />
                         Pull requests
                       </span>
-                      <span className="flex items-center gap-2 normal-case tracking-normal text-[10px] text-neutral-500">
-                        {prData?.available
-                          ? `${prData.pullRequests.length} open`
-                          : "check"}
+                      <span className="flex items-center gap-2 normal-case tracking-normal text-[10px] text-neutral-400">
+                        {prData?.available ? (
+                          <span
+                            className={`inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-semibold ${
+                              prData.pullRequests.length === 0
+                                ? "bg-neutral-700 text-neutral-300"
+                                : "bg-sky-500 text-white"
+                            }`}
+                          >
+                            {prData.pullRequests.length}
+                          </span>
+                        ) : (
+                          "check"
+                        )}
                         {prOpen ? (
                           <ChevronDown size={12} />
                         ) : (
@@ -1835,7 +1845,7 @@ export default function FocusModeGitPanel({
                               <button
                                 onClick={() => void mergePullRequest(pr.number)}
                                 disabled={prBusy !== null}
-                                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-950/70 px-2 py-1 text-[10px] text-neutral-200 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40"
+                                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-500/50 bg-sky-500/20 px-2 py-1 text-[10px] font-medium text-sky-100 hover:bg-sky-500/30 disabled:cursor-not-allowed disabled:opacity-40"
                                 title={`Merge PR #${pr.number}`}
                               >
                                 {prBusy === pr.number ? (
