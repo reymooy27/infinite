@@ -1,8 +1,14 @@
 // @ts-nocheck
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
 import { Boxes, Activity } from "lucide-react";
 import { api, API_BASE } from "@/lib/api";
 import { normalizeRouterUsageBaseUrl } from "@/lib/routerUsage";
+import {
+  subscribeBusySince,
+  getBusySince,
+  markBusySince,
+  clearBusySince,
+} from "@/lib/busySince";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useActivityStore, anyTerminalBusy } from "@/stores/useActivityStore";
@@ -22,7 +28,6 @@ const SIDEBAR_SECTIONS = [
 ] as const;
 
 const RECENT_PROJECTS_KEY = "infinite-recent-projects";
-const SESSIONS_PER_PROJECT = 5;
 const OC_POLL_MS = 5000;
 
 interface OcSession {
@@ -108,6 +113,14 @@ function formatSessionTime(updated: number | undefined) {
   return formatDate(new Date(updated).toISOString());
 }
 
+function formatElapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
 function Spinner({ className = "text-blue-400" }: { className?: string }) {
   return (
     <svg
@@ -136,24 +149,6 @@ function Spinner({ className = "text-blue-400" }: { className?: string }) {
   );
 }
 
-function Chevron({ open }: { open: boolean }) {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={`shrink-0 text-neutral-500 transition-transform duration-150 ${open ? "rotate-90" : ""}`}
-    >
-      <path d="M9 18l6-6-6-6" />
-    </svg>
-  );
-}
-
 export default function ProjectSwitcher({
   isOpen,
   onOpenChange,
@@ -172,10 +167,14 @@ export default function ProjectSwitcher({
     useState<ProjectSwitcherUsageStats | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState("");
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [ocSessions, setOcSessions] = useState<Record<string, OcSession[]>>({});
   const [ocBusy, setOcBusy] = useState<Record<string, Record<string, boolean>>>({});
-  const [, setTick] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const busySince = useSyncExternalStore(
+    subscribeBusySince,
+    getBusySince,
+    getBusySince,
+  );
   const dropdownRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -216,10 +215,10 @@ export default function ProjectSwitcher({
     }
   }, [isOpen]);
 
-  // Refresh "terminal busy" countdown rendering + opencode busy state
   useEffect(() => {
     if (!isOpen) return;
-    const id = window.setInterval(() => setTick((t) => t + 1), 1000);
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [isOpen]);
 
@@ -308,14 +307,21 @@ export default function ProjectSwitcher({
               if (type && type !== "idle") busy[sid] = true;
             }
             nextBusy[project.id] = busy;
+            for (const sid of Object.keys(busy)) markBusySince(sid);
             const list = await fetchJson(`/api/opencode/${pid}/proxy/session`);
             if (Array.isArray(list)) {
-              nextSessions[project.id] = [...list]
-                .sort(
-                  (a: OcSession, b: OcSession) =>
-                    (b.time?.updated ?? 0) - (a.time?.updated ?? 0),
-                )
-                .slice(0, SESSIONS_PER_PROJECT);
+              for (const s of list) {
+                if (!busy[s.id]) clearBusySince(s.id);
+              }
+              const byUpdated = (a: OcSession, b: OcSession) =>
+                (b.time?.updated ?? 0) - (a.time?.updated ?? 0);
+              const running = list
+                .filter((s: OcSession) => busy[s.id])
+                .sort(byUpdated);
+              nextSessions[project.id] =
+                running.length > 0
+                  ? running
+                  : [...list].sort(byUpdated).slice(0, 1);
             }
           } catch {
             // serve down or proxy failed — no activity for this project
@@ -366,13 +372,6 @@ export default function ProjectSwitcher({
     [onOpenChange, onOpenSection],
   );
 
-  const toggleExpanded = (id: string) => {
-    setExpanded((prev) => {
-      const open = prev[id] ?? (ocSessions[id]?.length ?? 0) > 0;
-      return { ...prev, [id]: !open };
-    });
-  };
-
   const [focusedIdx, setFocusedIdx] = useState(0);
 
   const handleDropdownKeyDown = useCallback(
@@ -414,76 +413,68 @@ export default function ProjectSwitcher({
     const busyMap = ocBusy[project.id] ?? {};
     const projectBusy = Object.keys(busyMap).length > 0;
     const sessions = ocSessions[project.id];
-    const isOpenRow = expanded[project.id] ?? (sessions?.length ?? 0) > 0;
     return (
-      <div key={project.id}>
+      <div key={project.id} className="px-2 pb-1.5">
         <div
           role="option"
           aria-selected={isActive || focusedIdx === index}
           onClick={() => (isActive ? onOpenChange(false) : handleSwitch(project.id))}
-          className={`${isActive ? "bg-blue-950/30" : "hover:bg-neutral-800"} ${itemClassName(index)} flex w-full items-center gap-1.5 px-2 py-2 text-left transition-colors cursor-pointer ${switching === project.id ? "opacity-50" : ""}`}
+          className={`rounded-lg border px-2.5 py-2 transition-colors cursor-pointer ${
+            isActive
+              ? "border-blue-600 bg-blue-950/30"
+              : "border-neutral-800 hover:bg-neutral-800"
+          } ${itemClassName(index)} ${switching === project.id ? "opacity-50" : ""}`}
         >
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleExpanded(project.id);
-            }}
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-neutral-700 cursor-pointer"
-            title={isOpenRow ? "Hide sessions" : "Show sessions"}
-            aria-expanded={isOpenRow}
-          >
-            <Chevron open={isOpenRow} />
-          </button>
-          <div className="flex-1 min-w-0">
-            <div className={`text-[13px] truncate ${isActive ? "font-medium text-neutral-100" : "text-neutral-100"}`}>
-              {switching === project.id ? "Switching…" : project.name}
-            </div>
-            {project.directory && (
-              <div className="text-[10px] text-neutral-500 font-mono truncate">
-                {project.directory}
+          <div className="flex items-center gap-1.5">
+            <div className="flex-1 min-w-0">
+              <div className={`text-[13px] truncate ${isActive ? "font-medium text-neutral-100" : "text-neutral-100"}`}>
+                {switching === project.id ? "Switching…" : project.name}
               </div>
-            )}
-          </div>
-          {projectBusy && <Spinner />}
-          {isActive && (
-            <span className="text-[10px] text-blue-400 shrink-0">active</span>
-          )}
-        </div>
-
-        {isOpenRow && (
-          <div className="ml-6 border-l border-neutral-800 pl-2 pb-1">
-            {sessions === undefined ? (
-              <div className="flex items-center gap-1.5 px-2 py-1.5 text-[11px] text-neutral-500">
-                <Spinner className="text-neutral-500" /> Sessions…
-              </div>
-            ) : sessions.length === 0 ? (
-              <div className="px-2 py-1.5 text-[11px] text-neutral-600">
-                No sessions
-              </div>
-            ) : (
-              sessions.map((session) => (
-                <div
-                  key={session.id}
-                  className="flex items-center gap-1.5 px-2 py-1 rounded hover:bg-neutral-800/60 cursor-pointer"
-                  onClick={() => !isActive && handleSwitch(project.id)}
-                  title={session.title}
-                >
-                  {busyMap[session.id] ? (
-                    <Spinner />
-                  ) : (
-                    <span className="w-1.5 h-1.5 rounded-full bg-neutral-700 shrink-0" />
-                  )}
-                  <span className="flex-1 min-w-0 truncate text-[11px] text-neutral-300">
-                    {session.title || session.id}
-                  </span>
-                  <span className="shrink-0 text-[10px] text-neutral-600 whitespace-nowrap">
-                    {formatSessionTime(session.time?.updated)}
-                  </span>
+              {project.directory && (
+                <div className="text-[10px] text-neutral-500 font-mono truncate">
+                  {project.directory}
                 </div>
-              ))
+              )}
+            </div>
+            {projectBusy && <Spinner />}
+            {isActive && (
+              <span className="text-[10px] text-blue-400 shrink-0">active</span>
             )}
           </div>
-        )}
+
+          {sessions === undefined ? (
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-neutral-500">
+              <Spinner className="text-neutral-500" /> Sessions…
+            </div>
+          ) : sessions.length > 0 ? (
+            <div className="mt-1 flex flex-col gap-1">
+              {sessions.map((session) => {
+                const running = busyMap[session.id];
+                const since = busySince[session.id];
+                return (
+                  <div key={session.id} className="flex items-center gap-1.5">
+                    {running ? (
+                      <Spinner />
+                    ) : (
+                      <span className="w-1.5 h-1.5 rounded-full bg-neutral-700 shrink-0" />
+                    )}
+                    <span
+                      className="flex-1 min-w-0 truncate text-[11px] text-neutral-300"
+                      title={session.title}
+                    >
+                      {session.title || session.id}
+                    </span>
+                    <span className="shrink-0 text-[10px] text-neutral-600 whitespace-nowrap">
+                      {running
+                        ? formatElapsed(now - (since ?? now))
+                        : formatSessionTime(session.time?.updated)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
       </div>
     );
   };
