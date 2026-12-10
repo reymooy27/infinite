@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.17.0](https://github.com/reymooy27/infinite/compare/infinite-v1.16.0...infinite-v1.17.0) (2026-12-10)
+
+
+### Features
+
+* **focus:** resizable agent split pane ([#66](https://github.com/reymooy27/infinite/issues/66)) ([00074c5](https://github.com/reymooy27/infinite/commit/00074c5a64c81882eea4cf49c6e84dd678d1fbf7))
+* **git:** accent PR buttons, show open PR count ([#69](https://github.com/reymooy27/infinite/issues/69)) ([4991148](https://github.com/reymooy27/infinite/commit/4991148ec0b9cede51ec096e1afe010243864190))
+* **opencode:** compact status + context meter ([#67](https://github.com/reymooy27/infinite/issues/67)) ([7dcb644](https://github.com/reymooy27/infinite/commit/7dcb64483ba54975941f02b0617f3df1bf669abc))
+* **sidebar:** single running/latest session cards (web + mobile) ([#68](https://github.com/reymooy27/infinite/issues/68)) ([d69634e](https://github.com/reymooy27/infinite/commit/d69634e6083dd29253d776624af1bc29ee681b13))
+
 ## [1.16.0](https://github.com/reymooy27/infinite/compare/infinite-v1.15.1...infinite-v1.16.0) (2026-12-08)
 
 
