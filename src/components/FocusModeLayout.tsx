@@ -14,6 +14,7 @@ import { SSHPane } from "@/apps/registry";
 import OpenCode from "@/apps/OpenCode";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
 import FileExplorer from "@/components/FileExplorer";
+import SplitHandle from "@/components/SplitHandle";
 import ProjectSwitcher from "@/components/ProjectSwitcher";
 import ProjectTabs from "@/components/ProjectTabs";
 import TerminalNextButton from "@/components/TerminalNextButton";
@@ -69,6 +70,8 @@ export default function FocusModeLayout({
   const setActiveTerminalTab = useWindowStore((s) => s.setActiveTerminalTab);
   const focusModeWindowId = useSettingsStore((s) => s.focusModeWindowId);
   const setFocusModeWindowId = useSettingsStore((s) => s.setFocusModeWindowId);
+  const splitRatio = useSettingsStore((s) => s.splitRatio);
+  const setSplitRatio = useSettingsStore((s) => s.setSplitRatio);
   const bgColor = useSettingsStore((s) => s.bgColor);
   const dockerOpen = useDockerStore((s) => s.open);
   const toggleDockerPanel = useDockerStore((s) => s.togglePanel);
@@ -256,6 +259,7 @@ export default function FocusModeLayout({
 
   // WAAPI slide on pane wrapper (never remounts xterm); dir: 1=from right, -1=from left
   const paneAreaRef = useRef<HTMLDivElement>(null);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
   const slidePane = (dir: 1 | -1) => {
     const el = paneAreaRef.current;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
@@ -642,12 +646,21 @@ export default function FocusModeLayout({
         </div>
       )}
 
-      <div className="relative flex flex-1 min-h-0">
+      <div
+        ref={splitContainerRef}
+        className="relative flex flex-1 min-h-0"
+        style={{ "--split": splitRatio }}
+      >
         {activeProjectId && (
           <section
+            style={
+              inspectorOpen
+                ? { width: "calc(var(--split, 0.55) * 100%)" }
+                : undefined
+            }
             className={
               inspectorOpen
-                ? "hidden min-h-0 min-w-0 flex-1 flex-col border-r border-neutral-800 md:flex md:w-[55%] md:flex-none"
+                ? "hidden min-h-0 min-w-0 flex-1 flex-col md:flex md:flex-none"
                 : "flex min-h-0 min-w-0 flex-1 flex-col"
             }
           >
@@ -683,11 +696,24 @@ export default function FocusModeLayout({
           </section>
         )}
 
+        {inspectorOpen && activeProjectId && (
+          <SplitHandle
+            containerRef={splitContainerRef}
+            ratio={splitRatio}
+            onChange={setSplitRatio}
+          />
+        )}
+
         {activeProjectId && (
           <section
+            style={
+              inspectorOpen
+                ? { width: "calc((1 - var(--split, 0.55)) * 100%)" }
+                : undefined
+            }
             className={
               inspectorOpen
-                ? "relative flex min-h-0 min-w-0 flex-1 flex-col md:w-[45%] md:flex-none"
+                ? "relative flex min-h-0 min-w-0 flex-1 flex-col md:flex-none"
                 : "hidden"
             }
           >

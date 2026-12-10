@@ -69,6 +69,7 @@ interface SettingsState {
   ninerouterModel: string;
   focusMode: boolean;
   focusModeWindowId: string | null;
+  splitRatio: number;
   micButtonPos: { x: number; y: number } | null;
   setShowTerminalShortcuts: (value: boolean) => void;
   setShowTmuxShortcuts: (value: boolean) => void;
@@ -82,6 +83,7 @@ interface SettingsState {
   setNinerouterModel: (value: string) => void;
   setFocusMode: (value: boolean) => void;
   setFocusModeWindowId: (id: string | null) => void;
+  setSplitRatio: (value: number) => void;
   setMicButtonPos: (pos: { x: number; y: number } | null) => void;
 }
 
@@ -100,6 +102,7 @@ export const useSettingsStore = create<SettingsState>()(
       ninerouterModel: "gpt-4o-mini",
       focusMode: true,
       focusModeWindowId: null,
+      splitRatio: 0.55,
       micButtonPos: null,
       setShowTerminalShortcuts: (value) =>
         set({ showTerminalShortcuts: value }),
@@ -117,6 +120,10 @@ export const useSettingsStore = create<SettingsState>()(
       setFocusModeWindowId: (id) =>
         set((state) =>
           state.focusModeWindowId === id ? state : { focusModeWindowId: id },
+        ),
+      setSplitRatio: (value) =>
+        set((state) =>
+          state.splitRatio === value ? state : { splitRatio: value },
         ),
       setMicButtonPos: (pos) => set({ micButtonPos: pos }),
     }),
