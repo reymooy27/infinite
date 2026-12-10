@@ -16,7 +16,16 @@ export interface OcPart {
   mime?: string;
   filename?: string;
   url?: string;
+  auto?: boolean;
   state?: OcToolState;
+}
+
+export interface OcMessageTokens {
+  total?: number;
+  input?: number;
+  output?: number;
+  reasoning?: number;
+  cache?: { read?: number; write?: number };
 }
 
 export interface OcMessageEntry {
@@ -25,6 +34,10 @@ export interface OcMessageEntry {
     role?: string;
     time?: { created?: number; completed?: number };
     error?: { name?: string; data?: { message?: string } };
+    tokens?: OcMessageTokens;
+    modelID?: string;
+    providerID?: string;
+    summary?: boolean;
   };
   parts: OcPart[];
 }
@@ -130,6 +143,34 @@ export function lastTurnDuration(messages: OcMessageEntry[]): number | undefined
       : undefined;
   }
   return undefined;
+}
+
+// Context used by the last request: opencode stamps each assistant message with
+// tokens.total = input + output + reasoning + cache.read/write, so the most
+// recent non-zero one is the prompt size compaction would free.
+export function contextUsed(
+  messages: OcMessageEntry[],
+): { tokens: number; modelID?: string; providerID?: string } | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const info = messages[i].info;
+    if (info.role !== "assistant") continue;
+    const total = info.tokens?.total;
+    if (typeof total === "number" && total > 0) {
+      return { tokens: total, modelID: info.modelID, providerID: info.providerID };
+    }
+  }
+  return null;
+}
+
+// A compaction turn streams an assistant message flagged summary:true. While it
+// is still running it means the agent is busy summarizing (auto or manual).
+export function isSummarizing(messages: OcMessageEntry[]): boolean {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const info = messages[i].info;
+    if (info.role !== "assistant") continue;
+    return info.summary === true && info.time?.completed == null;
+  }
+  return false;
 }
 
 export interface OcFilePart {

@@ -405,6 +405,9 @@ export default function AgentScreen() {
           busy={agent.activeBusy}
           sending={agent.sending}
           aborting={agent.aborting}
+          compacting={agent.activeCompacting}
+          context={agent.context}
+          onCompact={() => void agent.compact()}
           onSend={(text, parts) => {
             scrollToLatest();
             void agent.send(text, parts);

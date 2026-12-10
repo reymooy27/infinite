@@ -28,7 +28,16 @@ export interface OcPart {
   mime?: string;
   filename?: string;
   url?: string;
+  auto?: boolean;
   state?: OcToolState;
+}
+
+export interface OcMessageTokens {
+  total?: number;
+  input?: number;
+  output?: number;
+  reasoning?: number;
+  cache?: { read?: number; write?: number };
 }
 
 export interface OcMessageInfo {
@@ -36,6 +45,10 @@ export interface OcMessageInfo {
   role?: string;
   time?: { created?: number; completed?: number };
   error?: { name?: string; data?: { message?: string } };
+  tokens?: OcMessageTokens;
+  modelID?: string;
+  providerID?: string;
+  summary?: boolean;
 }
 
 export interface OcMessageEntry {
@@ -216,6 +229,40 @@ export function lastTurnDuration(messages: OcMessageEntry[]): number | undefined
   return undefined;
 }
 
+// opencode stamps each assistant message with tokens.total (prompt + reply +
+// cache); the most recent non-zero one is the context a compaction would free.
+export function contextUsed(
+  messages: OcMessageEntry[],
+): { tokens: number; modelID?: string; providerID?: string } | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const info = messages[i].info;
+    if (info.role !== "assistant") continue;
+    const total = info.tokens?.total;
+    if (typeof total === "number" && total > 0) {
+      return { tokens: total, modelID: info.modelID, providerID: info.providerID };
+    }
+  }
+  return null;
+}
+
+// A compaction turn streams an assistant message flagged summary:true; while it
+// is unfinished the agent is summarizing (auto or manual).
+export function isSummarizing(messages: OcMessageEntry[]): boolean {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const info = messages[i].info;
+    if (info.role !== "assistant") continue;
+    return info.summary === true && info.time?.completed == null;
+  }
+  return false;
+}
+
+export function formatTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 10_000) return `${Math.round(n / 1000)}k`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+}
+
 export function toQuestion(
   p: { id?: string; sessionID?: string; questions?: unknown } | undefined,
 ): OcQuestion | null {
@@ -251,12 +298,14 @@ export interface OcModel {
   label: string;
   name?: string;
   isDefault?: boolean;
+  context?: number;
   variants?: string[];
 }
 
 interface ProviderModel {
   name?: string;
   status?: string;
+  limit?: { context?: number };
   variants?: Record<string, unknown>;
 }
 
@@ -287,6 +336,7 @@ export function buildModelCatalog(catalog: ProviderCatalog): OcModel[] {
         label: `${provider.id}/${modelID}`,
         name: model?.name,
         isDefault: defaults[provider.id] === modelID,
+        context: model?.limit?.context,
         variants: Object.keys(model?.variants ?? {}),
       });
     }

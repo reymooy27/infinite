@@ -5,7 +5,9 @@ import { ApiError } from "@/api/client";
 import {
   appendDeltaIn,
   buildModelCatalog,
+  contextUsed,
   extractLastTodos,
+  isSummarizing,
   ocErrorMessage,
   ocErrorText,
   toQuestion,
@@ -39,6 +41,7 @@ export function useAgent(projectId: string | null) {
   const [sessions, setSessions] = useState<OcSession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionBusy, setSessionBusy] = useState<Record<string, boolean>>({});
+  const [compacting, setCompacting] = useState<Record<string, boolean>>({});
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<OcMessageEntry[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -81,6 +84,16 @@ export function useAgent(projectId: string | null) {
       if (!!prev[sid] === busy) return prev;
       const next = { ...prev };
       if (busy) next[sid] = true;
+      else delete next[sid];
+      return next;
+    });
+  }, []);
+
+  const markCompacting = useCallback((sid: string, on: boolean) => {
+    setCompacting((prev) => {
+      if (!!prev[sid] === on) return prev;
+      const next = { ...prev };
+      if (on) next[sid] = true;
       else delete next[sid];
       return next;
     });
@@ -393,6 +406,25 @@ export function useAgent(projectId: string | null) {
     }
   }, []);
 
+  const compact = useCallback(async () => {
+    const pid = projectRef.current;
+    const sid = activeRef.current;
+    const model = selectedModelRef.current;
+    if (!pid || !sid || !model) return;
+    markCompacting(sid, true);
+    try {
+      await withRestart(() =>
+        opencodeApi.summarize(pid, sid, {
+          providerID: model.providerID,
+          modelID: model.modelID,
+        }),
+      );
+    } catch (e) {
+      markCompacting(sid, false);
+      setError(ocErrorText(e));
+    }
+  }, [withRestart, markCompacting]);
+
   const replyPermission = useCallback(async (reply: PermissionReply) => {
     const pid = projectRef.current;
     const req = permissionRef.current;
@@ -430,6 +462,7 @@ export function useAgent(projectId: string | null) {
     setStarting(false);
     setStatusLoading(false);
     setSessionBusy({});
+    setCompacting({});
     setActiveSessionId(null);
     setMessages([]);
     sendingForRef.current = null;
@@ -622,8 +655,17 @@ export function useAgent(projectId: string | null) {
           const st = props.status as { type?: string } | undefined;
           markBusy(sid, Boolean(st?.type && st.type !== "idle"));
         }
+      } else if (type === "session.compacted") {
+        if (sid) markCompacting(sid, false);
+        if (isActive) {
+          refetch();
+          void fetchSessions(projectId);
+        }
       } else if (type === "session.idle") {
-        if (sid) markBusy(sid, false);
+        if (sid) {
+          markBusy(sid, false);
+          markCompacting(sid, false);
+        }
         if (isActive) {
           if (sendingForRef.current === sid) sendingForRef.current = null;
           setSendingFor((prev) => (prev === sid ? null : prev));
@@ -632,7 +674,10 @@ export function useAgent(projectId: string | null) {
           void fetchSessions(projectId);
         }
       } else if (type === "session.error") {
-        if (sid) markBusy(sid, false);
+        if (sid) {
+          markBusy(sid, false);
+          markCompacting(sid, false);
+        }
         if (isActive) {
           if (sendingForRef.current === sid) sendingForRef.current = null;
           setSendingFor((prev) => (prev === sid ? null : prev));
@@ -693,7 +738,7 @@ export function useAgent(projectId: string | null) {
       if (debounceRef.current) clearTimeout(debounceRef.current);
       es?.close();
     };
-  }, [projectId, running, fetchMessages, fetchSessions, markBusy]);
+  }, [projectId, running, fetchMessages, fetchSessions, markBusy, markCompacting]);
 
   // Pending questions asked before the stream connected (or across a gap).
   useEffect(() => {
@@ -723,6 +768,25 @@ export function useAgent(projectId: string | null) {
   const activeBusy =
     sending || (activeSessionId !== null && !!sessionBusy[activeSessionId]);
 
+  const activeCompacting =
+    (activeSessionId !== null && !!compacting[activeSessionId]) || isSummarizing(messages);
+
+  const used = contextUsed(messages);
+  const usedModel = used
+    ? models.find((m) => m.providerID === used.providerID && m.modelID === used.modelID)
+    : undefined;
+  const ctxLimit = (usedModel ?? selectedModel)?.context;
+  const context =
+    used && ctxLimit && ctxLimit > 0
+      ? {
+          tokens: used.tokens,
+          limit: ctxLimit,
+          pct: Math.min(100, Math.round((used.tokens / ctxLimit) * 100)),
+        }
+      : used
+        ? { tokens: used.tokens, limit: 0, pct: null }
+        : null;
+
   // Reconcile server truth while busy in case session.idle was missed.
   useEffect(() => {
     if (!projectId || !running || !activeBusy) return;
@@ -741,6 +805,8 @@ export function useAgent(projectId: string | null) {
     messages,
     loadingHistory,
     activeBusy,
+    activeCompacting,
+    context,
     sending,
     aborting,
     error,
@@ -762,6 +828,7 @@ export function useAgent(projectId: string | null) {
     deleteSession,
     send,
     stop,
+    compact,
     replyPermission,
     replyQuestion,
     dismissQuestion: () => setQuestion(null),

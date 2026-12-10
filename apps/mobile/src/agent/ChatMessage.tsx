@@ -136,12 +136,23 @@ function groupBlocks(parts: OcPart[]): Block[] {
       continue;
     }
     if (p.type === "text" && !p.text) continue;
-    if (p.type !== "text" && p.type !== "file") continue;
+    if (p.type !== "text" && p.type !== "file" && p.type !== "compaction") continue;
     flush();
     out.push({ kind: "part", part: p });
   }
   flush();
   return out;
+}
+
+function CompactionDivider({ auto }: { auto?: boolean }) {
+  return (
+    <View style={styles.compHr}>
+      <View style={styles.compHrLine} />
+      <Ionicons name="contract-outline" size={11} color={theme.fgDim} />
+      <Text style={styles.compLabel}>{auto ? "Auto-compacted" : "Context compacted"}</Text>
+      <View style={styles.compHrLine} />
+    </View>
+  );
 }
 
 function FileChip({
@@ -182,12 +193,22 @@ export const ChatMessage = memo(function ChatMessage({
 }) {
   const isUser = entry.info.role === "user";
   const blocks = groupBlocks(entry.parts);
+  const compactions = entry.parts.filter((p) => p.type === "compaction");
   const error = isUser ? null : entry.info.error;
   const copyText = entry.parts
     .filter((p) => p.type === "text")
     .map((p) => p.text ?? "")
     .filter(Boolean)
     .join("\n\n");
+  if (compactions.length > 0 && compactions.length === entry.parts.length) {
+    return (
+      <>
+        {compactions.map((p) => (
+          <CompactionDivider key={p.id} auto={p.auto} />
+        ))}
+      </>
+    );
+  }
   return (
     <View style={isUser ? styles.userRow : styles.assistantRow}>
       <View style={isUser ? styles.userBubble : undefined}>
@@ -202,6 +223,8 @@ export const ChatMessage = memo(function ChatMessage({
         {blocks.map((b, i) =>
           b.kind === "activity" ? (
             <Activity key={`a-${i}`} parts={b.parts} />
+          ) : b.part.type === "compaction" ? (
+            <CompactionDivider key={b.part.id} auto={b.part.auto} />
           ) : b.part.type === "file" ? (
             <FileChip key={b.part.id} part={b.part} onOpen={onOpenFile} />
           ) : (
@@ -304,4 +327,17 @@ const styles = StyleSheet.create({
   errorText: { color: theme.danger, fontSize: 12, flex: 1 },
   copyRow: { marginTop: 4, alignItems: "flex-start" },
   copyRowUser: { alignItems: "flex-end" },
+  compHr: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginVertical: 8,
+  },
+  compHrLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: theme.border },
+  compLabel: {
+    color: theme.fgDim,
+    fontSize: 10,
+    textTransform: "uppercase",
+    letterSpacing: 1.2,
+  },
 });

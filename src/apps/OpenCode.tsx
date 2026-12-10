@@ -21,6 +21,7 @@ import {
   Loader2,
   MessageSquarePlus,
   Mic,
+  Minimize2,
   Plus,
   Shield,
   Square,
@@ -40,9 +41,11 @@ import {
   appendDeltaIn,
   buildMentionParts,
   collectSessionDiffs,
+  contextUsed,
   extractLastTodos,
   FILE_PATH_RE,
   historyStep,
+  isSummarizing,
   lastTurnDuration,
   ocErrorMessage,
   turnStart,
@@ -492,6 +495,13 @@ function formatDuration(ms: number): string {
   return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
 }
 
+function formatTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 10_000) return `${Math.round(n / 1000)}k`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+}
+
 function ReasoningPart({ part }: { part: OcPart }) {
   if (!part.text) return null;
   return (
@@ -739,6 +749,17 @@ function QuestionPanel({
     </div>
   );
 }
+function CompactionMarker({ auto }: { auto?: boolean }) {
+  return (
+    <div className="flex select-none items-center gap-2 py-1 text-[10px] uppercase tracking-[0.16em] text-neutral-600">
+      <span className="h-px flex-1 bg-neutral-800" />
+      <Minimize2 size={11} className="shrink-0" />
+      <span>{auto ? "Auto-compacted" : "Context compacted"}</span>
+      <span className="h-px flex-1 bg-neutral-800" />
+    </div>
+  );
+}
+
 const MessageRow = memo(function MessageRow({ entry }: { entry: OcMessageEntry }) {
   const isUser = entry.info.role === "user";
   const [copied, setCopied] = useState(false);
@@ -762,13 +783,23 @@ const MessageRow = memo(function MessageRow({ entry }: { entry: OcMessageEntry }
         continue;
       }
       if (p.type === "text" && !p.text) continue;
-      if (p.type !== "text" && p.type !== "file") continue;
+      if (p.type !== "text" && p.type !== "file" && p.type !== "compaction") continue;
       flush();
       out.push({ kind: "part", part: p });
     }
     flush();
     return out;
   }, [entry.parts]);
+  const compactions = entry.parts.filter((p) => p.type === "compaction");
+  if (compactions.length > 0 && compactions.length === entry.parts.length) {
+    return (
+      <>
+        {compactions.map((p) => (
+          <CompactionMarker key={p.id} auto={p.auto} />
+        ))}
+      </>
+    );
+  }
   return (
     <div
       className={`select-text ${
@@ -804,6 +835,8 @@ const MessageRow = memo(function MessageRow({ entry }: { entry: OcMessageEntry }
         {blocks.map((b, i) =>
           b.kind === "activity" ? (
             <ActivityGroup key={`activity-${i}`} parts={b.parts} />
+          ) : b.part.type === "compaction" ? (
+            <CompactionMarker key={b.part.id} auto={b.part.auto} />
           ) : (
             <PartView key={b.part.id} part={b.part} isUser={isUser} />
           ),
@@ -838,6 +871,7 @@ export default function OpenCode({
   const [starting, setStarting] = useState(false);
   const [sessions, setSessions] = useState<OcSession[]>([]);
   const [sessionBusy, setSessionBusy] = useState<Record<string, boolean>>({});
+  const [compacting, setCompacting] = useState<Record<string, boolean>>({});
   const [attention, setAttention] = useState<Record<string, "question" | "permission">>({});
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<OcMessageEntry[]>([]);
@@ -919,6 +953,32 @@ export default function OpenCode({
     () => (activeBusy ? undefined : lastTurnDuration(messages)),
     [activeBusy, messages],
   );
+
+  const ctxUsage = useMemo(() => {
+    const used = contextUsed(messages);
+    if (!used) return null;
+    const known = models.find(
+      (m) => m.providerID === used.providerID && m.modelID === used.modelID,
+    );
+    const limit = (known ?? selectedModel)?.context;
+    const cap = limit && limit > 0 ? limit : undefined;
+    return {
+      tokens: used.tokens,
+      limit: cap,
+      pct: cap ? Math.min(100, Math.round((used.tokens / cap) * 100)) : null,
+    };
+  }, [messages, models, selectedModel]);
+
+  const activeCompacting =
+    (activeSessionId !== null && !!compacting[activeSessionId]) || isSummarizing(messages);
+  const ctxBarClass =
+    ctxUsage?.pct == null
+      ? ""
+      : ctxUsage.pct >= 85
+        ? "bg-rose-400"
+        : ctxUsage.pct >= 60
+          ? "bg-amber-400"
+          : "bg-emerald-400";
   useEffect(() => {
     if (!activeBusy) return;
     setNow(Date.now());
@@ -1028,6 +1088,16 @@ export default function OpenCode({
       if (!!prev[sid] === busy) return prev;
       const next = { ...prev };
       if (busy) next[sid] = true;
+      else delete next[sid];
+      return next;
+    });
+  }, []);
+
+  const markCompacting = useCallback((sid: string, on: boolean) => {
+    setCompacting((prev) => {
+      if (!!prev[sid] === on) return prev;
+      const next = { ...prev };
+      if (on) next[sid] = true;
       else delete next[sid];
       return next;
     });
@@ -1365,8 +1435,18 @@ export default function OpenCode({
             const st = data.properties?.status as { type?: string } | undefined;
             markBusy(sid, Boolean(st?.type && st.type !== "idle"));
           }
+        } else if (type === "session.compacted") {
+          if (sid) markCompacting(sid, false);
+          if (isActive) {
+            refetchHistory();
+            if (projectId) void fetchSessions(projectId);
+            setNotice("Konteks di-compact.");
+          }
         } else if (type === "session.idle") {
-          if (sid) markBusy(sid, false);
+          if (sid) {
+            markBusy(sid, false);
+            markCompacting(sid, false);
+          }
           if (isActive) {
             // Server says the turn ended; a POST /message socket still pending
             // is dead — drop "sending" so the composer unlocks.
@@ -1378,7 +1458,10 @@ export default function OpenCode({
             if (wasSending) notifyOc("selesai", "Turn selesai, siap input lagi", "opencode-done");
           }
         } else if (type === "session.error") {
-          if (sid) markBusy(sid, false);
+          if (sid) {
+            markBusy(sid, false);
+            markCompacting(sid, false);
+          }
           if (isActive) {
             setSendingFor((prev) => (prev === sid ? null : prev));
             const msg = ocErrorMessage(data.properties?.error);
@@ -1449,7 +1532,7 @@ export default function OpenCode({
       if (retryTimer) clearTimeout(retryTimer);
       es?.close();
     };
-  }, [projectId, running, fetchMessages, fetchSessions, markBusy, setAttentionFor]);
+  }, [projectId, running, fetchMessages, fetchSessions, markBusy, markCompacting, setAttentionFor]);
 
   // Hydrate pending questions by polling GET /question. SSE only delivers
   // questions asked while connected, so a reload, session switch, or SSE gap
@@ -1853,6 +1936,33 @@ export default function OpenCode({
       controllersRef.current.delete(ctrl);
       setSendingFor((prev) => (prev === sid ? null : prev));
       if (sameSession()) void fetchMessages(projectId, sid);
+    }
+  };
+
+  const compact = async () => {
+    if (!projectId || !activeSessionId || !selectedModel || activeCompacting) return;
+    const sid = activeSessionId;
+    markCompacting(sid, true);
+    const ctrl = track(new AbortController());
+    try {
+      await withRestart(() =>
+        ocReq(
+          `/api/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(sid)}/summarize`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              providerID: selectedModel.providerID,
+              modelID: selectedModel.modelID,
+            }),
+            signal: ctrl.signal,
+          },
+        ),
+      );
+    } catch (err) {
+      markCompacting(sid, false);
+      setError(err instanceof Error ? err.message : "Failed to compact");
+    } finally {
+      controllersRef.current.delete(ctrl);
     }
   };
 
@@ -2352,6 +2462,47 @@ export default function OpenCode({
                     </button>
                   </span>
                 ))}
+              </div>
+            )}
+            {activeSessionId && running && (
+              <div className="mb-1.5 flex items-center justify-end px-0.5">
+                <button
+                  type="button"
+                  onClick={() => void compact()}
+                  disabled={activeBusy || activeCompacting || !selectedModel}
+                  title={
+                    ctxUsage?.pct != null && ctxUsage.limit
+                      ? `Context ${ctxUsage.pct}% used (${formatTokens(ctxUsage.tokens)} / ${formatTokens(ctxUsage.limit)}) — click to compact`
+                      : ctxUsage
+                        ? `Context ${formatTokens(ctxUsage.tokens)} tokens — click to compact`
+                        : "Compact context to free up space"
+                  }
+                  className="flex items-center gap-2 rounded-lg px-2 py-1 text-[10px] text-neutral-500 transition-colors hover:bg-neutral-800/60 hover:text-neutral-300 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                >
+                  {activeCompacting ? (
+                    <>
+                      <Loader2 size={11} className="shrink-0 animate-spin text-indigo-300" />
+                      <span className="text-indigo-300">Compacting…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Minimize2 size={11} className="shrink-0" />
+                      {ctxUsage?.pct != null && (
+                        <span className="flex h-1.5 w-14 items-center overflow-hidden rounded-full bg-neutral-800">
+                          <span className={ctxBarClass} style={{ width: `${ctxUsage.pct}%` }} />
+                        </span>
+                      )}
+                      <span className="font-mono">
+                        {ctxUsage
+                          ? ctxUsage.pct != null
+                            ? `${ctxUsage.pct}%`
+                            : `${formatTokens(ctxUsage.tokens)} tok`
+                          : ""}
+                      </span>
+                      <span>Compact</span>
+                    </>
+                  )}
+                </button>
               </div>
             )}
             <div className="relative">

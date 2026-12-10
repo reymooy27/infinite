@@ -4,9 +4,11 @@ import {
   appendDeltaIn,
   buildMentionParts,
   collectSessionDiffs,
+  contextUsed,
   extractLastTodos,
   FILE_PATH_RE,
   historyStep,
+  isSummarizing,
   lastTurnDuration,
   ocErrorMessage,
   turnStart,
@@ -173,5 +175,38 @@ const longTask: OcMessageEntry[] = [
 ];
 assert.equal(turnStart(longTask), 1_000);
 assert.equal(lastTurnDuration(longTask), 120_000);
+
+// contextUsed: latest assistant tokens.total wins (with its model), zeros and
+// trailing user/optimistic entries ignored, none at all → null
+const ctxMsgs: OcMessageEntry[] = [
+  { info: { id: "a1", role: "assistant", tokens: { total: 5000 }, modelID: "m1", providerID: "p1" }, parts: [] },
+  {
+    info: {
+      id: "a2",
+      role: "assistant",
+      tokens: { total: 68210, input: 53534, output: 240, cache: { read: 14336 } },
+      modelID: "m2",
+      providerID: "p2",
+    },
+    parts: [],
+  },
+  { info: { id: "u1", role: "user" }, parts: [] },
+  { info: { id: "a3", role: "assistant", tokens: { total: 0 } }, parts: [] },
+];
+assert.deepEqual(contextUsed(ctxMsgs), { tokens: 68210, modelID: "m2", providerID: "p2" });
+assert.equal(contextUsed([]), null);
+assert.equal(contextUsed([{ info: { id: "u", role: "user" }, parts: [] }]), null);
+
+// isSummarizing: in-flight assistant summary true; completed or normal → false
+assert.equal(
+  isSummarizing([{ info: { id: "s", role: "assistant", summary: true, time: { created: 1 } }, parts: [] }]),
+  true,
+);
+assert.equal(
+  isSummarizing([{ info: { id: "s", role: "assistant", summary: true, time: { created: 1, completed: 2 } }, parts: [] }]),
+  false,
+);
+assert.equal(isSummarizing([{ info: { id: "a", role: "assistant", time: { created: 1 } }, parts: [] }]), false);
+assert.equal(isSummarizing([]), false);
 
 console.log("opencode-parts: all checks passed");

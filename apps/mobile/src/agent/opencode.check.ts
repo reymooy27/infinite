@@ -5,8 +5,11 @@ import {
   buildMentionParts,
   buildModelCatalog,
   collectSessionDiffs,
+  contextUsed,
   extractLastTodos,
   formatElapsed,
+  formatTokens,
+  isSummarizing,
   lastTurnDuration,
   ocErrorMessage,
   toQuestion,
@@ -135,5 +138,37 @@ const idlePrompt: OcMessageEntry = { info: { id: "u5", role: "user", time: { cre
 assert.equal(lastTurnDuration([prompt, done, idlePrompt]), 100);
 assert.equal(lastTurnDuration([running]), undefined);
 assert.equal(lastTurnDuration([]), undefined);
+
+const ctxMsgs: OcMessageEntry[] = [
+  { info: { id: "a1", role: "assistant", tokens: { total: 5000 }, modelID: "m1", providerID: "p1" }, parts: [] },
+  {
+    info: { id: "a2", role: "assistant", tokens: { total: 68210, input: 53534, cache: { read: 14336 } }, modelID: "m2", providerID: "p2" },
+    parts: [],
+  },
+  { info: { id: "u9", role: "user" }, parts: [] },
+  { info: { id: "a3", role: "assistant", tokens: { total: 0 } }, parts: [] },
+];
+assert.deepEqual(contextUsed(ctxMsgs), { tokens: 68210, modelID: "m2", providerID: "p2" });
+assert.equal(contextUsed([]), null);
+assert.equal(contextUsed([{ info: { id: "u", role: "user" }, parts: [] }]), null);
+assert.equal(
+  isSummarizing([{ info: { id: "s", role: "assistant", summary: true, time: { created: 1 } }, parts: [] }]),
+  true,
+);
+assert.equal(
+  isSummarizing([{ info: { id: "s", role: "assistant", summary: true, time: { created: 1, completed: 2 } }, parts: [] }]),
+  false,
+);
+assert.equal(isSummarizing([{ info: { id: "a", role: "assistant", time: { created: 1 } }, parts: [] }]), false);
+assert.equal(isSummarizing([]), false);
+assert.equal(formatTokens(191_234), "191k");
+assert.equal(formatTokens(65_934), "66k");
+assert.equal(formatTokens(852), "852");
+
+const withCtx = buildModelCatalog({
+  connected: ["p"],
+  all: [{ id: "p", models: { m: { limit: { context: 200000 } } } }],
+});
+assert.equal(withCtx[0].context, 200000);
 
 console.log("opencode.check: ok");
