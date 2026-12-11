@@ -17,6 +17,7 @@ import type {
   GitPullRequestList,
   GitPullRequestMergeResult,
   GitStatusPayload,
+  HarnessId,
   Project,
   SSHConnection,
   SysStats,
@@ -447,4 +448,13 @@ export const opencodeApi = {
   /** SSE stream of opencode events (use with react-native-sse). */
   eventUrl: (projectId: string) =>
     `${getApiBase()}/api/opencode/${enc(projectId)}/proxy/event`,
+};
+
+export const harnessApi = {
+  list: async (): Promise<HarnessId[]> => {
+    const res = await api.get<{ harnesses?: HarnessId[] }>("/api/harness");
+    return res.harnesses ?? [];
+  },
+  runUrl: (harnessId: HarnessId, projectId: string) =>
+    `${getApiBase()}/api/harness/${enc(harnessId)}/${enc(projectId)}/run`,
 };

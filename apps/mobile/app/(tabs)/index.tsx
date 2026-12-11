@@ -1,11 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import { HARNESS_IDS, type HarnessId } from "@infinite/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text } from "@/components/Text";
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { ChatMessage } from "@/agent/ChatMessage";
 import { Composer } from "@/agent/Composer";
 import { FilePreviewSheet } from "@/agent/FilePreviewSheet";
+import { HarnessChat } from "@/agent/HarnessChat";
 import { ModelSheet } from "@/agent/ModelSheet";
 import { markModelUsed } from "@/agent/modelPrefs";
 import {
@@ -71,8 +73,37 @@ function PlanBar({ todos }: { todos: OcTodo[] }) {
   );
 }
 
+function HarnessTabs({
+  value,
+  onChange,
+}: {
+  value: HarnessId;
+  onChange: (h: HarnessId) => void;
+}) {
+  return (
+    <View style={styles.harnessBar}>
+      {HARNESS_IDS.map((h) => (
+        <Pressable
+          key={h}
+          onPress={() => onChange(h)}
+          style={[styles.harnessTab, value === h && styles.harnessTabActive]}
+          accessibilityRole="button"
+          accessibilityState={{ selected: value === h }}
+        >
+          <Text
+            style={[styles.harnessTabText, value === h && styles.harnessTabTextActive]}
+          >
+            {h}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 export default function AgentScreen() {
   const router = useRouter();
+  const [harness, setHarness] = useState<HarnessId>("opencode");
   const [headerHeight, setHeaderHeight] = useState(0);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const project = useAppStore(
@@ -276,15 +307,21 @@ export default function AgentScreen() {
   return (
     <Screen
       title="Agent"
-      subtitle={activeSession?.title || project?.name || "OpenCode"}
-      right={headerRight}
+      subtitle={
+        harness === "opencode"
+          ? activeSession?.title || project?.name || "OpenCode"
+          : harness
+      }
+      right={harness === "opencode" ? headerRight : undefined}
       onHeaderHeight={setHeaderHeight}
     >
-      <KeyboardAvoidingView
-        style={styles.root}
-        behavior="padding"
-        keyboardVerticalOffset={headerHeight}
-      >
+      <HarnessTabs value={harness} onChange={setHarness} />
+      {harness === "opencode" ? (
+        <KeyboardAvoidingView
+          style={styles.root}
+          behavior="padding"
+          keyboardVerticalOffset={headerHeight}
+        >
         {booting ? (
           <View style={styles.center}>
             <ActivityIndicator color={theme.accent} />
@@ -419,6 +456,9 @@ export default function AgentScreen() {
           snack={snack}
         />
       </KeyboardAvoidingView>
+      ) : (
+        <HarnessChat key={harness} projectId={activeProjectId} harnessId={harness} />
+      )}
 
       <SessionSheet
         visible={sheetOpen}
@@ -474,6 +514,22 @@ export default function AgentScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  harnessBar: {
+    flexDirection: "row",
+    gap: 4,
+    paddingHorizontal: theme.pad,
+    paddingVertical: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.border,
+  },
+  harnessTab: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  harnessTabActive: { backgroundColor: theme.bgElevated },
+  harnessTabText: { color: theme.fgDim, fontSize: 11 },
+  harnessTabTextActive: { color: theme.fg },
   headerActions: { flexDirection: "row", alignItems: "center", gap: 15 },
   iconBtn: { position: "relative" },
   badge: {
