@@ -33,6 +33,15 @@ import type {
 import { getApiBase } from "../config";
 import { api } from "./client";
 
+export interface HistorySessionHit {
+  id: string;
+  title: string | null;
+  created: number | null;
+  updated: number | null;
+  model: string | null;
+  snippet: string | null;
+}
+
 const enc = encodeURIComponent;
 
 export const connectionsApi = {
@@ -356,6 +365,14 @@ export const opencodeApi = {
   messages: (projectId: string, sessionId: string) =>
     api.get<OcMessageEntry[]>(
       `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/message`,
+    ),
+  historySessions: (projectId: string, q?: string) =>
+    api.get<{ sessions: HistorySessionHit[] }>(
+      `/api/opencode/${enc(projectId)}/history/sessions${query({ q })}`,
+    ),
+  historyMessages: (projectId: string, sessionId: string) =>
+    api.get<OcMessageEntry[]>(
+      `/api/opencode/${enc(projectId)}/history/sessions/${enc(sessionId)}`,
     ),
   sendMessage: (
     projectId: string,
