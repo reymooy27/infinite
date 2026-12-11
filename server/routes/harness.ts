@@ -1,9 +1,11 @@
 import { Router } from "express";
 import opencodeRouter from "./opencode.js";
 import opencodeHistoryRouter from "./opencode-history.js";
+import claudeRouter from "./claude.js";
 
 const harnessRouters: Record<string, Router[]> = {
   opencode: [opencodeHistoryRouter, opencodeRouter],
+  claude: [claudeRouter],
 };
 
 const router = Router();
