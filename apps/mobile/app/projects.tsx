@@ -3,7 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { type ComponentProps, useEffect, useState } from "react";
 import { Text, TextInput } from "@/components/Text";
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { projectsApi } from "@/api/endpoints";
 import { Sheet } from "@/components/Sheet";
 import { useTransfer } from "@/files/useTransfer";
@@ -101,6 +101,7 @@ export default function ProjectsScreen() {
               pressed && styles.pressed,
             ]}
           >
+            <Image source={require("../assets/icon.png")} style={styles.cardIcon} />
             <View style={styles.cardText}>
               <View style={styles.nameRow}>
                 <Text style={styles.name} numberOfLines={1}>
@@ -109,7 +110,6 @@ export default function ProjectsScreen() {
                 {active ? <Text style={styles.badge}>ACTIVE</Text> : null}
               </View>
               <Text style={styles.meta} numberOfLines={1}>
-                {p.directory || "no directory"} ·{" "}
                 {p.connectionId ? `conn #${p.connectionId}` : "no connection"}
               </Text>
             </View>
@@ -518,6 +518,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   cardActive: { borderColor: theme.accent },
+  cardIcon: { width: 22, height: 22, borderRadius: 5 },
   cardText: { flex: 1, gap: 2 },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   name: { color: theme.fg, fontWeight: "600", flexShrink: 1 },

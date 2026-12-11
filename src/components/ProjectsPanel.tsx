@@ -512,7 +512,11 @@ export default function ProjectsPanel() {
               }`}
             >
               <div className="flex items-center gap-2 px-3 py-2.5">
-                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isActive ? "bg-blue-400" : "bg-transparent"}`} />
+                <img
+                  src="/icon-192.png"
+                  alt=""
+                  className={`h-5 w-5 shrink-0 rounded-md object-cover ${isActive ? "ring-1 ring-blue-500" : ""}`}
+                />
 
                 <button
                   onClick={() => handleSwitch(project.id)}
@@ -522,11 +526,6 @@ export default function ProjectsPanel() {
                   <div className="truncate text-[13px] font-medium text-neutral-100">
                     {isSwitching ? <span className="text-neutral-400">Switching…</span> : project.name}
                   </div>
-                  {project.directory && (
-                    <div className="mt-0.5 truncate font-mono text-[10px] text-neutral-500">
-                      {project.directory}
-                    </div>
-                  )}
                 </button>
 
                 {!isEditing && (

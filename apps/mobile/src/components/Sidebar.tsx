@@ -4,7 +4,7 @@ import type { DrawerContentComponentProps } from "expo-router/drawer";
 import { DrawerActions } from "expo-router/react-navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Text } from "@/components/Text";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatElapsed, relTime, type OcSession } from "@/agent/opencode";
 import { clearBusySince, markBusySince, useBusySince } from "@/agent/busySince";
@@ -304,6 +304,7 @@ function ProjectRow({
         accessibilityLabel={project.name}
         style={({ pressed }) => [styles.projMain, pressed && styles.rowPressed]}
       >
+        <Image source={require("../../assets/icon.png")} style={styles.projIcon} />
         <View style={styles.projText}>
           <Text
             numberOfLines={1}
@@ -311,11 +312,6 @@ function ProjectRow({
           >
             {project.name}
           </Text>
-          {project.directory ? (
-            <Text numberOfLines={1} style={styles.projDir}>
-              {project.directory}
-            </Text>
-          ) : null}
         </View>
         {active ? <Text style={styles.activeTag}>active</Text> : null}
         {projectAttention ? (
@@ -539,12 +535,7 @@ const styles = StyleSheet.create({
   projText: { flex: 1 },
   projName: { color: theme.fg, fontSize: 14 },
   projNameActive: { color: theme.accent, fontWeight: "600" },
-  projDir: {
-    color: theme.fgDim,
-    fontSize: 10,
-    fontFamily: theme.mono,
-    marginTop: 2,
-  },
+  projIcon: { width: 20, height: 20, borderRadius: 4 },
   activeTag: { color: theme.accent, fontSize: 10, fontWeight: "700" },
   sessionList: {
     borderTopWidth: StyleSheet.hairlineWidth,
