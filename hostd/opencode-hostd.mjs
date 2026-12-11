@@ -80,6 +80,79 @@ function resolveBin() {
   );
 }
 
+// claude/codex are one-shot CLIs (not long-running serves), so /exec streams a
+// single invocation's output back as newline-delimited frames instead of
+// tracking a process in `serves`. Both run on the host because that is where
+// their auth lives (~/.claude, ~/.codex); a container has neither binary nor
+// credentials. The whitelist keeps the endpoint from being an arbitrary shell.
+const HARNESS_BINS = { claude: "CLAUDE_BIN", codex: "CODEX_BIN" };
+
+// codex is a `#!/usr/bin/env node` script, so the child needs node beside the
+// resolved binary — nodeDir() puts this daemon's own node on the child PATH.
+const nodeDir = () => path.dirname(process.execPath);
+
+function harnessBin(name) {
+  const envVar = HARNESS_BINS[name];
+  const candidates = [
+    envVar ? process.env[envVar] : null,
+    ...(process.env.PATH || "").split(path.delimiter).map((d) => path.join(d, name)),
+    path.join(os.homedir(), ".local", "bin", name),
+    path.join(os.homedir(), ".bun", "bin", name),
+    path.join(os.homedir(), ".npm-global", "bin", name),
+    path.join("/usr/local/bin", name),
+    path.join("/usr/bin", name),
+  ];
+  try {
+    const nvm = path.join(os.homedir(), ".nvm", "versions", "node");
+    for (const v of fs.readdirSync(nvm)) candidates.push(path.join(nvm, v, "bin", name));
+  } catch {
+    /* no nvm on this host */
+  }
+  for (const c of candidates.filter(Boolean)) {
+    try {
+      fs.accessSync(c, fs.constants.X_OK);
+      return c;
+    } catch {
+      /* not this candidate */
+    }
+  }
+  return null;
+}
+
+function streamExec(req, res, name, args, dir) {
+  res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-cache, no-transform" });
+  const frame = (obj) => {
+    if (!res.writableEnded) res.write(JSON.stringify(obj) + "\n");
+  };
+  const binPath = harnessBin(name);
+  if (!binPath) {
+    frame({ t: "error", message: `${name} CLI not found on the host (checked ${HARNESS_BINS[name]}, PATH, ~/.local/bin, ~/.bun/bin, nvm)` });
+    frame({ t: "exit", code: 127 });
+    res.end();
+    return;
+  }
+  const envPath = [path.dirname(binPath), nodeDir(), process.env.PATH || ""].filter(Boolean).join(path.delimiter);
+  const proc = spawn(binPath, args, { cwd: dir, env: { ...process.env, PATH: envPath }, stdio: ["ignore", "pipe", "pipe"] });
+  let settled = false;
+  const done = (code, message) => {
+    if (settled) return;
+    settled = true;
+    if (message) frame({ t: "error", message });
+    frame({ t: "exit", code });
+    if (!res.writableEnded) res.end();
+  };
+  proc.stdout.on("data", (chunk) => frame({ t: "out", d: String(chunk) }));
+  proc.stderr.on("data", (chunk) => frame({ t: "err", d: String(chunk) }));
+  proc.on("error", (err) => done(-1, err.message));
+  proc.on("close", (code) => done(code ?? -1));
+  const kill = () => {
+    if (proc.exitCode === null) proc.kill("SIGTERM");
+  };
+  req.on("close", kill);
+  res.on("close", kill);
+  console.log(`exec ${name} dir=${dir} pid=${proc.pid}`);
+}
+
 const alive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -396,6 +469,16 @@ const server = http.createServer(async (req, res) => {
       }
       return send(200, { running: true, port: entry.port });
     }
+    if (req.method === "POST" && url.pathname === "/exec") {
+      const body = await readJson(req);
+      if (!body || !HARNESS_BINS[body.bin]) return send(400, { error: "bin must be one of: claude, codex" });
+      const dir = startDir(body.dir);
+      if (!dir) return send(400, { error: "dir must be an existing absolute directory" });
+      if (!Array.isArray(body.args) || body.args.some((a) => typeof a !== "string")) {
+        return send(400, { error: "args must be an array of strings" });
+      }
+      return streamExec(req, res, body.bin, body.args, dir);
+    }
     return send(404, { error: "not found" });
   } catch (err) {
     return send(500, { error: err instanceof Error ? err.message : String(err) });
@@ -416,6 +499,9 @@ async function runSelfcheck(port) {
     const st = await (await fetch(`${base}/status?dir=${encodeURIComponent(tmp)}`, { headers: auth })).json();
     assert.deepEqual(st, { running: false, port: null }, "idle status");
     assert.equal((await post("/stop", { dir: tmp }, auth)).status, 200, "stop idempotent");
+    assert.equal((await post("/exec", { bin: "sh", args: [], dir: "/tmp" }, auth)).status, 400, "unknown bin must 400");
+    assert.equal((await post("/exec", { bin: "claude", args: "x", dir: "/tmp" }, auth)).status, 400, "args must be an array");
+    assert.equal((await post("/exec", { bin: "claude", args: [], dir: "rel" }, auth)).status, 400, "exec relative dir must 400");
     assert.equal((await fetch(`${base}/nope`, { headers: auth })).status, 404, "unknown route 404");
     fs.rmSync(tmp, { recursive: true, force: true });
     assert.equal(idleDecision(null, 1_000, null, 500).action, "skip", "unknown status never releases");

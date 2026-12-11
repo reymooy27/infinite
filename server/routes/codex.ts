@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { spawn } from "child_process";
 import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
+import { hostdConfigured, hostdExec, HOSTD_UNREACHABLE } from "../lib/hostd.js";
 
 const LOCAL_USER_ID = "local-user";
 
@@ -74,6 +75,7 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
     res.status(400).json({ error: "Project not found or has no directory" });
     return;
   }
+  const directory = project.directory;
 
   const body = (req.body ?? {}) as { prompt?: unknown; model?: unknown };
   const prompt = typeof body.prompt === "string" ? body.prompt : "";
@@ -94,11 +96,6 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
     if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
   };
 
-  const proc = spawn("codex", args, {
-    cwd: project.directory,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-
   let closed = false;
   const finish = () => {
     if (closed) return;
@@ -111,8 +108,8 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
 
   let threadId = "";
   let buffer = "";
-  proc.stdout.on("data", (chunk: Buffer) => {
-    buffer += chunk.toString();
+  const feed = (chunk: string) => {
+    buffer += chunk;
     let nl: number;
     while ((nl = buffer.indexOf("\n")) !== -1) {
       const line = buffer.slice(0, nl).trim();
@@ -127,9 +124,50 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
       if (event?.type === "session") threadId = event.sessionId;
       if (event) send(event);
     }
-  });
+  };
 
   let stderr = "";
+  const onExit = (code: number | null) => {
+    if (code !== 0 && stderr.trim()) {
+      logger.warn("[Codex] nonzero exit", { projectId, code, stderr: stderr.trim() });
+      send({ type: "error", message: stderr.trim() });
+    }
+    finish();
+  };
+
+  // In Docker the codex binary and its auth live on the host, not in the
+  // container, so run it through the host daemon there.
+  if (hostdConfigured) {
+    const controller = new AbortController();
+    req.on("close", () => controller.abort());
+    void (async () => {
+      try {
+        for await (const frame of hostdExec("codex", args, directory, controller.signal)) {
+          if (frame.t === "out") feed(frame.d ?? "");
+          else if (frame.t === "err") stderr = (stderr + (frame.d ?? "")).slice(-1000);
+          else if (frame.t === "error") send({ type: "error", message: frame.message ?? "codex error" });
+          else if (frame.t === "exit") onExit(frame.code ?? 1);
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          const message = err instanceof Error ? err.message : String(err);
+          logger.error("[Codex] host daemon exec failed", { projectId, error: message });
+          send({ type: "error", message: HOSTD_UNREACHABLE });
+        }
+      } finally {
+        finish();
+      }
+    })();
+    return;
+  }
+
+  const proc = spawn("codex", args, {
+    cwd: project.directory,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  proc.stdout.on("data", (chunk: Buffer) => feed(chunk.toString()));
+
   proc.stderr.on("data", (chunk: Buffer) => {
     stderr = (stderr + chunk.toString()).slice(-1000);
   });
@@ -143,13 +181,7 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
     finish();
   });
 
-  proc.on("close", (code) => {
-    if (code !== 0 && stderr.trim()) {
-      logger.warn("[Codex] nonzero exit", { projectId, code, stderr: stderr.trim() });
-      send({ type: "error", message: stderr.trim() });
-    }
-    finish();
-  });
+  proc.on("close", (code) => onExit(code));
 
   req.on("close", () => {
     if (proc.exitCode === null) proc.kill("SIGTERM");
