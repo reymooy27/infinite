@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { SSHPane } from "@/apps/registry";
 import OpenCode from "@/apps/OpenCode";
+import HarnessChat from "@/components/chat/HarnessChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
 import FileExplorer from "@/components/FileExplorer";
 import SplitHandle from "@/components/SplitHandle";
@@ -99,6 +100,7 @@ export default function FocusModeLayout({
   const [initialFilePath, setInitialFilePath] = useState<string | null>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [workspacePanel, setWorkspacePanel] = useState<WorkspacePanel>("agent");
+  const [agentHarness, setAgentHarness] = useState<"opencode" | "claude" | "codex">("opencode");
   const [terminalPickerOpen, setTerminalPickerOpen] = useState(false);
   const keyboardTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const keyboardRafRef = useRef<number | null>(null);
@@ -664,35 +666,62 @@ export default function FocusModeLayout({
                 : "flex min-h-0 min-w-0 flex-1 flex-col"
             }
           >
-            {activeProjectDirectory ? (
-              <OpenCode fixedProjectId={activeProjectId} autoStart />
-            ) : (
-              <div className="flex flex-1 items-center justify-center p-6 text-center">
-                <div className="max-w-sm space-y-3">
-                  <FileCode2 size={34} className="mx-auto text-neutral-600" />
-                  <h2 className="text-sm font-semibold text-neutral-200">
-                    Set up this project
-                  </h2>
-                  <p className="text-xs leading-relaxed text-neutral-500">
-                    OpenCode needs a working directory before it can start.
-                  </p>
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <button
-                      onClick={() => onOpenSection("projects")}
-                      className="rounded-lg bg-neutral-800 px-3 py-1.5 text-xs text-neutral-200 transition-colors hover:bg-neutral-700 hover:text-white cursor-pointer"
-                    >
-                      Choose project folder
-                    </button>
-                    <button
-                      onClick={handleAddTerminal}
-                      className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs text-neutral-300 transition-colors hover:bg-neutral-800 hover:text-white cursor-pointer"
-                    >
-                      New terminal
-                    </button>
-                  </div>
-                </div>
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="flex shrink-0 items-center gap-1 border-b border-neutral-800 px-2 py-1">
+                {(["opencode", "claude", "codex"] as const).map((h) => (
+                  <button
+                    key={h}
+                    onClick={() => setAgentHarness(h)}
+                    className={`rounded-md px-2 py-0.5 text-[11px] transition-colors cursor-pointer ${
+                      agentHarness === h
+                        ? "bg-neutral-800 text-neutral-100"
+                        : "text-neutral-500 hover:text-neutral-300"
+                    }`}
+                  >
+                    {h}
+                  </button>
+                ))}
               </div>
-            )}
+              <div className="flex min-h-0 flex-1 flex-col">
+                {activeProjectDirectory ? (
+                  agentHarness === "opencode" ? (
+                    <OpenCode fixedProjectId={activeProjectId} autoStart />
+                  ) : (
+                    <HarnessChat
+                      key={agentHarness}
+                      projectId={activeProjectId}
+                      harnessId={agentHarness}
+                    />
+                  )
+                ) : (
+                  <div className="flex flex-1 items-center justify-center p-6 text-center">
+                    <div className="max-w-sm space-y-3">
+                      <FileCode2 size={34} className="mx-auto text-neutral-600" />
+                      <h2 className="text-sm font-semibold text-neutral-200">
+                        Set up this project
+                      </h2>
+                      <p className="text-xs leading-relaxed text-neutral-500">
+                        An agent harness needs a working directory before it can start.
+                      </p>
+                      <div className="flex flex-wrap justify-center gap-2">
+                        <button
+                          onClick={() => onOpenSection("projects")}
+                          className="rounded-lg bg-neutral-800 px-3 py-1.5 text-xs text-neutral-200 transition-colors hover:bg-neutral-700 hover:text-white cursor-pointer"
+                        >
+                          Choose project folder
+                        </button>
+                        <button
+                          onClick={handleAddTerminal}
+                          className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs text-neutral-300 transition-colors hover:bg-neutral-800 hover:text-white cursor-pointer"
+                        >
+                          New terminal
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           </section>
         )}
 
