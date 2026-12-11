@@ -21,8 +21,12 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: file:/data/infinite.db
+      OPENCODE_DB_PATH: /opencode-data/opencode.db
     volumes:
       - infinite-data:/data
+      # opencode runs on the host; mount its store read-only so the backend can
+      # browse session history without spawning a serve.
+      - ${HOME}/.local/share/opencode:/opencode-data:ro
     # Published port: reachable from Windows and from the frontend container
     # (via the `server` DNS alias on the `infinite` network).
     ports:

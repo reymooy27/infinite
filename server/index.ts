@@ -53,6 +53,7 @@ import pushRouter from "./routes/push.js";
 import translatorRouter from "./routes/translator.js";
 import voiceRouter from "./routes/voice.js";
 import opencodeRouter from "./routes/opencode.js";
+import opencodeHistoryRouter from "./routes/opencode-history.js";
 
 const LOCAL_USER_ID = "local-user";
 
@@ -107,6 +108,7 @@ app.use("/api/router-usage", routerUsageRouter);
 app.use("/api/push", pushRouter);
 app.use("/api/translator", translatorRouter);
 app.use("/api/voice", voiceRouter);
+app.use("/api/opencode", opencodeHistoryRouter);
 app.use("/api/opencode", opencodeRouter);
 
 // ---------------- Docker Manager API ----------------

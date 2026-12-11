@@ -164,6 +164,17 @@ async function ocReq<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+function parseSessionModel(raw: unknown): OcSession["model"] | undefined {
+  if (typeof raw !== "string" || raw.length === 0) return undefined;
+  try {
+    const m = JSON.parse(raw) as { id?: string; providerID?: string; variant?: string };
+    if (!m || typeof m !== "object") return undefined;
+    return { id: m.id, providerID: m.providerID, variant: m.variant };
+  } catch {
+    return undefined;
+  }
+}
+
 function relTime(ts?: number): string {
   if (!ts) return "";
   const diff = Date.now() - ts;
@@ -893,6 +904,9 @@ export default function OpenCode({
   const [configDefault, setConfigDefault] = useState<string | null>(null);
   const [showPicker, setShowPicker] = useState(false);
   const [showSessionPicker, setShowSessionPicker] = useState(false);
+  const [sessionQuery, setSessionQuery] = useState("");
+  const [searchHits, setSearchHits] = useState<Array<OcSession & { snippet?: string | null }>>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [cmdIdx, setCmdIdx] = useState(0);
@@ -1058,6 +1072,85 @@ export default function OpenCode({
     [track, reportFetchError],
   );
 
+  const fetchHistorySessions = useCallback(
+    async (pid: string): Promise<OcSession[]> => {
+      setSessionsLoading(true);
+      const ctrl = track(new AbortController());
+      try {
+        const data = await ocReq<{
+          sessions: Array<{
+            id: string;
+            title: string | null;
+            created: number | null;
+            updated: number | null;
+            model: string | null;
+          }>;
+        }>(`/api/opencode/${encodeURIComponent(pid)}/history/sessions`, { signal: ctrl.signal });
+        const mapped: OcSession[] = (data.sessions ?? []).map((s) => ({
+          id: s.id,
+          title: s.title ?? undefined,
+          time: { created: s.created ?? undefined, updated: s.updated ?? undefined },
+          model: parseSessionModel(s.model),
+        }));
+        if (projectIdRef.current !== pid) return mapped;
+        setSessions(mapped);
+        return mapped;
+      } catch (err) {
+        reportFetchError(err);
+        return [];
+      } finally {
+        controllersRef.current.delete(ctrl);
+        if (projectIdRef.current === pid) setSessionsLoading(false);
+      }
+    },
+    [track, reportFetchError],
+  );
+
+  const runSearch = useCallback(
+    async (pid: string, q: string) => {
+      const ctrl = track(new AbortController());
+      setSearchLoading(true);
+      try {
+        const data = await ocReq<{
+          sessions: Array<{
+            id: string;
+            title: string | null;
+            created: number | null;
+            updated: number | null;
+            model: string | null;
+            snippet: string | null;
+          }>;
+        }>(`/api/opencode/${encodeURIComponent(pid)}/history/sessions?q=${encodeURIComponent(q)}`, {
+          signal: ctrl.signal,
+        });
+        const mapped = (data.sessions ?? []).map((s) => ({
+          id: s.id,
+          title: s.title ?? undefined,
+          time: { created: s.created ?? undefined, updated: s.updated ?? undefined },
+          model: parseSessionModel(s.model),
+          snippet: s.snippet,
+        }));
+        if (projectIdRef.current === pid) setSearchHits(mapped);
+      } catch (err) {
+        reportFetchError(err);
+      } finally {
+        controllersRef.current.delete(ctrl);
+        if (projectIdRef.current === pid) setSearchLoading(false);
+      }
+    },
+    [track, reportFetchError],
+  );
+
+  useEffect(() => {
+    const q = sessionQuery.trim();
+    if (!projectId || q.length < 2) {
+      setSearchHits([]);
+      return;
+    }
+    const t = setTimeout(() => void runSearch(projectId, q), 220);
+    return () => clearTimeout(t);
+  }, [projectId, sessionQuery, runSearch]);
+
   // /session/status returns { [sessionID]: { type: "busy" | "retry" | ... } };
   // absent or "idle" means the session is not running.
   const fetchStatus = useCallback(
@@ -1132,8 +1225,16 @@ export default function OpenCode({
         setMessages(data);
         return data;
       } catch (err) {
-        reportFetchError(err);
-        return [];
+        try {
+          const data = await ocReq<OcMessageEntry[]>(
+            `/api/opencode/${encodeURIComponent(pid)}/history/sessions/${encodeURIComponent(sid)}`,
+          );
+          if (projectIdRef.current === pid && activeSessionIdRef.current === sid) setMessages(data);
+          return data;
+        } catch {
+          reportFetchError(err);
+          return [];
+        }
       } finally {
         controllersRef.current.delete(ctrl);
       }
@@ -1216,6 +1317,12 @@ export default function OpenCode({
     void fetchStatus(projectId);
   }, [projectId, running, fetchSessions, fetchStatus]);
 
+  // While stopped, list history straight from opencode's store (no serve).
+  useEffect(() => {
+    if (!projectId || running) return;
+    void fetchHistorySessions(projectId);
+  }, [projectId, running, fetchHistorySessions]);
+
   // Load slash commands + model catalog whenever the server is up.
   useEffect(() => {
     let live = true;
@@ -1289,7 +1396,7 @@ export default function OpenCode({
 
   // Load history whenever the active session changes.
   useEffect(() => {
-    if (!projectId || !running || !activeSessionId) return;
+    if (!projectId || !activeSessionId) return;
     const sid = activeSessionId;
     let live = true;
     setLoadingHistory(true);
@@ -2136,12 +2243,54 @@ export default function OpenCode({
     }
   }, []);
 
+  const searching = sessionQuery.trim().length >= 2;
+
+  const renderSessionRow = (s: OcSession, snippet?: string | null) => (
+    <div
+      key={s.id}
+      className={`group flex items-center transition-colors ${
+        s.id === activeSessionId ? "bg-neutral-800/80" : "hover:bg-neutral-800/60"
+      }`}
+    >
+      <button
+        onClick={() => selectSession(s)}
+        className="block min-w-0 flex-1 px-3 py-1.5 text-left cursor-pointer"
+      >
+        <div className="flex items-center gap-1.5">
+          {attention[s.id] === "question" ? (
+            <HelpCircle size={11} aria-label="Menunggu jawaban" className="shrink-0 text-amber-400" />
+          ) : attention[s.id] === "permission" ? (
+            <Shield size={11} aria-label="Menunggu izin" className="shrink-0 text-amber-400" />
+          ) : sessionBusy[s.id] ? (
+            <Loader2 size={11} aria-label="Running" className="shrink-0 animate-spin text-indigo-300" />
+          ) : null}
+          <span className="truncate text-xs text-neutral-100">{s.title || "Untitled"}</span>
+        </div>
+        {snippet ? (
+          <div className="mt-0.5 line-clamp-2 text-[10px] text-neutral-400">{snippet}</div>
+        ) : null}
+        <div className="mt-1 text-[10px] text-neutral-500">
+          {relTime(s.time?.updated ?? s.time?.created)}
+        </div>
+      </button>
+      {running && (
+        <button
+          onClick={() => void deleteSession(s)}
+          className="mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-700 hover:text-rose-300 group-hover:opacity-100 cursor-pointer"
+          title="Delete session"
+        >
+          <Trash2 size={12} />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div
       className="flex h-full w-full flex-col bg-neutral-950 text-neutral-100 select-text"
       onContextMenu={(e) => e.stopPropagation()}
     >
-      {running && (
+      {(running || sessions.length > 0) && (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-neutral-800 px-2 py-1 sm:hidden">
           <button
             onClick={() => setShowSessionPicker(true)}
@@ -2225,69 +2374,37 @@ export default function OpenCode({
               )}
             </button>
           </div>
+          <div className="border-b border-neutral-800 px-2 py-1">
+            <input
+              value={sessionQuery}
+              onChange={(e) => setSessionQuery(e.target.value)}
+              placeholder="Search history…"
+              className="w-full rounded-md border border-neutral-800 bg-neutral-950/70 px-2 py-1 text-xs text-neutral-100 outline-none placeholder:text-neutral-600"
+            />
+          </div>
           <div className="flex-1 overflow-y-auto py-1">
-            {statusLoading || (running && sessionsLoading && sessions.length === 0) ? (
+            {searching ? (
+              searchLoading && searchHits.length === 0 ? (
+                <div className="flex items-center gap-2 px-3 py-2.5 text-xs text-neutral-500">
+                  <Loader2 size={12} className="shrink-0 animate-spin" />
+                  Searching…
+                </div>
+              ) : searchHits.length === 0 ? (
+                <div className="px-3 py-2.5 text-xs text-neutral-500">No matches.</div>
+              ) : (
+                searchHits.map((s) => renderSessionRow(s, s.snippet))
+              )
+            ) : statusLoading || (running && sessionsLoading && sessions.length === 0) ? (
               <div className="flex items-center gap-2 px-3 py-2.5 text-xs text-neutral-500">
                 <Loader2 size={12} className="shrink-0 animate-spin" />
                 {running ? "Loading sessions…" : "Connecting…"}
               </div>
-            ) : !running ? (
-              <div className="px-3 py-2.5 text-xs text-neutral-500">
-                Send a message to start.
-              </div>
             ) : sessions.length === 0 ? (
               <div className="px-3 py-2.5 text-xs text-neutral-500">
-                No sessions yet.
+                {running ? "No sessions yet." : "No session history."}
               </div>
             ) : (
-              sessions.map((s) => (
-                <div
-                  key={s.id}
-                  className={`group flex items-center transition-colors ${
-                    s.id === activeSessionId ? "bg-neutral-800/80" : "hover:bg-neutral-800/60"
-                  }`}
-                >
-                  <button
-                    onClick={() => selectSession(s)}
-                    className="block min-w-0 flex-1 px-3 py-1.5 text-left cursor-pointer"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      {attention[s.id] === "question" ? (
-                        <HelpCircle
-                          size={11}
-                          aria-label="Menunggu jawaban"
-                          className="shrink-0 text-amber-400"
-                        />
-                      ) : attention[s.id] === "permission" ? (
-                        <Shield
-                          size={11}
-                          aria-label="Menunggu izin"
-                          className="shrink-0 text-amber-400"
-                        />
-                      ) : sessionBusy[s.id] ? (
-                        <Loader2
-                          size={11}
-                          aria-label="Running"
-                          className="shrink-0 animate-spin text-indigo-300"
-                        />
-                      ) : null}
-                      <span className="truncate text-xs text-neutral-100">
-                        {s.title || "Untitled"}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-[10px] text-neutral-500">
-                      {relTime(s.time?.updated ?? s.time?.created)}
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => void deleteSession(s)}
-                    className="mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-700 hover:text-rose-300 group-hover:opacity-100 cursor-pointer"
-                    title="Delete session"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              ))
+              sessions.map((s) => renderSessionRow(s))
             )}
           </div>
         </div>
@@ -2308,7 +2425,7 @@ export default function OpenCode({
               <div className="flex h-full items-center justify-center text-sm text-neutral-500">
                 {running
                   ? "New session — type a message below to start."
-                  : "Start the server, then type a message."}
+                  : "Pick a session to review, or type to start."}
               </div>
             ) : showDiff ? (
               <SessionDiff

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import EventSource from "react-native-sse";
-import { opencodeApi } from "@/api/endpoints";
+import { opencodeApi, type HistorySessionHit } from "@/api/endpoints";
 import { ApiError } from "@/api/client";
 import {
   appendDeltaIn,
@@ -34,12 +34,32 @@ interface AgentEvent {
   properties?: Record<string, unknown>;
 }
 
+function historyToSession(h: HistorySessionHit): OcSession {
+  let model: OcSession["model"];
+  if (h.model) {
+    try {
+      const m = JSON.parse(h.model) as { id?: string; providerID?: string; variant?: string };
+      model = { id: m.id, providerID: m.providerID, variant: m.variant };
+    } catch {
+      model = undefined;
+    }
+  }
+  return {
+    id: h.id,
+    title: h.title ?? undefined,
+    time: { created: h.created ?? undefined, updated: h.updated ?? undefined },
+    model,
+  };
+}
+
 export function useAgent(projectId: string | null) {
   const [running, setRunning] = useState(false);
   const [starting, setStarting] = useState(false);
   const [statusLoading, setStatusLoading] = useState(false);
   const [sessions, setSessions] = useState<OcSession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [searchHits, setSearchHits] = useState<Array<OcSession & { snippet?: string | null }>>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
   const [sessionBusy, setSessionBusy] = useState<Record<string, boolean>>({});
   const [compacting, setCompacting] = useState<Record<string, boolean>>({});
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -105,8 +125,14 @@ export function useAgent(projectId: string | null) {
       const data = await opencodeApi.sessions(pid);
       if (projectRef.current !== pid) return;
       setSessions(Array.isArray(data) ? data : []);
-    } catch (e) {
-      if (projectRef.current === pid) setError(ocErrorText(e));
+    } catch {
+      try {
+        const hist = await opencodeApi.historySessions(pid);
+        if (projectRef.current !== pid) return;
+        setSessions((hist.sessions ?? []).map(historyToSession));
+      } catch (e) {
+        if (projectRef.current === pid) setError(ocErrorText(e));
+      }
     } finally {
       if (projectRef.current === pid) setSessionsLoading(false);
     }
@@ -131,10 +157,38 @@ export function useAgent(projectId: string | null) {
       const data = await opencodeApi.messages(pid, sid);
       if (projectRef.current !== pid || activeRef.current !== sid) return;
       setMessages(Array.isArray(data) ? data : []);
-    } catch (e) {
-      if (projectRef.current === pid && activeRef.current === sid) {
-        setError(ocErrorText(e));
+    } catch {
+      try {
+        const data = await opencodeApi.historyMessages(pid, sid);
+        if (projectRef.current !== pid || activeRef.current !== sid) return;
+        setMessages(Array.isArray(data) ? data : []);
+      } catch (e) {
+        if (projectRef.current === pid && activeRef.current === sid) {
+          setError(ocErrorText(e));
+        }
       }
+    }
+  }, []);
+
+  const searchSessions = useCallback(async (q: string) => {
+    const pid = projectRef.current;
+    if (!pid) return;
+    const text = q.trim();
+    if (text.length < 2) {
+      setSearchHits([]);
+      return;
+    }
+    setSearchLoading(true);
+    try {
+      const data = await opencodeApi.historySessions(pid, text);
+      if (projectRef.current !== pid) return;
+      setSearchHits(
+        (data.sessions ?? []).map((h) => ({ ...historyToSession(h), snippet: h.snippet })),
+      );
+    } catch {
+      setSearchHits([]);
+    } finally {
+      if (projectRef.current === pid) setSearchLoading(false);
     }
   }, []);
 
@@ -456,7 +510,9 @@ export function useAgent(projectId: string | null) {
     if (sid) void fetchMessages(pid, sid);
   }, [fetchMessages]);
 
-  // Project switch: reset everything and make sure opencode serve is up.
+  // Project switch: reset everything, then reflect the serve status. The serve
+  // is not auto-started — history loads from opencode's store until the user
+  // sends a message (or taps Start server).
   useEffect(() => {
     setRunning(false);
     setStarting(false);
@@ -483,21 +539,11 @@ export function useAgent(projectId: string | null) {
     void (async () => {
       try {
         const st = await opencodeApi.status(projectId);
-        if (cancelled) return;
-        if (st?.running) {
-          setRunning(true);
-        } else {
-          setStarting(true);
-          const res = await opencodeApi.start(projectId);
-          if (!cancelled) setRunning(Boolean(res.running));
-        }
-      } catch (e) {
-        if (!cancelled) setError(ocErrorText(e));
+        if (!cancelled) setRunning(Boolean(st?.running));
+      } catch {
+        // leave stopped; history still loads from the store
       } finally {
-        if (!cancelled) {
-          setStatusLoading(false);
-          setStarting(false);
-        }
+        if (!cancelled) setStatusLoading(false);
       }
     })();
     return () => {
@@ -507,11 +553,11 @@ export function useAgent(projectId: string | null) {
 
   // Keep the selected session valid as the list changes.
   useEffect(() => {
-    if (!running || draftRef.current) return;
+    if (draftRef.current) return;
     setActiveSessionId((prev) =>
       prev && sessions.some((s) => s.id === prev) ? prev : sessions[0]?.id ?? null,
     );
-  }, [running, sessions]);
+  }, [sessions]);
 
   // Initial load + reload whenever the selected session changes.
   useEffect(() => {
@@ -521,7 +567,12 @@ export function useAgent(projectId: string | null) {
   }, [projectId, running, fetchSessions, fetchStatus]);
 
   useEffect(() => {
-    if (!projectId || !running || !activeSessionId) return;
+    if (!projectId || running) return;
+    void fetchSessions(projectId);
+  }, [projectId, running, fetchSessions]);
+
+  useEffect(() => {
+    if (!projectId || !activeSessionId) return;
     let live = true;
     setLoadingHistory(true);
     void fetchMessages(projectId, activeSessionId).finally(() => {
@@ -800,6 +851,8 @@ export function useAgent(projectId: string | null) {
     statusLoading,
     sessions,
     sessionsLoading,
+    searchHits,
+    searchLoading,
     sessionBusy,
     activeSessionId,
     messages,
@@ -822,6 +875,7 @@ export function useAgent(projectId: string | null) {
     startServer,
     refresh,
     fetchSessions,
+    searchSessions,
     selectSession,
     createSession,
     newSession,

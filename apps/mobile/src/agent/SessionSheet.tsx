@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Text, TextInput } from "@/components/Text";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Sheet } from "@/components/Sheet";
@@ -13,6 +13,9 @@ interface SessionSheetProps {
   busy: Record<string, boolean>;
   activeId: string | null;
   loading?: boolean;
+  hits?: Array<OcSession & { snippet?: string | null }>;
+  searching?: boolean;
+  onSearch?: (query: string) => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onDelete: (id: string) => void;
@@ -25,6 +28,9 @@ export function SessionSheet({
   busy,
   activeId,
   loading = false,
+  hits,
+  searching = false,
+  onSearch,
   onSelect,
   onNew,
   onDelete,
@@ -37,6 +43,20 @@ export function SessionSheet({
     if (!q) return sessions;
     return sessions.filter((s) => (s.title ?? "").toLowerCase().includes(q));
   }, [sessions, query]);
+
+  useEffect(() => {
+    if (!onSearch) return;
+    const q = query.trim();
+    if (q.length < 2) {
+      onSearch("");
+      return;
+    }
+    const t = setTimeout(() => onSearch(q), 220);
+    return () => clearTimeout(t);
+  }, [query, onSearch]);
+
+  const remote = query.trim().length >= 2 && !!onSearch;
+  const list: Array<OcSession & { snippet?: string | null }> = remote ? hits ?? [] : filtered;
 
   return (
     <Sheet
@@ -73,18 +93,18 @@ export function SessionSheet({
           style={styles.list}
           contentContainerStyle={styles.listBody}
         >
-          {filtered.length === 0 ? (
+          {list.length === 0 ? (
             <View style={styles.empty}>
-              {loading ? (
+              {loading || (remote && searching) ? (
                 <ActivityIndicator color={theme.fgDim} />
               ) : (
                 <Text style={styles.emptyText}>
-                  {sessions.length === 0 ? "No sessions yet." : "No match."}
+                  {remote ? "No match." : sessions.length === 0 ? "No sessions yet." : "No match."}
                 </Text>
               )}
             </View>
           ) : (
-            filtered.map((s) => {
+            list.map((s) => {
               const active = s.id === activeId;
               return (
                 <View key={s.id} style={[styles.row, active && styles.rowActive]}>
@@ -102,6 +122,11 @@ export function SessionSheet({
                       <Text style={styles.rowTitle} numberOfLines={1}>
                         {s.title || "Untitled"}
                       </Text>
+                      {s.snippet ? (
+                        <Text style={styles.rowSnippet} numberOfLines={2}>
+                          {s.snippet}
+                        </Text>
+                      ) : null}
                       <Text style={styles.rowMeta}>
                         {relTime(s.time?.updated ?? s.time?.created)}
                       </Text>
@@ -171,6 +196,7 @@ const styles = StyleSheet.create({
   },
   rowText: { flex: 1 },
   rowTitle: { color: theme.fg, fontSize: 14 },
+  rowSnippet: { color: theme.fgDim, fontSize: 11, marginTop: 2 },
   rowMeta: { color: theme.fgDim, fontSize: 11, marginTop: 2 },
   delete: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
 });

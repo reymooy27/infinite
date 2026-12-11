@@ -288,9 +288,9 @@ export default function AgentScreen() {
         {booting ? (
           <View style={styles.center}>
             <ActivityIndicator color={theme.accent} />
-            <Text style={styles.dim}>Starting OpenCode…</Text>
+            <Text style={styles.dim}>Loading…</Text>
           </View>
-        ) : !agent.running ? (
+        ) : !agent.running && !agent.activeSessionId ? (
           <View style={styles.center}>
             <Text style={styles.dim}>
               {agent.error || "OpenCode is not running."}
@@ -427,6 +427,9 @@ export default function AgentScreen() {
         busy={agent.sessionBusy}
         activeId={agent.activeSessionId}
         loading={agent.sessionsLoading}
+        hits={agent.searchHits}
+        searching={agent.searchLoading}
+        onSearch={agent.searchSessions}
         onSelect={(id) => {
           setSheetOpen(false);
           agent.selectSession(id);
