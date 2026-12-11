@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.18.0](https://github.com/reymooy27/infinite/compare/infinite-v1.17.0...infinite-v1.18.0) (2026-12-11)
+
+
+### Features
+
+* add multi-harness agent support ([#72](https://github.com/reymooy27/infinite/issues/72)) ([6c3bdda](https://github.com/reymooy27/infinite/commit/6c3bdda7f01eeb3a78ef0338b8ee27e335fc340f))
+* **mobile:** multi-harness agent chat ([#73](https://github.com/reymooy27/infinite/issues/73)) ([3ab301f](https://github.com/reymooy27/infinite/commit/3ab301f8b0025790a068044c5bbb5e29639282c6))
+* **opencode:** history without a running serve ([#71](https://github.com/reymooy27/infinite/issues/71)) ([29bd039](https://github.com/reymooy27/infinite/commit/29bd039aade671c71cb16236a9204b3b04601d41))
+
 ## [1.17.0](https://github.com/reymooy27/infinite/compare/infinite-v1.16.0...infinite-v1.17.0) (2026-12-10)
 
 
