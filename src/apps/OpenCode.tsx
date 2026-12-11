@@ -1,16 +1,9 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import hljs from "highlight.js/lib/common";
-import "highlight.js/styles/github-dark.css";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertCircle,
   ArrowDown,
   ArrowUp,
-  Check,
   CheckCircle2,
   Circle,
-  Copy,
   Cpu,
   FileText,
   GitCompare,
@@ -24,7 +17,6 @@ import {
   Plus,
   Shield,
   Square,
-  SquarePen,
   Trash2,
   X,
 } from "lucide-react";
@@ -32,17 +24,19 @@ import { api, API_BASE } from "@/lib/api";
 import { clip, notify } from "@/lib/notify";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { useCodeEditorStore } from "@/stores/useCodeEditorStore";
 import ModelPicker from "@/components/ModelPicker";
 import SessionPicker, { type PickableSession } from "@/components/SessionPicker";
 import VoiceInputOverlay from "@/components/VoiceInputOverlay";
 import {
   ActivityGroup,
   CompactionMarker,
+  MessageRow,
   PatchView,
   QuestionPanel,
+  SessionDiff,
   formatDuration,
   formatTokens,
+  relTime,
   trimToProject,
   type OcQuestion,
   type OcQuestionInfo,
@@ -54,7 +48,6 @@ import {
   collectSessionDiffs,
   contextUsed,
   extractLastTodos,
-  FILE_PATH_RE,
   historyStep,
   isSummarizing,
   lastTurnDuration,
@@ -64,7 +57,6 @@ import {
   upsertPartIn,
   type OcMessageEntry,
   type OcPart,
-  type SessionFileDiff,
 } from "./opencode-parts";
 import {
   buildModelCatalog,
@@ -167,97 +159,10 @@ function parseSessionModel(raw: unknown): OcSession["model"] | undefined {
   }
 }
 
-function relTime(ts?: number): string {
-  if (!ts) return "";
-  const diff = Date.now() - ts;
-  const m = Math.floor(diff / 60000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
-}
-
 interface OcTodo {
   content: string;
   status?: string;
   priority?: string;
-}
-
-function SessionDiff({
-  diffs,
-  root,
-}: {
-  diffs: SessionFileDiff[];
-  root?: string;
-}) {
-  if (diffs.length === 0) {
-    return (
-      <div className="py-8 text-center text-sm text-neutral-500">
-        No file changes in this session yet.
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-1.5">
-      <div className="text-[10px] text-neutral-500">
-        {diffs.length} file(s) edited in this session
-      </div>
-      {diffs.map((d) => {
-        const display = root ? trimToProject(d.file, root) : d.file;
-        return (
-        <details
-          key={d.file}
-          className="overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/60"
-        >
-          <summary className="flex cursor-pointer select-none items-center gap-2 px-2 py-1.5 text-xs hover:bg-neutral-800/60">
-            <FileText size={12} className="shrink-0 text-neutral-500" />
-            <span className="min-w-0 flex-1 truncate font-mono text-neutral-100">{display}</span>
-            <span className="shrink-0 font-mono text-[10px] text-neutral-500">
-              {d.edits.length} edit{d.edits.length > 1 ? "s" : ""}
-            </span>
-            <span className="shrink-0 font-mono text-[10px]">
-              <span className="text-emerald-300">+{d.additions}</span>{" "}
-              <span className="text-rose-300">-{d.deletions}</span>
-            </span>
-            <button
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                openFileInEditor(d.file);
-              }}
-              title={`Open ${display} in editor`}
-              className="flex shrink-0 items-center gap-1 rounded border border-neutral-700 px-1.5 py-0.5 text-[10px] normal-case text-neutral-300 transition-colors hover:bg-neutral-800 hover:text-white cursor-pointer"
-            >
-              <FileText size={10} /> Open
-            </button>
-            <button
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                openFileInEditor(d.file, true);
-              }}
-              title={`Edit ${display} in editor`}
-              className="flex shrink-0 items-center gap-1 rounded border border-neutral-700 px-1.5 py-0.5 text-[10px] normal-case text-neutral-300 transition-colors hover:bg-neutral-800 hover:text-white cursor-pointer"
-            >
-              <SquarePen size={10} /> Edit
-            </button>
-          </summary>
-          {d.edits.map((e, i) => (
-            <div key={`${e.messageID}_${i}`}>
-              {d.edits.length > 1 && (
-                <div className="border-t border-neutral-800 bg-neutral-900/80 px-2 py-0.5 text-[10px] text-neutral-500">
-                  edit #{i + 1} · {e.tool}
-                </div>
-              )}
-              <PatchView patch={e.patch} />
-            </div>
-          ))}
-        </details>
-        );
-      })}
-    </div>
-  );
 }
 
 interface DraftFile {
@@ -278,278 +183,6 @@ function readFileAsDataUrl(f: File): Promise<string> {
     fr.readAsDataURL(f);
   });
 }
-
-function nodeText(node: unknown): string {
-  if (node == null || typeof node === "boolean") return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(nodeText).join("");
-  return nodeText((node as { props?: { children?: unknown } })?.props?.children);
-}
-
-export function openFileInEditor(path: string, edit = false) {
-  const focusBridge = (window as any).__openWorkspaceFile;
-  if (focusBridge) focusBridge();
-  else useCodeEditorStore.getState().openPanel();
-  const tryOpen = (tries = 0) => {
-    const fn = (window as any).__focusExplorerOpenFile;
-    if (fn) fn(path, { edit });
-    else if (tries < 20) setTimeout(() => tryOpen(tries + 1), 50);
-  };
-  tryOpen();
-}
-
-function FilePathChip({ path }: { path: string }) {
-  return (
-    <button
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        openFileInEditor(path);
-      }}
-      title={`Open ${path} in editor`}
-      className="inline-flex max-w-full cursor-pointer items-baseline gap-1 rounded bg-neutral-800/80 px-1 font-mono text-[0.85em] text-sky-300 transition-colors hover:bg-neutral-700 hover:text-sky-200"
-    >
-      <span className="truncate">{path}</span>
-    </button>
-  );
-}
-
-function copyText(raw: string, done: () => void, failed?: () => void) {
-  const legacy = () => {
-    // execCommand needs the textarea focused and selected; on iOS it also
-    // requires an explicit range. Report real success — a silent failure is
-    // what made pasted output come out empty.
-    const ta = document.createElement("textarea");
-    ta.value = raw;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.top = "0";
-    ta.style.left = "-9999px";
-    document.body.appendChild(ta);
-    const sel = document.getSelection();
-    const saved = sel?.rangeCount ? sel.getRangeAt(0) : null;
-    ta.focus();
-    ta.select();
-    ta.setSelectionRange(0, raw.length);
-    let ok = false;
-    try {
-      ok = document.execCommand("copy");
-    } catch {
-      ok = false;
-    }
-    ta.remove();
-    if (saved && sel) {
-      sel.removeAllRanges();
-      sel.addRange(saved);
-    }
-    ok ? done() : failed?.();
-  };
-  if (window.isSecureContext && navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(raw).then(done, legacy);
-  } else {
-    legacy();
-  }
-}
-
-function CodePre({ children }: { children?: React.ReactNode }) {
-  const [copied, setCopied] = useState(false);
-  const codeEl = (Array.isArray(children) ? children[0] : children) as {
-    props?: { className?: string; children?: unknown };
-  } | undefined;
-  const lang = /^language-([\w+#.-]+)/.exec(String(codeEl?.props?.className ?? ""))?.[1];
-  const raw = nodeText(codeEl?.props?.children ?? children).replace(/\n$/, "");
-  let html = "";
-  try {
-    if (raw.length < 100_000) {
-      html =
-        lang && hljs.getLanguage(lang)
-          ? hljs.highlight(raw, { language: lang }).value
-          : hljs.highlightAuto(raw).value;
-    }
-  } catch {
-    html = "";
-  }
-  const flash = () => {
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
-  };
-  const copy = () => copyText(raw, flash);
-  const cls = `hljs${lang ? ` language-${lang}` : ""}`;
-  return (
-    <pre className="group relative select-text">
-      <button
-        onClick={copy}
-        title="Copy code"
-        className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/90 px-1.5 py-0.5 text-[10px] text-neutral-300 opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer"
-      >
-        {copied ? <Check size={10} /> : <Copy size={10} />}
-        {copied ? "Copied" : "Copy"}
-      </button>
-      {html ? (
-        <code className={cls} style={{ background: "transparent" }} dangerouslySetInnerHTML={{ __html: html }} />
-      ) : (
-        <code className={cls} style={{ background: "transparent" }}>
-          {raw}
-        </code>
-      )}
-    </pre>
-  );
-}
-
-const PartView = memo(function PartView({ part, isUser = false }: { part: OcPart; isUser?: boolean }) {
-  const chatFontSize = useSettingsStore((s) => s.chatFontSize);
-  if (part.type === "text") {
-    return (
-      <div
-        className={`markdown-body select-text leading-relaxed ${isUser ? "text-[#FFC799]" : "text-neutral-200"}`}
-        style={{ fontSize: `${chatFontSize}px` }}
-      >
-        <Markdown
-          remarkPlugins={[remarkGfm]}
-          components={{
-            pre: CodePre,
-            code: ({ node: _n, className, children, ...props }) => {
-              if (className?.startsWith("language-")) return <code className={className} {...props}>{children}</code>;
-              const text = String(children ?? "").replace(/\n$/, "");
-              return FILE_PATH_RE.test(text) ? (
-                <FilePathChip path={text} />
-              ) : (
-                <code className={className} {...props}>{children}</code>
-              );
-            },
-          }}
-        >
-          {part.text ?? ""}
-        </Markdown>
-      </div>
-    );
-  }
-  if (part.type === "file") {
-    if (part.mime?.startsWith("image/") && part.url) {
-      return (
-        <img
-          src={part.url}
-          alt={part.filename ?? "image"}
-          className="my-1 max-h-48 max-w-[70%] rounded-lg border border-neutral-800 object-contain"
-        />
-      );
-    }
-    return (
-      <div
-        className={`my-1 inline-flex max-w-full select-text items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${
-          isUser
-            ? "border-[#EC5B2B]/30 bg-[#EC5B2B]/10 text-[#FFC799]"
-            : "border-neutral-800 bg-neutral-900/60 text-neutral-300"
-        }`}
-      >
-        <FileText size={12} className="shrink-0" />
-        <button
-          onClick={() => openFileInEditor(part.filename ?? "")}
-          title={`Open ${part.filename ?? "file"} in editor`}
-          className="min-w-0 cursor-pointer truncate underline-offset-2 hover:underline"
-        >
-          {part.filename ?? "file"}
-        </button>
-        {part.mime && <span className="shrink-0 text-neutral-500">{part.mime}</span>}
-      </div>
-    );
-  }
-  return null;
-});
-
-const MessageRow = memo(function MessageRow({ entry }: { entry: OcMessageEntry }) {
-  const isUser = entry.info.role === "user";
-  const [copied, setCopied] = useState(false);
-  const text = entry.parts
-    .filter((p) => p.type === "text")
-    .map((p) => p.text ?? "")
-    .filter(Boolean)
-    .join("\n\n");
-  const blocks = useMemo(() => {
-    const out: Array<
-      { kind: "part"; part: OcPart } | { kind: "activity"; parts: OcPart[] }
-    > = [];
-    let run: OcPart[] = [];
-    const flush = () => {
-      if (run.length > 0) out.push({ kind: "activity", parts: run });
-      run = [];
-    };
-    for (const p of entry.parts) {
-      if (p.type === "reasoning" || p.type === "tool") {
-        run.push(p);
-        continue;
-      }
-      if (p.type === "text" && !p.text) continue;
-      if (p.type !== "text" && p.type !== "file" && p.type !== "compaction") continue;
-      flush();
-      out.push({ kind: "part", part: p });
-    }
-    flush();
-    return out;
-  }, [entry.parts]);
-  const compactions = entry.parts.filter((p) => p.type === "compaction");
-  if (compactions.length > 0 && compactions.length === entry.parts.length) {
-    return (
-      <>
-        {compactions.map((p) => (
-          <CompactionMarker key={p.id} auto={p.auto} />
-        ))}
-      </>
-    );
-  }
-  return (
-    <div
-      className={`select-text ${
-        isUser
-          ? "overflow-hidden rounded-xl border border-[#EC5B2B]/25 bg-[#EC5B2B]/[0.07]"
-          : "py-1"
-      }`}
-    >
-      <div
-        className={`group/head flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-neutral-500 ${
-          isUser ? "border-b border-[#EC5B2B]/15 px-3 py-1.5" : "px-0 py-1"
-        }`}
-      >
-        <span className={isUser ? "text-[#FFC799]" : "text-neutral-300"}>
-          {isUser ? "You" : "OpenCode"}
-        </span>
-        {entry.info.time?.created && <span>· {relTime(entry.info.time.created)}</span>}
-        {text && (
-          <button
-            onClick={() => copyText(text, () => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1200);
-            })}
-            title="Copy message"
-            className="ml-auto flex items-center gap-1 rounded-md px-1 py-0.5 normal-case tracking-normal text-neutral-500 opacity-0 transition-opacity hover:text-neutral-200 group-hover/head:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer"
-          >
-            {copied ? <Check size={11} /> : <Copy size={11} />}
-            {copied ? "Copied" : "Copy"}
-          </button>
-        )}
-      </div>
-      <div className={isUser ? "space-y-1 px-3 py-2" : "space-y-1"}>
-        {blocks.map((b, i) =>
-          b.kind === "activity" ? (
-            <ActivityGroup key={`activity-${i}`} parts={b.parts} />
-          ) : b.part.type === "compaction" ? (
-            <CompactionMarker key={b.part.id} auto={b.part.auto} />
-          ) : (
-            <PartView key={b.part.id} part={b.part} isUser={isUser} />
-          ),
-        )}
-        {!isUser && entry.info.error && (
-          <div className="flex items-start gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1.5 text-xs text-rose-300">
-            <AlertCircle size={12} className="mt-0.5 shrink-0" />
-            <span className="break-words whitespace-pre-wrap select-text">
-              {ocErrorMessage(entry.info.error) ?? "Model error"}
-            </span>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-});
 
 export default function OpenCode({
   fixedProjectId,
