@@ -1,14 +1,6 @@
-export interface OcModel {
-  providerID: string;
-  providerName: string;
-  modelID: string;
-  label: string;
-  name?: string;
-  isDefault?: boolean;
-  context?: number;
-  toolcall?: boolean;
-  variants?: string[];
-}
+import type { HarnessModel } from "@infinite/shared";
+
+export type OcModel = HarnessModel;
 
 interface ProviderModel {
   name?: string;
@@ -43,6 +35,7 @@ export function buildModelCatalog(catalog: ProviderCatalog): OcModel[] {
       if (model?.status === "deprecated") continue;
 
       const base: OcModel = {
+        harnessId: "opencode",
         providerID: provider.id,
         providerName,
         modelID,
