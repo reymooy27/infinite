@@ -1740,6 +1740,7 @@ export default function OpenCode({
               model.providerID === sessionModel.providerID &&
               model.modelID === sessionModel.id,
           ) ?? {
+            harnessId: "opencode",
             providerID: sessionModel.providerID,
             providerName: sessionModel.providerID,
             modelID: sessionModel.id,

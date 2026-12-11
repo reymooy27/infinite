@@ -1,23 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Search, Star, Wrench, X } from "lucide-react";
 import { getBookmarks, getLastUsed, toggleBookmark } from "@/lib/modelPrefs";
-
-export interface PickableModel {
-  providerID: string;
-  providerName: string;
-  modelID: string;
-  label: string;
-  name?: string;
-  isDefault?: boolean;
-  context?: number;
-  toolcall?: boolean;
-  variants?: string[];
-}
+import type { HarnessModel } from "@infinite/shared";
 
 interface ModelPickerProps {
-  models: PickableModel[];
-  selected: PickableModel | null;
-  onSelect: (model: PickableModel) => void;
+  models: HarnessModel[];
+  selected: HarnessModel | null;
+  onSelect: (model: HarnessModel) => void;
   selectedVariant?: string;
   onSelectVariant?: (variant: string | undefined) => void;
   onClose: () => void;

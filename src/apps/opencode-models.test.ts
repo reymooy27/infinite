@@ -27,12 +27,14 @@ test("expands model variants and keeps the base model", () => {
 
   assert.deepEqual(
     models.map((model) => ({
+      harnessId: model.harnessId,
       label: model.label,
       variants: model.variants,
       isDefault: model.isDefault,
     })),
     [
       {
+        harnessId: "opencode",
         label: "provider/model",
         variants: ["low", "high"],
         isDefault: true,
