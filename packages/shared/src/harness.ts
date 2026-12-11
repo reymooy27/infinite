@@ -22,6 +22,27 @@ export interface HarnessModel {
   variants?: string[];
 }
 
-// ponytail: no HarnessEvent union yet — it has no consumer until a second
-// harness lands, and OpenCode's part shape is too rich to guess. Add it when
-// the first non-OpenCode adapter needs to emit normalized events.
+export type HarnessMessagePart =
+  | { kind: "text"; text: string }
+  | { kind: "tool"; id?: string; name: string; input?: unknown; output?: unknown };
+
+export type HarnessEvent =
+  | { type: "session"; sessionId: string; model?: string }
+  | {
+      type: "message";
+      sessionId: string;
+      role: "assistant" | "user";
+      parts: HarnessMessagePart[];
+    }
+  | {
+      type: "result";
+      sessionId: string;
+      isError: boolean;
+      text?: string;
+      costUsd?: number;
+      durationMs?: number;
+    }
+  | { type: "error"; sessionId?: string; message: string };
+
+// ponytail: only the event variants seen from a real harness so far. Add
+// permission/partial-delta variants when an adapter needs to emit them.
