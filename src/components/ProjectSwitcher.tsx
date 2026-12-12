@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
 import { Boxes, Activity } from "lucide-react";
+import ProjectIcon from "@/components/ProjectIcon";
 import { api, API_BASE } from "@/lib/api";
 import { normalizeRouterUsageBaseUrl } from "@/lib/routerUsage";
 import {
@@ -426,15 +427,15 @@ export default function ProjectSwitcher({
           } ${itemClassName(index)} ${switching === project.id ? "opacity-50" : ""}`}
         >
           <div className="flex items-center gap-1.5">
+            <ProjectIcon
+              projectId={project.id}
+              name={project.name}
+              className={`h-5 w-5 shrink-0 rounded-md object-cover ${isActive ? "ring-1 ring-blue-500" : ""}`}
+            />
             <div className="flex-1 min-w-0">
               <div className={`text-[13px] truncate ${isActive ? "font-medium text-neutral-100" : "text-neutral-100"}`}>
                 {switching === project.id ? "Switching…" : project.name}
               </div>
-              {project.directory && (
-                <div className="text-[10px] text-neutral-500 font-mono truncate">
-                  {project.directory}
-                </div>
-              )}
             </div>
             {projectBusy && <Spinner />}
             {isActive && (

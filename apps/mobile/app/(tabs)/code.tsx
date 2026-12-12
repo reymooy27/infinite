@@ -18,6 +18,7 @@ import { useFileTree } from "@/code/useFileTree";
 import { loadCodeSession, saveCodeSession } from "@/code/session";
 import { DiffView } from "@/git/DiffView";
 import { Screen } from "@/components/Screen";
+import { ProjectAvatar } from "@/components/ProjectAvatar";
 import { Sheet } from "@/components/Sheet";
 import { useAppStore } from "@/stores/useAppStore";
 import { theme } from "@/theme";
@@ -397,6 +398,11 @@ export default function CodeScreen() {
     <Screen
       title="Code"
       subtitle={project?.name ?? "—"}
+      icon={
+        project ? (
+          <ProjectAvatar projectId={project.id} name={project.name} style={{ width: 22, height: 22, borderRadius: 6 }} />
+        ) : undefined
+      }
       right={
         <View style={styles.headerActions}>
           <Pressable

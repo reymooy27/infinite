@@ -10,11 +10,12 @@ RUN npm ci && npm cache clean --force
 
 FROM node:22-alpine AS runner
 WORKDIR /app
-RUN apk add --no-cache tini openssl
+RUN apk add --no-cache tini openssl su-exec
 COPY --from=deps /app/node_modules ./node_modules
 COPY server/ ./server/
 COPY prisma.config.ts ./prisma.config.ts
-RUN npx tsc -p server/tsconfig.build.json --outDir ./server-build
+RUN npx tsc -p server/tsconfig.build.json --outDir ./server-build \
+  && chmod +x ./server/docker-entrypoint.sh
 
 ENV NODE_ENV=production
 ENV DATABASE_URL=file:/data/infinite.db
@@ -22,5 +23,5 @@ ENV WS_PORT=7891
 ENV OPENCODE_IN_CONTAINER=1
 
 EXPOSE 7891
-ENTRYPOINT ["/sbin/tini", "--"]
+ENTRYPOINT ["/sbin/tini", "--", "/app/server/docker-entrypoint.sh"]
 CMD ["sh", "-c", "npx prisma migrate deploy && node server-build/index.js"]

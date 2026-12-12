@@ -8,6 +8,7 @@ import { prisma } from "../lib/prisma.js";
 import { decrypt } from "../lib/crypto.js";
 import { logger } from "../lib/logger.js";
 import { runSSHCommand } from "../lib/ssh.js";
+import { resolveProjectIcon, iconContentType, type IconFs, type ResolvedIcon } from "../lib/project-icon.js";
 
 const LOCAL_USER_ID = "local-user";
 const MAX_FILE_SIZE = 512 * 1024; // 512KB
@@ -35,7 +36,7 @@ type SSHConnectionConfig = {
 async function loadProject(projectId: string) {
   const project = await prisma.project.findFirst({
     where: { id: projectId, userId: LOCAL_USER_ID },
-    select: { id: true, name: true, directory: true },
+    select: { id: true, name: true, directory: true, connectionId: true },
   });
   if (!project) throw new Error("Project not found");
   return project;
@@ -665,6 +666,164 @@ router.delete("/:id/files", async (req, res) => {
     logger.error("[Files] Delete failed", { error: message });
     res.status(message.includes("traversal") ? 400 : 500).json({ error: message });
   }
+});
+
+// --- Project icon ---------------------------------------------------------
+
+function localIconFs(baseDir: string): IconFs {
+  return {
+    async statFile(rel) {
+      try {
+        const s = await stat(resolvePath(baseDir, rel));
+        return s.isFile() ? s.size : null;
+      } catch {
+        return null;
+      }
+    },
+    async read(rel, maxBytes) {
+      try {
+        const full = resolvePath(baseDir, rel);
+        const s = await stat(full);
+        if (!s.isFile() || s.size > maxBytes) return null;
+        return await readFile(full);
+      } catch {
+        return null;
+      }
+    },
+    async listDirs(rel) {
+      try {
+        const items = await readdir(resolvePath(baseDir, rel), { withFileTypes: true });
+        return items.filter((i) => i.isDirectory()).map((i) => i.name);
+      } catch {
+        return [];
+      }
+    },
+    async isDir(rel) {
+      try {
+        return (await stat(resolvePath(baseDir, rel))).isDirectory();
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+function remoteIconFs(sftp: import("ssh2").SFTPWrapper, baseDir: string): IconFs {
+  const safe = (rel: string) => (rel.split("/").includes("..") ? null : `${baseDir}/${rel}`);
+  return {
+    statFile(rel) {
+      const p = safe(rel);
+      if (!p) return Promise.resolve(null);
+      return new Promise((res) => {
+        sftp.stat(p, (err, st) => res(err || !st || !st.isFile() ? null : st.size));
+      });
+    },
+    read(rel, maxBytes) {
+      const p = safe(rel);
+      if (!p) return Promise.resolve(null);
+      return new Promise((res) => {
+        sftp.stat(p, (err, st) => {
+          if (err || !st || !st.isFile() || st.size > maxBytes) return res(null);
+          const chunks: Buffer[] = [];
+          const stream = sftp.createReadStream(p);
+          stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+          stream.on("end", () => res(Buffer.concat(chunks)));
+          stream.on("error", () => res(null));
+        });
+      });
+    },
+    listDirs(rel) {
+      const p = safe(rel);
+      if (!p) return Promise.resolve([]);
+      return new Promise((res) => {
+        sftp.readdir(p, (err, list) => {
+          if (err || !list) return res([]);
+          res(
+            list
+              .filter((e) => (e.attrs.mode & 0o170000) === 0o040000)
+              .map((e) => e.filename),
+          );
+        });
+      });
+    },
+    isDir(rel) {
+      const p = safe(rel);
+      if (!p) return Promise.resolve(false);
+      return new Promise((res) => {
+        sftp.stat(p, (err, st) => res(Boolean(!err && st && st.isDirectory())));
+      });
+    },
+  };
+}
+
+// Positive hits live 10 min, misses 1 min — a missing icon must not re-run the
+// full candidate scan (many SSH round-trips) on every sidebar render.
+const ICON_POSITIVE_TTL = 10 * 60_000;
+const ICON_NEGATIVE_TTL = 60_000;
+const iconCache = new Map<string, { at: number; icon: ResolvedIcon | null }>();
+
+async function getProjectIcon(project: {
+  id: string;
+  directory: string | null;
+  connectionId: number | null;
+}): Promise<ResolvedIcon | null> {
+  const dir = project.directory;
+  if (!dir) return null;
+  const key = `${project.id}\0${project.connectionId ?? "local"}\0${dir}`;
+  const now = Date.now();
+  const cached = iconCache.get(key);
+  if (cached && now - cached.at < (cached.icon ? ICON_POSITIVE_TTL : ICON_NEGATIVE_TTL)) {
+    return cached.icon;
+  }
+  let icon: ResolvedIcon | null = null;
+  try {
+    icon = project.connectionId
+      ? await runSFTP(await loadConnection(project.connectionId), (sftp) =>
+          resolveProjectIcon(remoteIconFs(sftp, dir)),
+        )
+      : await resolveProjectIcon(localIconFs(dir));
+  } catch (error) {
+    logger.warn("[Files] Icon resolve failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    icon = null;
+  }
+  iconCache.set(key, { at: now, icon });
+  if (iconCache.size > 500) {
+    for (const [k, v] of iconCache) if (now - v.at > ICON_POSITIVE_TTL) iconCache.delete(k);
+  }
+  return icon;
+}
+
+// Drop cached icons for a project (or all) after its directory/connection
+// changes, so the new location is resolved immediately instead of after TTL.
+export function clearProjectIconCache(projectId?: string): void {
+  if (!projectId) {
+    iconCache.clear();
+    return;
+  }
+  const prefix = `${projectId}\0`;
+  for (const key of iconCache.keys()) if (key.startsWith(prefix)) iconCache.delete(key);
+}
+
+// GET /api/projects/:id/icon — the project's own favicon/logo for the sidebar.
+// 404 lets the client render a per-project monogram.
+router.get("/:id/icon", async (req, res) => {
+  const project = await loadProject(req.params.id).catch(() => null);
+  if (!project) {
+    res.status(404).end();
+    return;
+  }
+  const icon = await getProjectIcon(project);
+  if (!icon) {
+    res.status(404).end();
+    return;
+  }
+  res.setHeader("content-type", iconContentType(icon.name));
+  res.setHeader("cache-control", "private, max-age=300");
+  res.setHeader("x-content-type-options", "nosniff");
+  res.setHeader("content-security-policy", "default-src 'none'; sandbox");
+  res.send(icon.buf);
 });
 
 export default router;

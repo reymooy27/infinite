@@ -28,7 +28,8 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200
         }
-      ]
+      ],
+      "expo-image"
     ],
     "ios": {
       "bundleIdentifier": "dev.infinite.mobile"
