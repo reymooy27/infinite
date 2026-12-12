@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.19.0](https://github.com/reymooy27/infinite/compare/infinite-v1.18.0...infinite-v1.19.0) (2026-12-12)
+
+
+### Features
+
+* **harness:** run claude/codex via host daemon ([#76](https://github.com/reymooy27/infinite/issues/76)) ([953e735](https://github.com/reymooy27/infinite/commit/953e735a10336ccbf0877e2103e7d64f31f7d632))
+* **projects:** per-project icons (web + mobile) ([#75](https://github.com/reymooy27/infinite/issues/75)) ([217ae82](https://github.com/reymooy27/infinite/commit/217ae82af8e6a5cd2eab238e6d1bd2e8b945fdfe))
+
 ## [1.18.0](https://github.com/reymooy27/infinite/compare/infinite-v1.17.0...infinite-v1.18.0) (2026-12-11)
 
 
