@@ -515,6 +515,7 @@ export default function ProjectsPanel() {
               <div className="flex items-center gap-2 px-3 py-2.5">
                 <ProjectIcon
                   projectId={project.id}
+                  name={project.name}
                   className={`h-5 w-5 shrink-0 rounded-md object-cover ${isActive ? "ring-1 ring-blue-500" : ""}`}
                 />
 

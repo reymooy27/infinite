@@ -2,12 +2,13 @@ import { Router } from "express";
 import { readdir, readFile, writeFile, stat, mkdir, rm, rename as fsRename } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { join, relative, resolve, sep, extname } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { Client } from "ssh2";
 import { prisma } from "../lib/prisma.js";
 import { decrypt } from "../lib/crypto.js";
 import { logger } from "../lib/logger.js";
 import { runSSHCommand } from "../lib/ssh.js";
+import { resolveProjectIcon, iconContentType, type IconFs, type ResolvedIcon } from "../lib/project-icon.js";
 
 const LOCAL_USER_ID = "local-user";
 const MAX_FILE_SIZE = 512 * 1024; // 512KB
@@ -669,96 +670,113 @@ router.delete("/:id/files", async (req, res) => {
 
 // --- Project icon ---------------------------------------------------------
 
-const MAX_ICON_SIZE = 1024 * 1024;
-const ICON_BASES = [
-  "app/icon", "app/favicon",
-  "src/app/icon", "src/app/favicon",
-  "public/icon", "public/favicon", "public/logo", "public/logo192",
-  "public/apple-touch-icon", "public/apple-icon",
-  "static/icon", "static/favicon",
-  "assets/icon", "assets/logo", "assets/favicon",
-  "src/assets/icon", "src/assets/logo", "src/assets/favicon",
-  "favicon", "icon", "logo",
-];
-const ICON_EXTS = [".svg", ".png", ".webp", ".ico", ".jpg", ".jpeg"];
-const ICON_CONTENT_TYPES: Record<string, string> = {
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".webp": "image/webp",
-  ".ico": "image/x-icon",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-};
-const iconCandidates = () => ICON_BASES.flatMap((base) => ICON_EXTS.map((ext) => base + ext));
-
-async function readLocalIcon(baseDir: string): Promise<{ buf: Buffer; ext: string } | null> {
-  for (const name of iconCandidates()) {
-    try {
-      const full = resolvePath(baseDir, name);
-      const s = await stat(full);
-      if (!s.isFile() || s.size > MAX_ICON_SIZE) continue;
-      return { buf: await readFile(full), ext: extname(name) };
-    } catch {
-      /* try next candidate */
-    }
-  }
-  return null;
+function localIconFs(baseDir: string): IconFs {
+  return {
+    async stat(rel) {
+      try {
+        const s = await stat(resolvePath(baseDir, rel));
+        return s.isFile() ? s.size : null;
+      } catch {
+        return null;
+      }
+    },
+    async read(rel, maxBytes) {
+      try {
+        const full = resolvePath(baseDir, rel);
+        const s = await stat(full);
+        if (!s.isFile() || s.size > maxBytes) return null;
+        return await readFile(full);
+      } catch {
+        return null;
+      }
+    },
+  };
 }
 
-function readRemoteIcon(
-  connection: SSHConnectionConfig,
-  baseDir: string,
-): Promise<{ buf: Buffer; ext: string } | null> {
-  const candidates = iconCandidates();
-  return runSFTP(connection, (sftp) =>
-    new Promise((resolveIcon) => {
-      let i = 0;
-      const tryNext = () => {
-        if (i >= candidates.length) return resolveIcon(null);
-        const name = candidates[i++];
-        const remote = `${baseDir}/${name}`;
-        sftp.stat(remote, (err, st) => {
-          if (err || !st || !st.isFile() || st.size > MAX_ICON_SIZE) return tryNext();
+function remoteIconFs(sftp: import("ssh2").SFTPWrapper, baseDir: string): IconFs {
+  const safe = (rel: string) => (rel.split("/").includes("..") ? null : `${baseDir}/${rel}`);
+  return {
+    stat(rel) {
+      const p = safe(rel);
+      if (!p) return Promise.resolve(null);
+      return new Promise((res) => {
+        sftp.stat(p, (err, st) => res(err || !st || !st.isFile() ? null : st.size));
+      });
+    },
+    read(rel, maxBytes) {
+      const p = safe(rel);
+      if (!p) return Promise.resolve(null);
+      return new Promise((res) => {
+        sftp.stat(p, (err, st) => {
+          if (err || !st || !st.isFile() || st.size > maxBytes) return res(null);
           const chunks: Buffer[] = [];
-          const stream = sftp.createReadStream(remote);
+          const stream = sftp.createReadStream(p);
           stream.on("data", (chunk: Buffer) => chunks.push(chunk));
-          stream.on("end", () => resolveIcon({ buf: Buffer.concat(chunks), ext: extname(name) }));
-          stream.on("error", () => tryNext());
+          stream.on("end", () => res(Buffer.concat(chunks)));
+          stream.on("error", () => res(null));
         });
-      };
-      tryNext();
-    }),
-  );
+      });
+    },
+  };
+}
+
+// Positive hits live 10 min, misses 1 min — a missing icon must not re-run the
+// full candidate scan (many SSH round-trips) on every sidebar render.
+const ICON_POSITIVE_TTL = 10 * 60_000;
+const ICON_NEGATIVE_TTL = 60_000;
+const iconCache = new Map<string, { at: number; icon: ResolvedIcon | null }>();
+
+async function getProjectIcon(project: {
+  id: string;
+  directory: string | null;
+  connectionId: number | null;
+}): Promise<ResolvedIcon | null> {
+  const dir = project.directory;
+  if (!dir) return null;
+  const key = `${project.id}\0${project.connectionId ?? "local"}\0${dir}`;
+  const now = Date.now();
+  const cached = iconCache.get(key);
+  if (cached && now - cached.at < (cached.icon ? ICON_POSITIVE_TTL : ICON_NEGATIVE_TTL)) {
+    return cached.icon;
+  }
+  let icon: ResolvedIcon | null = null;
+  try {
+    icon = project.connectionId
+      ? await runSFTP(await loadConnection(project.connectionId), (sftp) =>
+          resolveProjectIcon(remoteIconFs(sftp, dir)),
+        )
+      : await resolveProjectIcon(localIconFs(dir));
+  } catch (error) {
+    logger.warn("[Files] Icon resolve failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    icon = null;
+  }
+  iconCache.set(key, { at: now, icon });
+  if (iconCache.size > 500) {
+    for (const [k, v] of iconCache) if (now - v.at > ICON_POSITIVE_TTL) iconCache.delete(k);
+  }
+  return icon;
 }
 
 // GET /api/projects/:id/icon — the project's own favicon/logo for the sidebar.
-// 404 lets the client fall back to the app icon.
+// 404 lets the client render a per-project monogram.
 router.get("/:id/icon", async (req, res) => {
-  try {
-    const project = await loadProject(req.params.id);
-    const baseDir = project.directory;
-    if (!baseDir) {
-      res.status(404).end();
-      return;
-    }
-    const found = project.connectionId
-      ? await readRemoteIcon(await loadConnection(project.connectionId), baseDir)
-      : await readLocalIcon(baseDir);
-    if (!found) {
-      res.status(404).end();
-      return;
-    }
-    res.setHeader("content-type", ICON_CONTENT_TYPES[found.ext] || "application/octet-stream");
-    res.setHeader("cache-control", "private, max-age=300");
-    res.setHeader("x-content-type-options", "nosniff");
-    res.setHeader("content-security-policy", "default-src 'none'; sandbox");
-    res.send(found.buf);
-  } catch (error) {
-    logger.warn("[Files] Icon failed", {
-      error: error instanceof Error ? error.message : String(error),
-    });
+  const project = await loadProject(req.params.id).catch(() => null);
+  if (!project) {
     res.status(404).end();
+    return;
   }
+  const icon = await getProjectIcon(project);
+  if (!icon) {
+    res.status(404).end();
+    return;
+  }
+  res.setHeader("content-type", iconContentType(icon.name));
+  res.setHeader("cache-control", "private, max-age=300");
+  res.setHeader("x-content-type-options", "nosniff");
+  res.setHeader("content-security-policy", "default-src 'none'; sandbox");
+  res.send(icon.buf);
 });
 
 export default router;

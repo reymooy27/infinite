@@ -305,7 +305,7 @@ function ProjectRow({
         accessibilityLabel={project.name}
         style={({ pressed }) => [styles.projMain, pressed && styles.rowPressed]}
       >
-        <ProjectAvatar projectId={project.id} style={styles.projIcon} />
+        <ProjectAvatar projectId={project.id} name={project.name} style={styles.projIcon} />
         <View style={styles.projText}>
           <Text
             numberOfLines={1}

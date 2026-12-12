@@ -102,7 +102,7 @@ export default function ProjectsScreen() {
               pressed && styles.pressed,
             ]}
           >
-            <ProjectAvatar projectId={p.id} style={styles.cardIcon} />
+            <ProjectAvatar projectId={p.id} name={p.name} style={styles.cardIcon} />
             <View style={styles.cardText}>
               <View style={styles.nameRow}>
                 <Text style={styles.name} numberOfLines={1}>
