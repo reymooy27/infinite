@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
+import { clearProjectIconCache } from "./files.js";
 import {
   GitActionError,
   getGitStatus,
@@ -97,6 +98,7 @@ router.patch("/:id", async (req, res) => {
       res.status(404).json({ error: "Not found" });
       return;
     }
+    clearProjectIconCache(req.params.id);
     res.json({ ok: true });
   } catch {
     res.status(500).json({ error: "Failed to update project" });
@@ -112,6 +114,7 @@ router.delete("/:id", async (req, res) => {
       return;
     }
     await prisma.project.deleteMany({ where: { id: req.params.id, userId: LOCAL_USER_ID } });
+    clearProjectIconCache(req.params.id);
     res.json({ ok: true });
   } catch {
     res.status(500).json({ error: "Failed to delete project" });

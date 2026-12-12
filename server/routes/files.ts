@@ -672,7 +672,7 @@ router.delete("/:id/files", async (req, res) => {
 
 function localIconFs(baseDir: string): IconFs {
   return {
-    async stat(rel) {
+    async statFile(rel) {
       try {
         const s = await stat(resolvePath(baseDir, rel));
         return s.isFile() ? s.size : null;
@@ -690,13 +690,28 @@ function localIconFs(baseDir: string): IconFs {
         return null;
       }
     },
+    async listDirs(rel) {
+      try {
+        const items = await readdir(resolvePath(baseDir, rel), { withFileTypes: true });
+        return items.filter((i) => i.isDirectory()).map((i) => i.name);
+      } catch {
+        return [];
+      }
+    },
+    async isDir(rel) {
+      try {
+        return (await stat(resolvePath(baseDir, rel))).isDirectory();
+      } catch {
+        return false;
+      }
+    },
   };
 }
 
 function remoteIconFs(sftp: import("ssh2").SFTPWrapper, baseDir: string): IconFs {
   const safe = (rel: string) => (rel.split("/").includes("..") ? null : `${baseDir}/${rel}`);
   return {
-    stat(rel) {
+    statFile(rel) {
       const p = safe(rel);
       if (!p) return Promise.resolve(null);
       return new Promise((res) => {
@@ -715,6 +730,27 @@ function remoteIconFs(sftp: import("ssh2").SFTPWrapper, baseDir: string): IconFs
           stream.on("end", () => res(Buffer.concat(chunks)));
           stream.on("error", () => res(null));
         });
+      });
+    },
+    listDirs(rel) {
+      const p = safe(rel);
+      if (!p) return Promise.resolve([]);
+      return new Promise((res) => {
+        sftp.readdir(p, (err, list) => {
+          if (err || !list) return res([]);
+          res(
+            list
+              .filter((e) => (e.attrs.mode & 0o170000) === 0o040000)
+              .map((e) => e.filename),
+          );
+        });
+      });
+    },
+    isDir(rel) {
+      const p = safe(rel);
+      if (!p) return Promise.resolve(false);
+      return new Promise((res) => {
+        sftp.stat(p, (err, st) => res(Boolean(!err && st && st.isDirectory())));
       });
     },
   };
@@ -757,6 +793,17 @@ async function getProjectIcon(project: {
     for (const [k, v] of iconCache) if (now - v.at > ICON_POSITIVE_TTL) iconCache.delete(k);
   }
   return icon;
+}
+
+// Drop cached icons for a project (or all) after its directory/connection
+// changes, so the new location is resolved immediately instead of after TTL.
+export function clearProjectIconCache(projectId?: string): void {
+  if (!projectId) {
+    iconCache.clear();
+    return;
+  }
+  const prefix = `${projectId}\0`;
+  for (const key of iconCache.keys()) if (key.startsWith(prefix)) iconCache.delete(key);
 }
 
 // GET /api/projects/:id/icon — the project's own favicon/logo for the sidebar.
