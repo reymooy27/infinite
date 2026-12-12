@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Image, StyleSheet, View, type ImageStyle, type StyleProp, type ViewStyle } from "react-native";
+import { Image } from "expo-image";
+import { StyleSheet, View, type ImageStyle, type StyleProp, type ViewStyle } from "react-native";
 import { Text } from "@/components/Text";
 import { getApiBase } from "@/config";
 
@@ -40,6 +41,9 @@ export function ProjectAvatar({
         <Image
           source={{ uri: `${getApiBase()}/api/projects/${projectId}/icon` }}
           style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={150}
           onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)}
           accessible={false}
