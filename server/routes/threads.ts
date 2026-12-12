@@ -1,0 +1,219 @@
+import { Router, type Request, type Response } from "express";
+import { logger } from "../lib/logger.js";
+import { runHarnessStream } from "../lib/harness-run.js";
+import type { HarnessEvent } from "./claude.js";
+import {
+  appendThreadEvent,
+  createThread,
+  deleteThread,
+  getThread,
+  listThreads,
+  loadThreadMessages,
+  partsFromHarness,
+  projectDirectory,
+  setProviderSession,
+  updateThread,
+  type ThreadDto,
+} from "../lib/thread-store.js";
+
+const HARNESSES = new Set(["opencode", "claude", "codex"]);
+const activeRuns = new Map<string, AbortController>();
+
+function asHarness(value: unknown): "opencode" | "claude" | "codex" | null {
+  return typeof value === "string" && HARNESSES.has(value)
+    ? (value as "opencode" | "claude" | "codex")
+    : null;
+}
+
+function partId(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+const router = Router();
+
+router.get("/projects/:projectId/threads", async (req: Request, res: Response) => {
+  try {
+    const threads = await listThreads(String(req.params.projectId));
+    res.json(threads);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to list threads";
+    logger.error("[Threads] list error", { error: message });
+    res.status(500).json({ error: message });
+  }
+});
+
+router.post("/projects/:projectId/threads", async (req: Request, res: Response) => {
+  const harnessId = asHarness(req.body?.harnessId);
+  if (!harnessId) {
+    res.status(400).json({ error: "harnessId must be opencode, claude, or codex" });
+    return;
+  }
+  try {
+    const thread = await createThread({
+      projectId: String(req.params.projectId),
+      harnessId,
+      title: typeof req.body?.title === "string" ? req.body.title : undefined,
+      modelLabel: typeof req.body?.modelLabel === "string" ? req.body.modelLabel : null,
+    });
+    res.json(thread);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to create thread";
+    logger.error("[Threads] create error", { error: message });
+    res.status(500).json({ error: message });
+  }
+});
+
+router.get("/threads/:id", async (req: Request, res: Response) => {
+  const thread = await getThread(String(req.params.id));
+  if (!thread) {
+    res.status(404).json({ error: "Thread not found" });
+    return;
+  }
+  res.json(thread);
+});
+
+router.get("/threads/:id/messages", async (req: Request, res: Response) => {
+  const thread = await getThread(String(req.params.id));
+  if (!thread) {
+    res.status(404).json({ error: "Thread not found" });
+    return;
+  }
+  try {
+    res.json(await loadThreadMessages(thread));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to load messages";
+    logger.error("[Threads] messages error", { error: message });
+    res.status(500).json({ error: message });
+  }
+});
+
+router.patch("/threads/:id", async (req: Request, res: Response) => {
+  const thread = await getThread(String(req.params.id));
+  if (!thread) {
+    res.status(404).json({ error: "Thread not found" });
+    return;
+  }
+  const title = typeof req.body?.title === "string" ? req.body.title.trim() : undefined;
+  await updateThread(thread.id, title ? { title } : {});
+  res.json({ ok: true });
+});
+
+router.delete("/threads/:id", async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  activeRuns.get(id)?.abort();
+  activeRuns.delete(id);
+  await deleteThread(id);
+  res.json({ ok: true });
+});
+
+router.post("/threads/:id/interrupt", (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const controller = activeRuns.get(id);
+  controller?.abort();
+  res.json({ ok: Boolean(controller) });
+});
+
+router.post("/threads/:id/run", async (req: Request, res: Response) => {
+  const thread = await getThread(String(req.params.id));
+  if (!thread) {
+    res.status(404).json({ error: "Thread not found" });
+    return;
+  }
+  if (thread.harnessId === "opencode") {
+    res.status(400).json({ error: "OpenCode threads stream through the opencode proxy" });
+    return;
+  }
+  if (activeRuns.has(thread.id)) {
+    res.status(409).json({ error: "Thread is already running" });
+    return;
+  }
+  const prompt = typeof req.body?.prompt === "string" ? req.body.prompt : "";
+  if (!prompt.trim()) {
+    res.status(400).json({ error: "prompt is required" });
+    return;
+  }
+  const directory = await projectDirectory(thread.projectId);
+  if (!directory) {
+    res.status(400).json({ error: "Project has no directory" });
+    return;
+  }
+  const model = typeof req.body?.model === "string" && req.body.model ? req.body.model : undefined;
+
+  res.setHeader("content-type", "text/event-stream");
+  res.setHeader("cache-control", "no-cache, no-transform");
+  res.setHeader("x-accel-buffering", "no");
+  res.flushHeaders();
+
+  const send = (event: HarnessEvent) => {
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
+  };
+
+  if (!thread.title || thread.title === "New task") {
+    await updateThread(thread.id, { title: prompt.trim().slice(0, 60) });
+  }
+  await updateThread(thread.id, { status: "running", ...(model ? { modelLabel: model } : {}) });
+  await appendThreadEvent(thread.id, "user", [
+    { id: partId(), type: "text", text: prompt.trim() },
+  ]);
+
+  const controller = new AbortController();
+  activeRuns.set(thread.id, controller);
+  req.on("close", () => controller.abort());
+
+  let persist: Promise<void> = Promise.resolve();
+  let hadError = false;
+  let providerSessionId = thread.providerSessionId;
+
+  const handle = (event: HarnessEvent) => {
+    if (event.type === "error") hadError = true;
+    if (event.type === "session") {
+      if (event.sessionId && event.sessionId !== providerSessionId) {
+        providerSessionId = event.sessionId;
+        persist = persist.then(() =>
+          setProviderSession(thread.id, event.sessionId, model ?? thread.modelLabel),
+        );
+      }
+    }
+    if (event.type === "message") {
+      persist = persist.then(() =>
+        appendThreadEvent(thread.id, event.role, partsFromHarness(event.parts, partId())),
+      );
+    }
+    if (event.type === "error") {
+      persist = persist.then(() =>
+        appendThreadEvent(thread.id, "assistant", [
+          { id: partId(), type: "text", text: event.message },
+        ]),
+      );
+    }
+    send(event);
+  };
+
+  try {
+    await runHarnessStream({
+      harness: thread.harnessId,
+      directory,
+      prompt: prompt.trim(),
+      model,
+      resume: thread.providerSessionId ?? undefined,
+      signal: controller.signal,
+      onEvent: handle,
+    });
+  } catch (err) {
+    hadError = true;
+    const message = err instanceof Error ? err.message : String(err);
+    logger.error("[Threads] run error", { threadId: thread.id, error: message });
+    send({ type: "error", message });
+  } finally {
+    activeRuns.delete(thread.id);
+    await persist;
+    await updateThread(thread.id, { status: hadError ? "error" : "idle" });
+    if (!res.writableEnded) {
+      res.write("data: [DONE]\n\n");
+      res.end();
+    }
+  }
+});
+
+export type { ThreadDto };
+export default router;

@@ -7,6 +7,12 @@ export type HarnessId = "opencode" | "claude" | "codex";
 
 export const HARNESS_IDS: readonly HarnessId[] = ["opencode", "claude", "codex"];
 
+export const HARNESS_LABELS: Record<HarnessId, string> = {
+  opencode: "OpenCode",
+  claude: "Claude",
+  codex: "Codex",
+};
+
 // One selectable model, tagged with the harness that serves it. Fields mirror
 // OpenCode's `/provider` catalog; other harnesses fill what they can.
 export interface HarnessModel {
@@ -46,3 +52,99 @@ export type HarnessEvent =
 
 // ponytail: only the event variants seen from a real harness so far. Add
 // permission/partial-delta variants when an adapter needs to emit them.
+
+function staticModel(
+  harnessId: HarnessId,
+  modelID: string,
+  name: string,
+  isDefault = false,
+): HarnessModel {
+  return {
+    harnessId,
+    providerID: harnessId,
+    providerName: HARNESS_LABELS[harnessId],
+    modelID,
+    label: `${harnessId}/${modelID}`,
+    name,
+    isDefault,
+  };
+}
+
+// The claude/codex CLIs expose no model catalog, so their pickers list a small
+// static set. modelID "default" means "pass no model flag" — the CLI's own
+// default. opencode's list comes from its live /provider catalog instead.
+export const HARNESS_STATIC_MODELS: Record<HarnessId, HarnessModel[]> = {
+  opencode: [],
+  claude: [
+    staticModel("claude", "default", "Default", true),
+    staticModel("claude", "opus", "Opus"),
+    staticModel("claude", "sonnet", "Sonnet"),
+    staticModel("claude", "haiku", "Haiku"),
+  ],
+  codex: [
+    staticModel("codex", "default", "Default", true),
+    staticModel("codex", "gpt-5-codex", "GPT-5 Codex"),
+    staticModel("codex", "gpt-5", "GPT-5"),
+    staticModel("codex", "o3", "o3"),
+  ],
+};
+
+export interface AgentThread {
+  id: string;
+  projectId: string;
+  harnessId: HarnessId;
+  providerSessionId: string | null;
+  title: string;
+  status: "idle" | "running" | "error";
+  modelLabel: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HarnessCapabilities {
+  persistentSessions: boolean;
+  resume: boolean;
+  planMode: boolean;
+  permissions: boolean;
+  questions: boolean;
+  compact: boolean;
+  attachments: boolean;
+  liveModels: boolean;
+  interrupt: boolean;
+}
+
+export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
+  opencode: {
+    persistentSessions: true,
+    resume: true,
+    planMode: true,
+    permissions: true,
+    questions: true,
+    compact: true,
+    attachments: true,
+    liveModels: true,
+    interrupt: true,
+  },
+  claude: {
+    persistentSessions: true,
+    resume: true,
+    planMode: false,
+    permissions: false,
+    questions: false,
+    compact: false,
+    attachments: false,
+    liveModels: false,
+    interrupt: true,
+  },
+  codex: {
+    persistentSessions: true,
+    resume: false,
+    planMode: false,
+    permissions: false,
+    questions: false,
+    compact: false,
+    attachments: false,
+    liveModels: false,
+    interrupt: true,
+  },
+};

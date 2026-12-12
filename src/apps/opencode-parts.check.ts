@@ -119,7 +119,7 @@ assert.equal(ocErrorMessage("boom"), null);
 assert.equal(ocErrorMessage(undefined), null);
 
 // FILE_PATH_RE: real file paths match, prose/dirs/URLs do not
-assert.ok(FILE_PATH_RE.test("src/apps/OpenCode.tsx"));
+assert.ok(FILE_PATH_RE.test("src/apps/AgentChat.tsx"));
 assert.ok(FILE_PATH_RE.test("./package.json"));
 assert.ok(FILE_PATH_RE.test("opencode-parts.ts"));
 assert.ok(FILE_PATH_RE.test("server/prisma/schema.prisma"));

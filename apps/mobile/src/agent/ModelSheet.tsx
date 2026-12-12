@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { HARNESS_IDS, HARNESS_LABELS, type HarnessId } from "@infinite/shared";
 import { Text, TextInput } from "@/components/Text";
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Sheet } from "@/components/Sheet";
@@ -20,6 +21,8 @@ interface ModelSheetProps {
   selectedVariant?: string;
   onSelect: (model: OcModel) => void;
   onSelectVariant: (variant?: string) => void;
+  harness: HarnessId;
+  onSelectHarness: (harness: HarnessId) => void;
 }
 
 export function ModelSheet({
@@ -31,6 +34,8 @@ export function ModelSheet({
   selectedVariant,
   onSelect,
   onSelectVariant,
+  harness,
+  onSelectHarness,
 }: ModelSheetProps) {
   const listRef = useRef<FlatList<OcModel>>(null);
   const [query, setQuery] = useState("");
@@ -109,6 +114,31 @@ export function ModelSheet({
           >
             <Ionicons name="close" size={18} color={theme.fgDim} />
           </Pressable>
+        </View>
+
+        <View style={styles.harnessBar}>
+          {HARNESS_IDS.map((h) => (
+            <Pressable
+              key={h}
+              onPress={() => {
+                if (h === harness) return;
+                onSelectHarness(h);
+                onClose();
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: harness === h }}
+              style={[styles.harnessTab, harness === h && styles.harnessTabActive]}
+            >
+              <Text
+                style={[
+                  styles.harnessTabText,
+                  harness === h && styles.harnessTabTextActive,
+                ]}
+              >
+                {HARNESS_LABELS[h]}
+              </Text>
+            </Pressable>
+          ))}
         </View>
 
         <View style={styles.search}>
@@ -237,6 +267,11 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: 10, paddingBottom: 10 },
   title: { color: theme.fg, fontSize: 16, fontWeight: "700", flex: 1 },
   close: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+  harnessBar: { flexDirection: "row", gap: 4, paddingBottom: 10 },
+  harnessTab: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
+  harnessTabActive: { backgroundColor: theme.bg },
+  harnessTabText: { color: theme.fgDim, fontSize: 12 },
+  harnessTabTextActive: { color: theme.fg },
   search: {
     flexDirection: "row",
     alignItems: "center",

@@ -11,8 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { SSHPane } from "@/apps/registry";
-import OpenCode from "@/apps/OpenCode";
-import HarnessChat from "@/components/chat/HarnessChat";
+import AgentChat from "@/apps/AgentChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
 import FileExplorer from "@/components/FileExplorer";
 import SplitHandle from "@/components/SplitHandle";
@@ -667,32 +666,14 @@ export default function FocusModeLayout({
             }
           >
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex shrink-0 items-center gap-1 border-b border-neutral-800 px-2 py-1">
-                {(["opencode", "claude", "codex"] as const).map((h) => (
-                  <button
-                    key={h}
-                    onClick={() => setAgentHarness(h)}
-                    className={`rounded-md px-2 py-0.5 text-[11px] transition-colors cursor-pointer ${
-                      agentHarness === h
-                        ? "bg-neutral-800 text-neutral-100"
-                        : "text-neutral-500 hover:text-neutral-300"
-                    }`}
-                  >
-                    {h}
-                  </button>
-                ))}
-              </div>
               <div className="flex min-h-0 flex-1 flex-col">
                 {activeProjectDirectory ? (
-                  agentHarness === "opencode" ? (
-                    <OpenCode fixedProjectId={activeProjectId} autoStart />
-                  ) : (
-                    <HarnessChat
-                      key={agentHarness}
-                      projectId={activeProjectId}
-                      harnessId={agentHarness}
-                    />
-                  )
+                  <AgentChat
+                    fixedProjectId={activeProjectId}
+                    autoStart
+                    harness={agentHarness}
+                    onSelectHarness={setAgentHarness}
+                  />
                 ) : (
                   <div className="flex flex-1 items-center justify-center p-6 text-center">
                     <div className="max-w-sm space-y-3">

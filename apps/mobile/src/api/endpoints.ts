@@ -17,6 +17,7 @@ import type {
   GitPullRequestList,
   GitPullRequestMergeResult,
   GitStatusPayload,
+  AgentThread,
   HarnessId,
   Project,
   SSHConnection,
@@ -457,4 +458,20 @@ export const harnessApi = {
   },
   runUrl: (harnessId: HarnessId, projectId: string) =>
     `${getApiBase()}/api/harness/${enc(harnessId)}/${enc(projectId)}/run`,
+};
+
+export const threadsApi = {
+  list: (projectId: string) =>
+    api.get<AgentThread[]>(`/api/projects/${enc(projectId)}/threads`),
+  create: (
+    projectId: string,
+    input: { harnessId: HarnessId; title?: string; modelLabel?: string | null },
+  ) => api.post<AgentThread>(`/api/projects/${enc(projectId)}/threads`, input),
+  messages: (threadId: string) =>
+    api.get<OcMessageEntry[]>(`/api/threads/${enc(threadId)}/messages`),
+  remove: (threadId: string) =>
+    api.delete<{ ok: boolean }>(`/api/threads/${enc(threadId)}`),
+  interrupt: (threadId: string) =>
+    api.post<{ ok: boolean }>(`/api/threads/${enc(threadId)}/interrupt`),
+  runUrl: (threadId: string) => `${getApiBase()}/api/threads/${enc(threadId)}/run`,
 };

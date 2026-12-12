@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Search, Star, Wrench, X } from "lucide-react";
 import { getBookmarks, getLastUsed, toggleBookmark } from "@/lib/modelPrefs";
-import type { HarnessModel } from "@infinite/shared";
+import {
+  HARNESS_IDS,
+  HARNESS_LABELS,
+  type HarnessId,
+  type HarnessModel,
+} from "@infinite/shared";
 
 interface ModelPickerProps {
   models: HarnessModel[];
@@ -10,6 +15,9 @@ interface ModelPickerProps {
   selectedVariant?: string;
   onSelectVariant?: (variant: string | undefined) => void;
   onClose: () => void;
+  harness?: HarnessId;
+  onSelectHarness?: (harness: HarnessId) => void;
+  harnesses?: readonly HarnessId[];
 }
 
 function fmtContext(n?: number): string {
@@ -26,6 +34,9 @@ export default function ModelPicker({
   selectedVariant,
   onSelectVariant,
   onClose,
+  harness = "opencode",
+  onSelectHarness,
+  harnesses = HARNESS_IDS,
 }: ModelPickerProps) {
   const [query, setQuery] = useState("");
   const [bookmarks, setBookmarks] = useState<string[]>(() => getBookmarks());
@@ -105,6 +116,28 @@ export default function ModelPicker({
             <X size={14} />
           </button>
         </div>
+
+        {onSelectHarness && (
+          <div className="flex shrink-0 items-center gap-1 border-b border-neutral-800 px-2 py-1.5">
+            {harnesses.map((h) => (
+              <button
+                key={h}
+                onClick={() => {
+                  if (h === harness) return;
+                  onSelectHarness(h);
+                  onClose();
+                }}
+                className={`rounded-md px-2 py-0.5 text-[11px] transition-colors cursor-pointer ${
+                  harness === h
+                    ? "bg-neutral-800 text-neutral-100"
+                    : "text-neutral-500 hover:text-neutral-300"
+                }`}
+              >
+                {HARNESS_LABELS[h]}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="min-h-0 flex-1 overflow-y-auto py-1">
           {filtered.length === 0 ? (

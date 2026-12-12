@@ -1,6 +1,8 @@
 // OpenCode wire types + pure reducers, ported from the web app
 // (src/apps/opencode-parts.ts) so both clients fold SSE events identically.
 
+import type { HarnessModel } from "@infinite/shared";
+
 export interface OcSession {
   id: string;
   title?: string;
@@ -291,16 +293,7 @@ export interface OcCommand {
   description?: string;
 }
 
-export interface OcModel {
-  providerID: string;
-  providerName: string;
-  modelID: string;
-  label: string;
-  name?: string;
-  isDefault?: boolean;
-  context?: number;
-  variants?: string[];
-}
+export type OcModel = HarnessModel;
 
 interface ProviderModel {
   name?: string;
@@ -330,6 +323,7 @@ export function buildModelCatalog(catalog: ProviderCatalog): OcModel[] {
     for (const [modelID, model] of Object.entries(provider.models ?? {})) {
       if (model?.status === "deprecated") continue;
       models.push({
+        harnessId: "opencode",
         providerID: provider.id,
         providerName: provider.name || provider.id,
         modelID,

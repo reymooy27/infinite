@@ -21,7 +21,16 @@ import {
   X,
 } from "lucide-react";
 import { api, API_BASE } from "@/lib/api";
+import { threadsApi } from "@/lib/threads";
 import { clip, notify } from "@/lib/notify";
+import {
+  HARNESS_CAPABILITIES,
+  HARNESS_LABELS,
+  HARNESS_STATIC_MODELS,
+  type AgentThread,
+  type HarnessEvent,
+  type HarnessId,
+} from "@infinite/shared";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import ModelPicker from "@/components/ModelPicker";
@@ -66,7 +75,9 @@ import {
 import {
   markModelUsed,
   getSelectedModel as getSavedModel,
+  getHarnessModel,
   setSelectedModel as persistModel,
+  setHarnessModel,
 } from "@/lib/modelPrefs";
 import type { Project } from "@/types";
 
@@ -184,16 +195,62 @@ function readFileAsDataUrl(f: File): Promise<string> {
   });
 }
 
-export default function OpenCode({
+function harnessEntry(ev: HarnessEvent, seq: number): OcMessageEntry | null {
+  const id = `harness-${seq}-${Date.now()}`;
+  const created = Date.now();
+  if (ev.type === "message") {
+    return {
+      info: { id, role: ev.role, time: { created } },
+      parts: ev.parts.map((p, i) =>
+        p.kind === "text"
+          ? { id: `${id}-p${i}`, type: "text", text: p.text }
+          : {
+              id: `${id}-p${i}`,
+              type: "tool",
+              tool: p.name,
+              state: {
+                status: "completed",
+                input: p.input,
+                output:
+                  typeof p.output === "string"
+                    ? p.output
+                    : p.output === undefined
+                      ? undefined
+                      : JSON.stringify(p.output),
+              },
+            },
+      ),
+    };
+  }
+  if (ev.type === "error") {
+    return {
+      info: {
+        id,
+        role: "assistant",
+        time: { created },
+        error: { name: "Error", data: { message: ev.message } },
+      },
+      parts: [],
+    };
+  }
+  return null;
+}
+
+export default function AgentChat({
   fixedProjectId,
   autoStart,
+  harness = "opencode",
+  onSelectHarness,
 }: {
   windowId?: string;
   fixedProjectId?: string;
   autoStart?: boolean;
   onClose?: () => void;
+  harness?: HarnessId;
+  onSelectHarness?: (harness: HarnessId) => void;
 }) {
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
+  const isOpencode = harness === "opencode";
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -224,8 +281,6 @@ export default function OpenCode({
   const [showPicker, setShowPicker] = useState(false);
   const [showSessionPicker, setShowSessionPicker] = useState(false);
   const [sessionQuery, setSessionQuery] = useState("");
-  const [searchHits, setSearchHits] = useState<Array<OcSession & { snippet?: string | null }>>([]);
-  const [searchLoading, setSearchLoading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [cmdIdx, setCmdIdx] = useState(0);
@@ -243,6 +298,15 @@ export default function OpenCode({
   const [statusLoading, setStatusLoading] = useState(false);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [now, setNow] = useState(0);
+  const [harnessBusy, setHarnessBusy] = useState(false);
+  const [threads, setThreads] = useState<AgentThread[]>([]);
+  const [threadsLoading, setThreadsLoading] = useState(false);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+
+  const harnessAbortRef = useRef<AbortController | null>(null);
+  const openingThreadRef = useRef(false);
+  const harnessSeqRef = useRef(0);
+  const catalogModels = isOpencode ? models : HARNESS_STATIC_MODELS[harness];
 
   const controllersRef = useRef<Set<AbortController>>(new Set());
   const falseStreakRef = useRef(0);
@@ -276,7 +340,10 @@ export default function OpenCode({
   // Server-truth busy, keyed per session. The old messages-derived busy (last
   // assistant without time.completed) stuck forever on aborted turns, and a
   // global sending flag leaked across session switches.
-  const activeBusy = sending || (activeSessionId !== null && !!sessionBusy[activeSessionId]);
+  const activeBusy = isOpencode
+    ? sending || (activeSessionId !== null && !!sessionBusy[activeSessionId])
+    : harnessBusy;
+  const threadReady = isOpencode ? !!activeSessionId : true;
 
   const turnStartMs = useMemo(
     () => (activeBusy ? turnStart(messages) : undefined),
@@ -425,50 +492,25 @@ export default function OpenCode({
     [track, reportFetchError],
   );
 
-  const runSearch = useCallback(
-    async (pid: string, q: string) => {
-      const ctrl = track(new AbortController());
-      setSearchLoading(true);
-      try {
-        const data = await ocReq<{
-          sessions: Array<{
-            id: string;
-            title: string | null;
-            created: number | null;
-            updated: number | null;
-            model: string | null;
-            snippet: string | null;
-          }>;
-        }>(`/api/opencode/${encodeURIComponent(pid)}/history/sessions?q=${encodeURIComponent(q)}`, {
-          signal: ctrl.signal,
-        });
-        const mapped = (data.sessions ?? []).map((s) => ({
-          id: s.id,
-          title: s.title ?? undefined,
-          time: { created: s.created ?? undefined, updated: s.updated ?? undefined },
-          model: parseSessionModel(s.model),
-          snippet: s.snippet,
-        }));
-        if (projectIdRef.current === pid) setSearchHits(mapped);
-      } catch (err) {
-        reportFetchError(err);
-      } finally {
-        controllersRef.current.delete(ctrl);
-        if (projectIdRef.current === pid) setSearchLoading(false);
-      }
-    },
-    [track, reportFetchError],
-  );
+  const fetchThreads = useCallback(async (pid: string) => {
+    setThreadsLoading(true);
+    try {
+      const list = await threadsApi.list(pid);
+      if (projectIdRef.current === pid) setThreads(list);
+    } catch {
+      // ignore
+    } finally {
+      if (projectIdRef.current === pid) setThreadsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const q = sessionQuery.trim();
-    if (!projectId || q.length < 2) {
-      setSearchHits([]);
+    if (!projectId) {
+      setThreads([]);
       return;
     }
-    const t = setTimeout(() => void runSearch(projectId, q), 220);
-    return () => clearTimeout(t);
-  }, [projectId, sessionQuery, runSearch]);
+    void fetchThreads(projectId);
+  }, [projectId, fetchThreads]);
 
   // /session/status returns { [sessionID]: { type: "busy" | "retry" | ... } };
   // absent or "idle" means the session is not running.
@@ -582,7 +624,7 @@ export default function OpenCode({
 
   // A transient /status failure must not flip a live server to "stopped".
   useEffect(() => {
-    if (!projectId) return;
+    if (!projectId || !isOpencode) return;
     falseStreakRef.current = 0;
     setRunning(false);
     setStarting(false);
@@ -626,26 +668,26 @@ export default function OpenCode({
       stopped = true;
       clearInterval(t);
     };
-  }, [projectId, track]);
+  }, [projectId, track, isOpencode]);
 
   const sessionDiffs = useMemo(() => collectSessionDiffs(messages), [messages]);
 
   // Load sessions whenever the server is up.
-  useEffect(() => {    if (!projectId || !running) return;
+  useEffect(() => {    if (!projectId || !running || !isOpencode) return;
     void fetchSessions(projectId);
     void fetchStatus(projectId);
-  }, [projectId, running, fetchSessions, fetchStatus]);
+  }, [projectId, running, fetchSessions, fetchStatus, isOpencode]);
 
   // While stopped, list history straight from opencode's store (no serve).
   useEffect(() => {
-    if (!projectId || running) return;
+    if (!projectId || running || !isOpencode) return;
     void fetchHistorySessions(projectId);
-  }, [projectId, running, fetchHistorySessions]);
+  }, [projectId, running, fetchHistorySessions, isOpencode]);
 
   // Load slash commands + model catalog whenever the server is up.
   useEffect(() => {
     let live = true;
-    if (!projectId || !running) {
+    if (!projectId || !running || !isOpencode) {
       setCommands([]);
       setModels([]);
       setConfigDefault(null);
@@ -684,7 +726,41 @@ export default function OpenCode({
     return () => {
       live = false;
     };
-  }, [projectId, running, track]);
+  }, [projectId, running, track, isOpencode]);
+
+  useEffect(() => {
+    harnessAbortRef.current?.abort();
+    harnessAbortRef.current = null;
+    setHarnessBusy(false);
+    if (openingThreadRef.current) {
+      openingThreadRef.current = false;
+      return;
+    }
+    setActiveThreadId(null);
+    setError(null);
+    setNotice(null);
+    setMessages([]);
+    setTodos([]);
+    setShowDiff(false);
+    setPermission(null);
+    setQuestion(null);
+    if (!isOpencode) {
+      const list = HARNESS_STATIC_MODELS[harness];
+      const saved = getHarnessModel(harness);
+      setSelectedModel(
+        (saved && list.find((m) => m.label === saved.label)) ||
+          list.find((m) => m.isDefault) ||
+          list[0] ||
+          null,
+      );
+      setSelectedVariant(undefined);
+    } else {
+      setSelectedModel(null);
+      if (projectIdRef.current && activeSessionIdRef.current) {
+        void fetchMessages(projectIdRef.current, activeSessionIdRef.current);
+      }
+    }
+  }, [harness, isOpencode, fetchMessages]);
 
   // Pre-select the user's last model for this project, falling back to
   // opencode's configured default so the chip is never blank on a new session
@@ -738,7 +814,7 @@ export default function OpenCode({
   // debounced so each keystroke isn't a round-trip.
   const atQuery = /(?:^|\s)@([\w./@+-]*)$/.exec(input)?.[1];
   useEffect(() => {
-    if (!projectId || !running || atQuery === undefined) {
+    if (!projectId || !running || atQuery === undefined || !isOpencode) {
       setFileHits([]);
       return;
     }
@@ -756,7 +832,7 @@ export default function OpenCode({
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [atQuery, projectId, running, track]);
+  }, [atQuery, projectId, running, track, isOpencode]);
 
   // Fixed-project mode (focus mode): the panel follows the active project,
   // no selector, and starts opencode serve by itself.
@@ -788,7 +864,7 @@ export default function OpenCode({
   // reconcile on session.idle. Reconnects with a fixed 3s backoff; closed on
   // unmount / project change.
   useEffect(() => {
-    if (!projectId || !running) return;
+    if (!projectId || !running || !isOpencode) return;
     let es: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let closed = false;
@@ -882,6 +958,7 @@ export default function OpenCode({
             refetchHistory();
             if (projectId) void fetchSessions(projectId);
             if (wasSending) notifyOc("selesai", "Turn selesai, siap input lagi", "opencode-done");
+            if (projectId) void fetchThreads(projectId);
           }
         } else if (type === "session.error") {
           if (sid) {
@@ -958,7 +1035,7 @@ export default function OpenCode({
       if (retryTimer) clearTimeout(retryTimer);
       es?.close();
     };
-  }, [projectId, running, fetchMessages, fetchSessions, markBusy, markCompacting, setAttentionFor]);
+  }, [projectId, running, fetchMessages, fetchSessions, markBusy, markCompacting, setAttentionFor, isOpencode, fetchThreads]);
 
   // Hydrate pending questions by polling GET /question. SSE only delivers
   // questions asked while connected, so a reload, session switch, or SSE gap
@@ -966,7 +1043,7 @@ export default function OpenCode({
   // ponytail: 5s fixed poll; upgrade path is refetching on es.onopen + session
   // switch instead of a timer if the request ever gets expensive.
   useEffect(() => {
-    if (!projectId || !running) return;
+    if (!projectId || !running || !isOpencode) return;
     let stopped = false;
     const tick = async () => {
       try {
@@ -993,7 +1070,7 @@ export default function OpenCode({
       stopped = true;
       clearInterval(t);
     };
-  }, [projectId, running, setAttentionFor]);
+  }, [projectId, running, setAttentionFor, isOpencode]);
 
   // Cleanup on unmount: abort in-flight fetches, drop pending debounce.
   useEffect(() => {
@@ -1007,10 +1084,10 @@ export default function OpenCode({
   // Server-truth reconcile while busy: a session.idle lost during an SSE gap
   // would otherwise leave the spinner up and the composer locked forever.
   useEffect(() => {
-    if (!projectId || !running || !activeBusy) return;
+    if (!projectId || !running || !activeBusy || !isOpencode) return;
     const t = setInterval(() => void fetchStatus(projectId), 4000);
     return () => clearInterval(t);
-  }, [projectId, running, activeBusy, fetchStatus]);
+  }, [projectId, running, activeBusy, fetchStatus, isOpencode]);
 
   // Auto-scroll unless the user scrolled up. The ResizeObserver covers the
   // case where messages resolve while the container has no size yet (window
@@ -1045,6 +1122,7 @@ export default function OpenCode({
 
   const selectSession = (s: OcSession | string) => {
     const id = typeof s === "string" ? s : s.id;
+    setActiveThreadId(null);
     const sess = typeof s === "string" ? sessions.find((x) => x.id === id) : s;
     repairRef.current = false;
     setActiveSessionId(id);
@@ -1126,35 +1204,10 @@ export default function OpenCode({
     taRef.current?.focus();
   };
 
-  const deleteSession = async (s: OcSession) => {
-    if (!projectId) return;
-    const ctrl = track(new AbortController());
-    try {
-      await ocReq(
-        `/api/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(s.id)}`,
-        { method: "DELETE", signal: ctrl.signal },
-      );
-      setSessions((prev) => prev.filter((x) => x.id !== s.id));
-      setAttentionFor(s.id, null);
-      if (activeSessionIdRef.current === s.id) {
-        const rest = sessions.filter((x) => x.id !== s.id);
-        if (rest[0]) selectSession(rest[0]);
-        else {
-          setActiveSessionId(null);
-          activeSessionIdRef.current = null;
-          setMessages([]);
-        }
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete session");
-    } finally {
-      controllersRef.current.delete(ctrl);
-    }
-  };
-
   // Local-only draft; the server session is created on first send so empty drafts never hit history.
   const newSession = () => {
     repairRef.current = false;
+    setActiveThreadId(null);
     activeSessionIdRef.current = null;
     setActiveSessionId(null);
     setMessages([]);
@@ -1181,6 +1234,7 @@ export default function OpenCode({
         }),
       );
       setSessions((prev) => [s, ...prev]);
+      if (projectId) void fetchThreads(projectId);
       activeSessionIdRef.current = s.id;
       setActiveSessionId(s.id);
       setMessages([]);
@@ -1226,11 +1280,207 @@ export default function OpenCode({
     }
   };
 
+  const handleSelectHarness = (next: HarnessId) => {
+    if (next === harness) return;
+    onSelectHarness?.(next);
+  };
+
+  const ensureHarnessThread = async (): Promise<AgentThread | null> => {
+    if (!projectId) return null;
+    const existing = activeThreadId ? threads.find((t) => t.id === activeThreadId) : undefined;
+    if (existing && existing.harnessId === harness) return existing;
+    try {
+      const created = await threadsApi.create(projectId, {
+        harnessId: harness,
+        modelLabel: selectedModel?.label ?? null,
+      });
+      setThreads((prev) => [created, ...prev]);
+      setActiveThreadId(created.id);
+      return created;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create session");
+      return null;
+    }
+  };
+
+  const sendHarness = async (prompt: string) => {
+    if (!prompt || !projectId || harnessBusy) return;
+    setInput("");
+    setError(null);
+    setNotice(null);
+    const thread = await ensureHarnessThread();
+    if (!thread) return;
+    harnessSeqRef.current = 0;
+    const userId = `harness-user-${Date.now()}`;
+    setMessages((prev) => [
+      ...prev,
+      {
+        info: { id: userId, role: "user", time: { created: Date.now() } },
+        parts: [{ id: `${userId}-text`, type: "text", text: prompt }],
+      },
+    ]);
+    setHarnessBusy(true);
+    const model =
+      selectedModel && selectedModel.modelID !== "default"
+        ? selectedModel.modelID
+        : undefined;
+    const ctrl = new AbortController();
+    harnessAbortRef.current = ctrl;
+    try {
+      const res = await fetch(threadsApi.runUrl(thread.id), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, ...(model ? { model } : {}) }),
+        signal: ctrl.signal,
+      });
+      if (!res.ok || !res.body) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error || `Request failed: ${res.status}`);
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let done = false;
+      while (!done) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        let idx: number;
+        while ((idx = buffer.indexOf("\n\n")) !== -1) {
+          const frame = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          const line = frame.split("\n").find((l) => l.startsWith("data: "));
+          if (!line) continue;
+          const data = line.slice(6);
+          if (data === "[DONE]") {
+            done = true;
+            break;
+          }
+          let event: HarnessEvent;
+          try {
+            event = JSON.parse(data) as HarnessEvent;
+          } catch {
+            continue;
+          }
+          const entry = harnessEntry(event, harnessSeqRef.current++);
+          if (entry) setMessages((prev) => [...prev, entry]);
+        }
+      }
+      if (selectedModel) setHarnessModel(harness, selectedModel.label);
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      harnessAbortRef.current = null;
+      setHarnessBusy(false);
+      void fetchThreads(projectId);
+    }
+  };
+
+  const openThread = async (thread: AgentThread) => {
+    setShowSessionPicker(false);
+    setActiveThreadId(thread.id);
+    setError(null);
+    setNotice(null);
+    setTodos([]);
+    setShowDiff(false);
+    setPermission(null);
+    setQuestion(null);
+    setHarnessBusy(false);
+    if (thread.harnessId !== harness) openingThreadRef.current = true;
+    onSelectHarness?.(thread.harnessId);
+    if (thread.harnessId === "opencode" && thread.providerSessionId) {
+      selectSession(thread.providerSessionId);
+      setActiveThreadId(thread.id);
+      return;
+    }
+    activeSessionIdRef.current = null;
+    setActiveSessionId(null);
+    const staticList = HARNESS_STATIC_MODELS[thread.harnessId];
+    const found = thread.modelLabel
+      ? staticList.find(
+          (m) =>
+            m.label === thread.modelLabel ||
+            m.modelID === thread.modelLabel ||
+            m.name === thread.modelLabel,
+        )
+      : undefined;
+    setSelectedModel(found ?? staticList.find((m) => m.isDefault) ?? staticList[0] ?? null);
+    setSelectedVariant(undefined);
+    setMessages([]);
+    setLoadingHistory(true);
+    try {
+      setMessages(await threadsApi.messages(thread.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load session");
+    } finally {
+      setLoadingHistory(false);
+      stickRef.current = true;
+    }
+  };
+
+  const newThread = async () => {
+    if (!projectId) return;
+    if (isOpencode) {
+      newSession();
+      return;
+    }
+    try {
+      const created = await threadsApi.create(projectId, {
+        harnessId: harness,
+        modelLabel: selectedModel?.label ?? null,
+      });
+      setThreads((prev) => [created, ...prev]);
+      activeSessionIdRef.current = null;
+      setActiveSessionId(null);
+      setActiveThreadId(created.id);
+      setMessages([]);
+      setTodos([]);
+      setFiles([]);
+      setMentions([]);
+      setShowDiff(false);
+      setError(null);
+      setNotice(null);
+      setLoadingHistory(false);
+      stickRef.current = true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create session");
+    }
+  };
+
+  const deleteThreadRow = async (id: string) => {
+    const thread = threads.find((t) => t.id === id);
+    if (thread?.harnessId === "opencode" && thread.providerSessionId && projectId) {
+      try {
+        await ocReq(
+          `/api/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(thread.providerSessionId)}`,
+          { method: "DELETE" },
+        );
+      } catch {
+        // session may already be gone; drop the row anyway
+      }
+      setSessions((prev) => prev.filter((s) => s.id !== thread.providerSessionId));
+    }
+    try {
+      await threadsApi.remove(id);
+    } catch {
+      // ignore
+    }
+    setThreads((prev) => prev.filter((t) => t.id !== id));
+    if (activeThreadId === id) {
+      setActiveThreadId(null);
+      setMessages([]);
+    }
+  };
+
   const send = async () => {
     const text = input.trim();
     if ((!text && files.length === 0) || !projectId) return;
-    if (!running && starting) return;
-    if (!running && !(await startServer())) return;
+    if (isOpencode) {
+      if (!running && starting) return;
+      if (!running && !(await startServer())) return;
+    }
     const mc = /^\/model(?:\s+(\S*))?$/.exec(text);
     if (mc) {
       setInput("");
@@ -1238,12 +1488,12 @@ export default function OpenCode({
       const [modelArg = "", variantArg] = rawArg.split("#", 2);
       const arg = modelArg.toLowerCase();
       if (!arg) {
-        if (models.length > 0) setShowPicker(true);
+        if (catalogModels.length > 0) setShowPicker(true);
         else setNotice("No models loaded.");
         return;
       }
-      const exact = models.find((m) => m.label.toLowerCase() === arg);
-      const hits = exact ? [exact] : models.filter((m) => m.label.toLowerCase().includes(arg));
+      const exact = catalogModels.find((m) => m.label.toLowerCase() === arg);
+      const hits = exact ? [exact] : catalogModels.filter((m) => m.label.toLowerCase().includes(arg));
       if (hits.length === 0) setNotice(`No model matches "${modelArg}"`);
       else if (exact || hits.length === 1) {
         const match = hits[0];
@@ -1270,6 +1520,10 @@ export default function OpenCode({
       } else {
         setNotice(`${hits.length} matches: ${hits.slice(0, 8).map((m) => m.label).join(", ")}`);
       }
+      return;
+    }
+    if (!isOpencode) {
+      await sendHarness(text);
       return;
     }
     let sid = activeSessionIdRef.current;
@@ -1394,6 +1648,10 @@ export default function OpenCode({
   };
 
   const stop = async () => {
+    if (!isOpencode) {
+      harnessAbortRef.current?.abort();
+      return;
+    }
     if (!projectId || !activeSessionId) return;
     setAborting(true);
     const ctrl = track(new AbortController());
@@ -1563,69 +1821,84 @@ export default function OpenCode({
     }
   }, []);
 
-  const searching = sessionQuery.trim().length >= 2;
+  const filteredThreads = useMemo(() => {
+    const q = sessionQuery.trim().toLowerCase();
+    return q ? threads.filter((t) => t.title.toLowerCase().includes(q)) : threads;
+  }, [threads, sessionQuery]);
 
-  const renderSessionRow = (s: OcSession, snippet?: string | null) => (
+  const threadBusy = (t: AgentThread) =>
+    t.status === "running" ||
+    (t.harnessId === "opencode" && t.providerSessionId
+      ? !!sessionBusy[t.providerSessionId]
+      : false);
+  const threadActive = (t: AgentThread) =>
+    t.id === activeThreadId ||
+    (t.harnessId === "opencode" && !!t.providerSessionId && t.providerSessionId === activeSessionId);
+
+  const renderThreadRow = (t: AgentThread) => (
     <div
-      key={s.id}
+      key={t.id}
       className={`group flex items-center transition-colors ${
-        s.id === activeSessionId ? "bg-neutral-800/80" : "hover:bg-neutral-800/60"
+        threadActive(t) ? "bg-neutral-800/80" : "hover:bg-neutral-800/60"
       }`}
     >
       <button
-        onClick={() => selectSession(s)}
+        onClick={() => void openThread(t)}
         className="block min-w-0 flex-1 px-3 py-1.5 text-left cursor-pointer"
       >
         <div className="flex items-center gap-1.5">
-          {attention[s.id] === "question" ? (
+          {t.harnessId === "opencode" && t.providerSessionId && attention[t.providerSessionId] === "question" ? (
             <HelpCircle size={11} aria-label="Menunggu jawaban" className="shrink-0 text-amber-400" />
-          ) : attention[s.id] === "permission" ? (
+          ) : t.harnessId === "opencode" && t.providerSessionId && attention[t.providerSessionId] === "permission" ? (
             <Shield size={11} aria-label="Menunggu izin" className="shrink-0 text-amber-400" />
-          ) : sessionBusy[s.id] ? (
+          ) : threadBusy(t) ? (
             <Loader2 size={11} aria-label="Running" className="shrink-0 animate-spin text-indigo-300" />
           ) : null}
-          <span className="truncate text-xs text-neutral-100">{s.title || "Untitled"}</span>
+          <span className="truncate text-xs text-neutral-100">{t.title || "Untitled"}</span>
         </div>
-        {snippet ? (
-          <div className="mt-0.5 line-clamp-2 text-[10px] text-neutral-400">{snippet}</div>
-        ) : null}
-        <div className="mt-1 text-[10px] text-neutral-500">
-          {relTime(s.time?.updated ?? s.time?.created)}
+        <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-neutral-500">
+          <span className="rounded bg-neutral-800 px-1 py-px uppercase tracking-wide text-neutral-400">
+            {HARNESS_LABELS[t.harnessId]}
+          </span>
+          <span>{relTime(Date.parse(t.updatedAt))}</span>
         </div>
       </button>
-      {running && (
-        <button
-          onClick={() => void deleteSession(s)}
-          className="mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-700 hover:text-rose-300 group-hover:opacity-100 cursor-pointer"
-          title="Delete session"
-        >
-          <Trash2 size={12} />
-        </button>
-      )}
+      <button
+        onClick={() => void deleteThreadRow(t.id)}
+        className="mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-700 hover:text-rose-300 group-hover:opacity-100 cursor-pointer"
+        title="Delete session"
+      >
+        <Trash2 size={12} />
+      </button>
     </div>
   );
+
+  const activeThread = activeThreadId ? threads.find((t) => t.id === activeThreadId) ?? null : null;
+  const mobileThreadTitle =
+    activeThread?.title || sessions.find((s) => s.id === activeSessionId)?.title || "New session";
+  const mobileThreadBusy = activeThread
+    ? threadBusy(activeThread)
+    : Boolean(activeSessionId && sessionBusy[activeSessionId]);
 
   return (
     <div
       className="flex h-full w-full flex-col bg-neutral-950 text-neutral-100 select-text"
       onContextMenu={(e) => e.stopPropagation()}
     >
-      {(running || sessions.length > 0) && (
+      {(threads.length > 0 || running || !isOpencode) && (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-neutral-800 px-2 py-1 sm:hidden">
           <button
             onClick={() => setShowSessionPicker(true)}
             className="flex min-w-0 flex-1 items-center gap-1.5 truncate rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-left text-xs text-neutral-100 cursor-pointer"
           >
-            {activeSessionId && sessionBusy[activeSessionId] && (
+            {mobileThreadBusy && (
               <Loader2 size={11} className="shrink-0 animate-spin text-indigo-300" />
             )}
-            <span className="truncate">
-              {sessions.find((s) => s.id === activeSessionId)?.title || "New session"}
-            </span>
+            <span className="truncate">{mobileThreadTitle}</span>
           </button>
           <button
             onClick={() => setShowDiff((v) => !v)}
-            disabled={!activeSessionId}
+            disabled={!isOpencode || !activeSessionId}
             className={`flex h-7 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10px] transition-colors disabled:opacity-40 cursor-pointer ${
               showDiff
                 ? "border-neutral-700 bg-neutral-800 text-white"
@@ -1642,8 +1915,8 @@ export default function OpenCode({
             )}
           </button>
           <button
-              onClick={newSession}
-            disabled={!running || creatingSession}
+            onClick={() => void newThread()}
+            disabled={isOpencode && (!running || creatingSession)}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-neutral-800 bg-neutral-900 text-neutral-200 hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
             title="New session"
           >
@@ -1665,7 +1938,7 @@ export default function OpenCode({
             </span>
             <button
               onClick={() => setShowDiff((v) => !v)}
-              disabled={!activeSessionId}
+              disabled={!isOpencode || !activeSessionId}
               className={`flex items-center gap-1 rounded-md border px-1.5 py-1 text-[10px] transition-colors disabled:opacity-40 cursor-pointer ${
                 showDiff
                   ? "border-neutral-700 bg-neutral-800 text-white"
@@ -1682,8 +1955,8 @@ export default function OpenCode({
               )}
             </button>
             <button
-            onClick={newSession}
-              disabled={!running || creatingSession}
+            onClick={() => void newThread()}
+              disabled={isOpencode && (!running || creatingSession)}
               className="rounded p-1 text-neutral-500 transition-colors hover:bg-neutral-800 hover:text-white disabled:opacity-40 cursor-pointer"
               title="New session"
             >
@@ -1703,28 +1976,17 @@ export default function OpenCode({
             />
           </div>
           <div className="flex-1 overflow-y-auto py-1">
-            {searching ? (
-              searchLoading && searchHits.length === 0 ? (
-                <div className="flex items-center gap-2 px-3 py-2.5 text-xs text-neutral-500">
-                  <Loader2 size={12} className="shrink-0 animate-spin" />
-                  Searching…
-                </div>
-              ) : searchHits.length === 0 ? (
-                <div className="px-3 py-2.5 text-xs text-neutral-500">No matches.</div>
-              ) : (
-                searchHits.map((s) => renderSessionRow(s, s.snippet))
-              )
-            ) : statusLoading || (running && sessionsLoading && sessions.length === 0) ? (
+            {threadsLoading && threads.length === 0 ? (
               <div className="flex items-center gap-2 px-3 py-2.5 text-xs text-neutral-500">
                 <Loader2 size={12} className="shrink-0 animate-spin" />
-                {running ? "Loading sessions…" : "Connecting…"}
+                Loading sessions…
               </div>
-            ) : sessions.length === 0 ? (
+            ) : filteredThreads.length === 0 ? (
               <div className="px-3 py-2.5 text-xs text-neutral-500">
-                {running ? "No sessions yet." : "No session history."}
+                No session history.
               </div>
             ) : (
-              sessions.map((s) => renderSessionRow(s))
+              filteredThreads.map((t) => renderThreadRow(t))
             )}
           </div>
         </div>
@@ -1741,7 +2003,7 @@ export default function OpenCode({
               <div className="flex h-full items-center justify-center gap-2 text-sm text-neutral-500">
                 <Loader2 size={14} className="animate-spin" /> Checking server…
               </div>
-            ) : !activeSessionId ? (
+            ) : !threadReady ? (
               <div className="flex h-full items-center justify-center text-sm text-neutral-500">
                 {running
                   ? "New session — type a message below to start."
@@ -1796,7 +2058,7 @@ export default function OpenCode({
           )}
           </div>
 
-          {activeSessionId && todos.length > 0 && (
+          {isOpencode && activeSessionId && todos.length > 0 && (
             <details open className="shrink-0 border-t border-neutral-800 bg-neutral-900/95">
               <summary className="flex cursor-pointer select-none items-center gap-2 px-3 py-1.5 text-[11px] font-medium uppercase tracking-wider text-neutral-400">
                 <ListChecks size={13} className="shrink-0 text-sky-300" />
@@ -1828,7 +2090,7 @@ export default function OpenCode({
             </details>
           )}
 
-          {permission && (
+          {isOpencode && permission && (
             <div className="flex flex-wrap items-center gap-3 border-t border-neutral-800 bg-neutral-900/80 px-3 py-2">
               <span className="min-w-0 text-xs text-neutral-400">
                 <span className="font-medium text-amber-300">Permission:</span>{" "}
@@ -1862,7 +2124,7 @@ export default function OpenCode({
             </div>
           )}
 
-          {question && !permission && (
+          {isOpencode && question && !permission && (
             <QuestionPanel
               key={question.requestID}
               question={question}
@@ -1901,7 +2163,7 @@ export default function OpenCode({
                 ))}
               </div>
             )}
-            {activeSessionId && running && (
+            {isOpencode && activeSessionId && running && (
               <div className="mb-1.5 flex items-center justify-end px-0.5">
                 <button
                   type="button"
@@ -1992,14 +2254,16 @@ export default function OpenCode({
                 </div>
               )}
               <div className="flex items-end gap-1.5 rounded-2xl border border-neutral-800 bg-neutral-900 p-1.5 shadow-lg transition-colors focus-within:border-neutral-700">
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={files.length >= MAX_FILES}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 disabled:opacity-40 cursor-pointer"
-                  title="Attach files"
-                >
-                  <Plus size={17} />
-                </button>
+                {isOpencode && (
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={files.length >= MAX_FILES}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 disabled:opacity-40 cursor-pointer"
+                    title="Attach files"
+                  >
+                    <Plus size={17} />
+                  </button>
+                )}
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -2012,7 +2276,7 @@ export default function OpenCode({
                 />
                 <button
                   onClick={() => {
-                    if (!running) void startServer();
+                    if (isOpencode && !running) void startServer();
                     setShowPicker(true);
                   }}
                   className="flex h-9 shrink-0 items-center gap-1 rounded-xl px-2 font-mono text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 cursor-pointer"
@@ -2052,26 +2316,28 @@ export default function OpenCode({
                   disabled={activeBusy}
                   className="min-h-9 flex-1 resize-none bg-transparent px-1.5 py-2 text-sm text-neutral-100 outline-none placeholder:text-xs placeholder:font-normal placeholder:text-neutral-600 disabled:opacity-50"
                 />
-                <button
-                  type="button"
-                  onClick={() => setMode(mode === "plan" ? "build" : "plan")}
-                  aria-label={`${mode} mode`}
-                  title={
-                    mode === "plan"
-                      ? "Plan mode — read-only (click for build)"
-                      : "Build mode (click for plan)"
-                  }
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                    mode === "plan"
-                      ? "bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
-                      : "bg-neutral-800 text-white hover:bg-neutral-700"
-                  }`}
-                >
-                  {MODES.map(
-                    (m) =>
-                      m.id === mode && <m.icon key={m.id} size={15} />,
-                  )}
-                </button>
+                {isOpencode && (
+                  <button
+                    type="button"
+                    onClick={() => setMode(mode === "plan" ? "build" : "plan")}
+                    aria-label={`${mode} mode`}
+                    title={
+                      mode === "plan"
+                        ? "Plan mode — read-only (click for build)"
+                        : "Build mode (click for plan)"
+                    }
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                      mode === "plan"
+                        ? "bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
+                        : "bg-neutral-800 text-white hover:bg-neutral-700"
+                    }`}
+                  >
+                    {MODES.map(
+                      (m) =>
+                        m.id === mode && <m.icon key={m.id} size={15} />,
+                    )}
+                  </button>
+                )}
                 <button
                   onClick={() => setVoiceOpen(true)}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 hover:bg-neutral-800 hover:text-sky-300 disabled:opacity-40 cursor-pointer"
@@ -2111,37 +2377,43 @@ export default function OpenCode({
 
       {showSessionPicker && (
         <SessionPicker
-          sessions={sessions.map(
-            (s): PickableSession => ({
-              id: s.id,
-              title: s.title,
-              busy: !!sessionBusy[s.id],
-              updated: s.time?.updated ?? s.time?.created,
+          sessions={filteredThreads.map(
+            (t): PickableSession => ({
+              id: t.id,
+              title: t.title || "Untitled",
+              busy: threadBusy(t),
+              updated: Date.parse(t.updatedAt),
             }),
           )}
-          loading={statusLoading || (sessionsLoading && sessions.length === 0)}
-          selectedId={activeSessionId}
+          loading={threadsLoading && threads.length === 0}
+          selectedId={
+            activeThreadId ??
+            threads.find(
+              (t) => t.harnessId === "opencode" && t.providerSessionId === activeSessionId,
+            )?.id ??
+            null
+          }
           onSelect={(id) => {
             setShowSessionPicker(false);
-            selectSession(id);
+            const t = threads.find((x) => x.id === id);
+            if (t) void openThread(t);
           }}
           onNew={() => {
             setShowSessionPicker(false);
-            newSession();
+            void newThread();
           }}
-          onDelete={(id) => {
-            const s = sessions.find((x) => x.id === id);
-            if (s) void deleteSession(s);
-          }}
+          onDelete={(id) => void deleteThreadRow(id)}
           onClose={() => setShowSessionPicker(false)}
         />
       )}
 
       {showPicker && (
         <ModelPicker
-          models={models}
+          models={catalogModels}
           selected={selectedModel}
           selectedVariant={activeVariant}
+          harness={harness}
+          onSelectHarness={handleSelectHarness}
           onSelectVariant={(variant) => {
             setSelectedVariant(variant);
             if (selectedModel) rememberModel(selectedModel.label, variant);

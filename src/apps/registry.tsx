@@ -23,7 +23,7 @@ import { suggest, recordCommand, isShellPromptLine } from "@/lib/commandSuggesti
 import { ShortcutDrawer } from "@/components/ShortcutDrawer";
 import VoiceInputOverlay from "@/components/VoiceInputOverlay";
 import TerminalNextButton from "@/components/TerminalNextButton";
-import OpenCode from "./OpenCode";
+import AgentChat from "./AgentChat";
 import { useFileTransferStore } from "@/stores/useFileTransferStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useTerminalSessionStore } from "@/stores/useTerminalSessionStore";
@@ -2007,7 +2007,7 @@ export const registry: Record<AppId, AppDefinition> = {
     id: "opencode",
     title: "OpenCode",
     icon: <SquareTerminal />,
-    component: OpenCode as React.ComponentType<{
+    component: AgentChat as React.ComponentType<{
       connectionId?: number;
       windowId?: string;
     }>,

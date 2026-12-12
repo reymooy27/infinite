@@ -60,3 +60,37 @@ model VpnProfile {
   @@unique([connectionId, name])
   @@map("vpn_profiles")
 }
+
+model AgentThread {
+  id                String   @id @default(cuid())
+  projectId         String   @map("project_id")
+  userId            String   @default("local-user") @map("user_id")
+  harnessId         String   @map("harness_id")
+  providerSessionId String?  @map("provider_session_id")
+  title             String   @default("")
+  status            String   @default("idle")
+  modelLabel        String?  @map("model_label")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  events ThreadEvent[]
+
+  @@unique([projectId, harnessId, providerSessionId])
+  @@index([projectId, updatedAt])
+  @@map("agent_threads")
+}
+
+model ThreadEvent {
+  id        String   @id @default(cuid())
+  threadId  String   @map("thread_id")
+  seq       Int
+  role      String
+  parts     Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  thread AgentThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@unique([threadId, seq])
+  @@index([threadId, seq])
+  @@map("thread_events")
+}
