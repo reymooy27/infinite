@@ -1,12 +1,17 @@
 import { useState } from "react";
-import { Image, View, type ImageStyle, type StyleProp, type ViewStyle } from "react-native";
+import { Image, StyleSheet, View, type ImageStyle, type StyleProp, type ViewStyle } from "react-native";
 import { Text } from "@/components/Text";
 import { getApiBase } from "@/config";
 
-function hue(name: string): number {
+const PALETTE = [
+  "#2563eb", "#7c3aed", "#db2777", "#dc2626", "#d97706",
+  "#059669", "#0891b2", "#4f46e5", "#65a30d", "#c026d3",
+];
+
+function projectColor(name: string): string {
   let h = 0;
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return h % 360;
+  return PALETTE[h % PALETTE.length];
 }
 
 export function ProjectAvatar({
@@ -19,26 +24,32 @@ export function ProjectAvatar({
   style?: StyleProp<ImageStyle>;
 }) {
   const [failed, setFailed] = useState(false);
-
-  if (failed) {
-    const initial = (name.trim()[0] ?? "?").toUpperCase();
-    return (
-      <View
-        style={[
-          style as StyleProp<ViewStyle>,
-          { alignItems: "center", justifyContent: "center", backgroundColor: `hsl(${hue(name)}, 55%, 42%)` },
-        ]}
-      >
-        <Text style={{ color: "#fff", fontSize: 11, fontWeight: "700" }}>{initial}</Text>
-      </View>
-    );
-  }
+  const [loaded, setLoaded] = useState(false);
+  const initial = (name.trim()[0] ?? "?").toUpperCase();
 
   return (
-    <Image
-      source={{ uri: `${getApiBase()}/api/projects/${projectId}/icon` }}
-      style={style}
-      onError={() => setFailed(true)}
-    />
+    <View
+      style={[
+        style as StyleProp<ViewStyle>,
+        styles.box,
+        !loaded && { backgroundColor: projectColor(name) },
+      ]}
+    >
+      {!loaded ? <Text style={styles.initial}>{initial}</Text> : null}
+      {!failed ? (
+        <Image
+          source={{ uri: `${getApiBase()}/api/projects/${projectId}/icon` }}
+          style={StyleSheet.absoluteFill}
+          onLoad={() => setLoaded(true)}
+          onError={() => setFailed(true)}
+          accessible={false}
+        />
+      ) : null}
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  box: { overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  initial: { color: "#fff", fontSize: 11, fontWeight: "700" },
+});

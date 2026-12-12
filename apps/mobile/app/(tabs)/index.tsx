@@ -25,6 +25,7 @@ import { SessionDiffSheet } from "@/agent/SessionDiffSheet";
 import { SessionSheet } from "@/agent/SessionSheet";
 import { useAgent } from "@/agent/useAgent";
 import { Screen } from "@/components/Screen";
+import { ProjectAvatar } from "@/components/ProjectAvatar";
 import { Spinner } from "@/components/Spinner";
 import { useAppStore } from "@/stores/useAppStore";
 import { theme } from "@/theme";
@@ -311,6 +312,11 @@ export default function AgentScreen() {
         harness === "opencode"
           ? activeSession?.title || project?.name || "OpenCode"
           : harness
+      }
+      icon={
+        project ? (
+          <ProjectAvatar projectId={project.id} name={project.name} style={{ width: 22, height: 22, borderRadius: 6 }} />
+        ) : undefined
       }
       right={harness === "opencode" ? headerRight : undefined}
       onHeaderHeight={setHeaderHeight}

@@ -8,6 +8,7 @@ import { theme } from "@/theme";
 interface ScreenProps {
   title?: string;
   subtitle?: string;
+  icon?: ReactNode;
   right?: ReactNode;
   back?: boolean;
   onHeaderHeight?: (height: number) => void;
@@ -17,6 +18,7 @@ interface ScreenProps {
 export function Screen({
   title,
   subtitle,
+  icon,
   right,
   back,
   onHeaderHeight,
@@ -33,6 +35,7 @@ export function Screen({
           }
         >
           {back ? <BackButton /> : <MenuButton />}
+          {icon ? <View style={styles.headerIcon}>{icon}</View> : null}
           <View style={styles.headerText}>
             <Text style={styles.title}>{title}</Text>
             {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
@@ -57,6 +60,7 @@ const styles = StyleSheet.create({
     borderBottomColor: theme.border,
   },
   headerText: { flex: 1 },
+  headerIcon: { marginLeft: 10 },
   title: { color: theme.fg, fontSize: 16, fontWeight: "600" },
   subtitle: { color: theme.fgDim, fontSize: 11, marginTop: 1 },
   body: { flex: 1 },
