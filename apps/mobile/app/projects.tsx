@@ -3,8 +3,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { type ComponentProps, useEffect, useState } from "react";
 import { Text, TextInput } from "@/components/Text";
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { projectsApi } from "@/api/endpoints";
+import { ProjectAvatar } from "@/components/ProjectAvatar";
 import { Sheet } from "@/components/Sheet";
 import { useTransfer } from "@/files/useTransfer";
 import { useAppStore } from "@/stores/useAppStore";
@@ -101,7 +102,7 @@ export default function ProjectsScreen() {
               pressed && styles.pressed,
             ]}
           >
-            <Image source={require("../assets/icon.png")} style={styles.cardIcon} />
+            <ProjectAvatar projectId={p.id} style={styles.cardIcon} />
             <View style={styles.cardText}>
               <View style={styles.nameRow}>
                 <Text style={styles.name} numberOfLines={1}>

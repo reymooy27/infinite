@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildWsUrl } from "@/lib/ws";
+import ProjectIcon from "@/components/ProjectIcon";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSSHStore } from "@/stores/useSSHStore";
 
@@ -512,9 +513,8 @@ export default function ProjectsPanel() {
               }`}
             >
               <div className="flex items-center gap-2 px-3 py-2.5">
-                <img
-                  src="/icon-192.png"
-                  alt=""
+                <ProjectIcon
+                  projectId={project.id}
                   className={`h-5 w-5 shrink-0 rounded-md object-cover ${isActive ? "ring-1 ring-blue-500" : ""}`}
                 />
 

@@ -27,6 +27,10 @@ services:
       # opencode runs on the host; mount its store read-only so the backend can
       # browse session history without spawning a serve.
       - ${HOME}/.local/share/opencode:/opencode-data:ro
+      # Projects live on the host. Mount the home tree at the same path so the
+      # backend can read/write project files (icons, file explorer, git, editor)
+      # instead of seeing them as missing. Narrow the source if you prefer.
+      - ${HOME}:${HOME}:rw
     # Published port: reachable from Windows and from the frontend container
     # (via the `server` DNS alias on the `infinite` network).
     ports:

@@ -4,7 +4,8 @@ import type { DrawerContentComponentProps } from "expo-router/drawer";
 import { DrawerActions } from "expo-router/react-navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Text } from "@/components/Text";
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ProjectAvatar } from "@/components/ProjectAvatar";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatElapsed, relTime, type OcSession } from "@/agent/opencode";
 import { clearBusySince, markBusySince, useBusySince } from "@/agent/busySince";
@@ -304,7 +305,7 @@ function ProjectRow({
         accessibilityLabel={project.name}
         style={({ pressed }) => [styles.projMain, pressed && styles.rowPressed]}
       >
-        <Image source={require("../../assets/icon.png")} style={styles.projIcon} />
+        <ProjectAvatar projectId={project.id} style={styles.projIcon} />
         <View style={styles.projText}>
           <Text
             numberOfLines={1}

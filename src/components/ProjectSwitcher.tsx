@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
 import { Boxes, Activity } from "lucide-react";
+import ProjectIcon from "@/components/ProjectIcon";
 import { api, API_BASE } from "@/lib/api";
 import { normalizeRouterUsageBaseUrl } from "@/lib/routerUsage";
 import {
@@ -426,9 +427,8 @@ export default function ProjectSwitcher({
           } ${itemClassName(index)} ${switching === project.id ? "opacity-50" : ""}`}
         >
           <div className="flex items-center gap-1.5">
-            <img
-              src="/icon-192.png"
-              alt=""
+            <ProjectIcon
+              projectId={project.id}
               className={`h-5 w-5 shrink-0 rounded-md object-cover ${isActive ? "ring-1 ring-blue-500" : ""}`}
             />
             <div className="flex-1 min-w-0">

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { readdir, readFile, writeFile, stat, mkdir, rm, rename as fsRename } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { join, relative, resolve, sep } from "node:path";
+import { join, relative, resolve, sep, extname } from "node:path";
 import { Client } from "ssh2";
 import { prisma } from "../lib/prisma.js";
 import { decrypt } from "../lib/crypto.js";
@@ -35,7 +35,7 @@ type SSHConnectionConfig = {
 async function loadProject(projectId: string) {
   const project = await prisma.project.findFirst({
     where: { id: projectId, userId: LOCAL_USER_ID },
-    select: { id: true, name: true, directory: true },
+    select: { id: true, name: true, directory: true, connectionId: true },
   });
   if (!project) throw new Error("Project not found");
   return project;
@@ -664,6 +664,100 @@ router.delete("/:id/files", async (req, res) => {
     const message = error instanceof Error ? error.message : "Failed to delete";
     logger.error("[Files] Delete failed", { error: message });
     res.status(message.includes("traversal") ? 400 : 500).json({ error: message });
+  }
+});
+
+// --- Project icon ---------------------------------------------------------
+
+const MAX_ICON_SIZE = 1024 * 1024;
+const ICON_BASES = [
+  "app/icon", "app/favicon",
+  "src/app/icon", "src/app/favicon",
+  "public/icon", "public/favicon", "public/logo", "public/logo192",
+  "public/apple-touch-icon", "public/apple-icon",
+  "static/icon", "static/favicon",
+  "assets/icon", "assets/logo", "assets/favicon",
+  "src/assets/icon", "src/assets/logo", "src/assets/favicon",
+  "favicon", "icon", "logo",
+];
+const ICON_EXTS = [".svg", ".png", ".webp", ".ico", ".jpg", ".jpeg"];
+const ICON_CONTENT_TYPES: Record<string, string> = {
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+};
+const iconCandidates = () => ICON_BASES.flatMap((base) => ICON_EXTS.map((ext) => base + ext));
+
+async function readLocalIcon(baseDir: string): Promise<{ buf: Buffer; ext: string } | null> {
+  for (const name of iconCandidates()) {
+    try {
+      const full = resolvePath(baseDir, name);
+      const s = await stat(full);
+      if (!s.isFile() || s.size > MAX_ICON_SIZE) continue;
+      return { buf: await readFile(full), ext: extname(name) };
+    } catch {
+      /* try next candidate */
+    }
+  }
+  return null;
+}
+
+function readRemoteIcon(
+  connection: SSHConnectionConfig,
+  baseDir: string,
+): Promise<{ buf: Buffer; ext: string } | null> {
+  const candidates = iconCandidates();
+  return runSFTP(connection, (sftp) =>
+    new Promise((resolveIcon) => {
+      let i = 0;
+      const tryNext = () => {
+        if (i >= candidates.length) return resolveIcon(null);
+        const name = candidates[i++];
+        const remote = `${baseDir}/${name}`;
+        sftp.stat(remote, (err, st) => {
+          if (err || !st || !st.isFile() || st.size > MAX_ICON_SIZE) return tryNext();
+          const chunks: Buffer[] = [];
+          const stream = sftp.createReadStream(remote);
+          stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+          stream.on("end", () => resolveIcon({ buf: Buffer.concat(chunks), ext: extname(name) }));
+          stream.on("error", () => tryNext());
+        });
+      };
+      tryNext();
+    }),
+  );
+}
+
+// GET /api/projects/:id/icon — the project's own favicon/logo for the sidebar.
+// 404 lets the client fall back to the app icon.
+router.get("/:id/icon", async (req, res) => {
+  try {
+    const project = await loadProject(req.params.id);
+    const baseDir = project.directory;
+    if (!baseDir) {
+      res.status(404).end();
+      return;
+    }
+    const found = project.connectionId
+      ? await readRemoteIcon(await loadConnection(project.connectionId), baseDir)
+      : await readLocalIcon(baseDir);
+    if (!found) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader("content-type", ICON_CONTENT_TYPES[found.ext] || "application/octet-stream");
+    res.setHeader("cache-control", "private, max-age=300");
+    res.setHeader("x-content-type-options", "nosniff");
+    res.setHeader("content-security-policy", "default-src 'none'; sandbox");
+    res.send(found.buf);
+  } catch (error) {
+    logger.warn("[Files] Icon failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    res.status(404).end();
   }
 });
 
