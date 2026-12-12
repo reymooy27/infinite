@@ -2,9 +2,9 @@ import { Router, type Request, type Response } from "express";
 import { spawn, type ChildProcess } from "child_process";
 import net from "net";
 import http from "http";
-import fs from "fs";
 import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
+import { HOSTD_URL, HOSTD_HOST, HOSTD_UNREACHABLE, hostdCall } from "../lib/hostd.js";
 
 const LOCAL_USER_ID = "local-user";
 const PORT_RANGE_START = 4791;
@@ -22,73 +22,11 @@ const IDLE_REAP_INTERVAL_MS = 30_000;
 
 // Two execution modes: local spawn, or remote control of the host daemon
 // (OPENCODE_HOSTD_URL set), in which case the opencode API is proxied to the
-// serve the daemon spawned. A loopback host in that URL means "the host's
-// loopback": true when the server runs natively, but inside a container
-// loopback is the container itself, so it is swapped for the Docker host
-// gateway. The daemon and its serves bind 0.0.0.0 to be reachable that way.
-const RAW_HOSTD_URL = (process.env.OPENCODE_HOSTD_URL || "").replace(/\/+$/, "");
-const IN_CONTAINER =
-  process.env.OPENCODE_IN_CONTAINER === "1" ||
-  (() => {
-    try {
-      return fs.existsSync("/.dockerenv");
-    } catch {
-      return false;
-    }
-  })();
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]", "0.0.0.0"]);
-function resolveHostdUrl(raw: string): string {
-  if (!raw) return "";
-  try {
-    const u = new URL(raw);
-    if (IN_CONTAINER && LOOPBACK_HOSTS.has(u.hostname)) u.hostname = "host.docker.internal";
-    return u.toString().replace(/\/+$/, "");
-  } catch {
-    return raw;
-  }
-}
-function urlHost(raw: string, fallback: string): string {
-  try {
-    return new URL(raw).hostname;
-  } catch {
-    return fallback;
-  }
-}
-const HOSTD_URL = resolveHostdUrl(RAW_HOSTD_URL);
-const HOSTD_HOST = HOSTD_URL ? urlHost(HOSTD_URL, "127.0.0.1") : "127.0.0.1";
-// Where the backend reaches an `opencode serve` the daemon spawned.
+// serve the daemon spawned. See server/lib/hostd.ts for the URL resolution and
+// the daemon client.
 const PROXY_HOST = HOSTD_URL ? HOSTD_HOST : "127.0.0.1";
-const HOSTD_TOKEN = String(process.env["OPENCODE_HOSTD" + "_TOKEN"] ?? "");
-const DAEMON_TIMEOUT_MS = 90_000;
-const HOSTD_UNREACHABLE =
-  `opencode host daemon unreachable at ${HOSTD_URL} — is the host daemon running? ` +
-  `on the host run "npm run setup:opencode" and restart the server`;
 
 const remotePorts = new Map<string, number>();
-
-interface HostdReply {
-  status: number;
-  json: { running?: boolean; port?: number | null; error?: string };
-}
-
-async function hostdCall(
-  pathname: string,
-  opts: { method?: string; body?: unknown; query?: Record<string, string> } = {},
-): Promise<HostdReply> {
-  const url = new URL(HOSTD_URL + pathname);
-  for (const [k, v] of Object.entries(opts.query || {})) url.searchParams.set(k, v);
-  const res = await fetch(url, {
-    method: opts.method || "GET",
-    headers: {
-      authorization: `Bearer ${HOSTD_TOKEN}`,
-      ...(opts.body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-    signal: AbortSignal.timeout(DAEMON_TIMEOUT_MS),
-  });
-  const json = (await res.json().catch(() => ({}))) as HostdReply["json"];
-  return { status: res.status, json };
-}
 
 interface Managed {
   proc: ChildProcess;
