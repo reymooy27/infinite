@@ -33,16 +33,12 @@ function buildArgs(opts: RunHarnessOptions): string[] {
     else if (opts.mode === "build") args.push("--permission-mode", "acceptEdits");
     return args;
   }
-  const args = [
-    "exec",
-    opts.prompt,
-    "--json",
-    "--skip-git-repo-check",
-    "-c",
-    opts.mode === "plan" ? "approval_policy=on-request" : "approval_policy=never",
-    "-c",
-    opts.mode === "plan" ? "sandbox_mode=read-only" : "sandbox_mode=workspace-write",
-  ];
+  const sandbox = opts.mode === "plan" ? "read-only" : "workspace-write";
+  const approval = opts.mode === "plan" ? "on-request" : "never";
+  const args = ["exec"];
+  if (opts.resume) args.push("resume", opts.resume);
+  args.push(opts.prompt, "--json", "--skip-git-repo-check", "--sandbox", sandbox);
+  args.push("-c", `approval_policy=${approval}`);
   if (opts.model) args.push("-c", `model=${opts.model}`);
   return args;
 }

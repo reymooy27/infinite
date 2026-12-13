@@ -84,7 +84,7 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
     return;
   }
 
-  const args = ["exec", prompt, "--json", "--skip-git-repo-check", "-c", "approval_policy=never"];
+  const args = ["exec", prompt, "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-c", "approval_policy=never"];
   if (typeof body.model === "string" && body.model) args.push("-c", `model=${body.model}`);
 
   res.setHeader("content-type", "text/event-stream");
