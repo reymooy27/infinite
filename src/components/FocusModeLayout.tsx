@@ -99,7 +99,19 @@ export default function FocusModeLayout({
   const [initialFilePath, setInitialFilePath] = useState<string | null>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [workspacePanel, setWorkspacePanel] = useState<WorkspacePanel>("agent");
-  const [agentHarness, setAgentHarness] = useState<"opencode" | "claude" | "codex">("opencode");
+  const [agentHarness, setAgentHarnessState] = useState<"opencode" | "claude" | "codex">(() => {
+    try {
+      const saved = localStorage.getItem("infinite.agent-harness");
+      if (saved === "opencode" || saved === "claude" || saved === "codex") return saved;
+    } catch {}
+    return "opencode";
+  });
+  const setAgentHarness = useCallback((next: "opencode" | "claude" | "codex") => {
+    setAgentHarnessState(next);
+    try {
+      localStorage.setItem("infinite.agent-harness", next);
+    } catch {}
+  }, []);
   const [terminalPickerOpen, setTerminalPickerOpen] = useState(false);
   const keyboardTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const keyboardRafRef = useRef<number | null>(null);
