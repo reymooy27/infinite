@@ -6,12 +6,15 @@ import { normalizeCodexEvent } from "../routes/codex.js";
 
 export type RunHarness = "claude" | "codex";
 
+export type RunMode = "plan" | "build";
+
 export interface RunHarnessOptions {
   harness: RunHarness;
   directory: string;
   prompt: string;
   model?: string;
   resume?: string;
+  mode?: RunMode;
   signal: AbortSignal;
   onEvent: (event: HarnessEvent) => void;
 }
@@ -26,6 +29,8 @@ function buildArgs(opts: RunHarnessOptions): string[] {
     const args = ["-p", opts.prompt, "--output-format", "stream-json", "--verbose"];
     if (opts.model) args.push("--model", opts.model);
     if (opts.resume) args.push("--resume", opts.resume);
+    if (opts.mode === "plan") args.push("--permission-mode", "plan");
+    else if (opts.mode === "build") args.push("--permission-mode", "acceptEdits");
     return args;
   }
   const args = [
@@ -34,7 +39,9 @@ function buildArgs(opts: RunHarnessOptions): string[] {
     "--json",
     "--skip-git-repo-check",
     "-c",
-    "approval_policy=never",
+    opts.mode === "plan" ? "approval_policy=on-request" : "approval_policy=never",
+    "-c",
+    opts.mode === "plan" ? "sandbox_mode=read-only" : "sandbox_mode=workspace-write",
   ];
   if (opts.model) args.push("-c", `model=${opts.model}`);
   return args;

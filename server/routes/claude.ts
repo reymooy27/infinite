@@ -13,11 +13,56 @@ export type HarnessMessagePart =
   | { kind: "text"; text: string }
   | { kind: "tool"; name: string; input?: unknown; output?: unknown };
 
+export interface HarnessQuestionInfo {
+  question: string;
+  header?: string;
+  options: { label: string; description?: string }[];
+  multiple?: boolean;
+  custom?: boolean;
+}
+
+export interface HarnessQuestion {
+  requestID: string;
+  sessionID: string;
+  questions: HarnessQuestionInfo[];
+}
+
 export type HarnessEvent =
   | { type: "session"; sessionId: string; model?: string }
   | { type: "message"; sessionId: string; role: "assistant" | "user"; parts: HarnessMessagePart[] }
   | { type: "result"; sessionId: string; isError: boolean; text?: string; costUsd?: number; durationMs?: number }
+  | { type: "question"; sessionId: string; question: HarnessQuestion }
+  | { type: "permission"; sessionId: string; requestID: string; label: string; detail?: string }
   | { type: "error"; sessionId?: string; message: string };
+
+const QUESTION_TOOL = "AskUserQuestion";
+
+function questionFromToolUse(block: Record<string, unknown>, sessionId: string): HarnessEvent | null {
+  const input = block.input as { questions?: unknown } | undefined;
+  const raw = Array.isArray(input?.questions) ? (input!.questions as Record<string, unknown>[]) : [];
+  if (raw.length === 0) return null;
+  const id = typeof block.id === "string" ? block.id : `q-${Date.now()}`;
+  return {
+    type: "question",
+    sessionId,
+    question: {
+      requestID: id,
+      sessionID: sessionId,
+      questions: raw.map((q) => ({
+        question: String(q?.question ?? ""),
+        header: q?.header ? String(q.header) : undefined,
+        options: Array.isArray(q?.options)
+          ? (q!.options as Record<string, unknown>[]).map((o) => ({
+              label: String(o?.label ?? ""),
+              description: o?.description ? String(o.description) : undefined,
+            }))
+          : [],
+        multiple: Boolean(q?.multiSelect ?? q?.multiple),
+        custom: q?.custom === undefined ? true : Boolean(q.custom),
+      })),
+    },
+  };
+}
 
 function contentParts(content: unknown): HarnessMessagePart[] {
   if (!Array.isArray(content)) return [];
@@ -49,7 +94,16 @@ export function normalizeClaudeEvent(raw: unknown): HarnessEvent | null {
   }
 
   if (ev.type === "assistant" || ev.type === "user") {
-    const parts = contentParts(ev.message?.content);
+    const content = ev.message?.content;
+    if (ev.type === "assistant" && Array.isArray(content)) {
+      for (const block of content as Record<string, unknown>[]) {
+        if (block && block.type === "tool_use" && block.name === QUESTION_TOOL) {
+          const q = questionFromToolUse(block, sessionId);
+          if (q) return q;
+        }
+      }
+    }
+    const parts = contentParts(content);
     if (ev.type === "assistant" && (ev.error || ev.is_api_error_message)) {
       const reason = parts.find((p) => p.kind === "text");
       const text = reason && reason.kind === "text" ? reason.text : undefined;

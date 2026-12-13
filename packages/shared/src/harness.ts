@@ -32,6 +32,20 @@ export type HarnessMessagePart =
   | { kind: "text"; text: string }
   | { kind: "tool"; id?: string; name: string; input?: unknown; output?: unknown };
 
+export interface HarnessQuestionInfo {
+  question: string;
+  header?: string;
+  options: { label: string; description?: string }[];
+  multiple?: boolean;
+  custom?: boolean;
+}
+
+export interface HarnessQuestion {
+  requestID: string;
+  sessionID: string;
+  questions: HarnessQuestionInfo[];
+}
+
 export type HarnessEvent =
   | { type: "session"; sessionId: string; model?: string }
   | {
@@ -47,6 +61,14 @@ export type HarnessEvent =
       text?: string;
       costUsd?: number;
       durationMs?: number;
+    }
+  | { type: "question"; sessionId: string; question: HarnessQuestion }
+  | {
+      type: "permission";
+      sessionId: string;
+      requestID: string;
+      label: string;
+      detail?: string;
     }
   | { type: "error"; sessionId?: string; message: string };
 
@@ -128,9 +150,9 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
   claude: {
     persistentSessions: true,
     resume: true,
-    planMode: false,
+    planMode: true,
     permissions: false,
-    questions: false,
+    questions: true,
     compact: false,
     attachments: false,
     liveModels: false,
@@ -138,8 +160,8 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
   },
   codex: {
     persistentSessions: false,
-    resume: false,
-    planMode: false,
+    resume: true,
+    planMode: true,
     permissions: false,
     questions: false,
     compact: false,

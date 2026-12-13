@@ -133,6 +133,7 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
     return;
   }
   const model = typeof req.body?.model === "string" && req.body.model ? req.body.model : undefined;
+  const mode = req.body?.mode === "plan" ? "plan" : req.body?.mode === "build" ? "build" : undefined;
 
   const send = (event: HarnessEvent) => {
     if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
@@ -210,6 +211,7 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
       prompt: prompt.trim(),
       model,
       resume: thread.providerSessionId ?? undefined,
+      mode,
       signal: controller.signal,
       onEvent: handle,
     });

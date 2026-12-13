@@ -24,6 +24,7 @@ import { api, API_BASE } from "@/lib/api";
 import { threadsApi } from "@/lib/threads";
 import { clip, notify } from "@/lib/notify";
 import {
+  HARNESS_CAPABILITIES,
   HARNESS_LABELS,
   HARNESS_STATIC_MODELS,
   type AgentThread,
@@ -250,6 +251,10 @@ export default function AgentChat({
 }) {
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
   const isOpencode = harness === "opencode";
+  const caps = HARNESS_CAPABILITIES[harness];
+  const showAttach = caps.attachments;
+  const showPlanToggle = caps.planMode;
+  const showCompact = caps.compact && isOpencode;
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -305,6 +310,8 @@ export default function AgentChat({
   const harnessAbortRef = useRef<AbortController | null>(null);
   const openingThreadRef = useRef(false);
   const harnessSeqRef = useRef(0);
+  const harnessQuestionRef = useRef<OcQuestion | null>(null);
+  const harnessPermissionRef = useRef<OcPermission | null>(null);
   const catalogModels = isOpencode ? models : HARNESS_STATIC_MODELS[harness];
 
   const controllersRef = useRef<Set<AbortController>>(new Set());
@@ -735,29 +742,38 @@ export default function AgentChat({
       openingThreadRef.current = false;
       return;
     }
-    setActiveThreadId(null);
     setError(null);
     setNotice(null);
-    setMessages([]);
-    setTodos([]);
-    setShowDiff(false);
     setPermission(null);
     setQuestion(null);
-    if (!isOpencode) {
-      const list = HARNESS_STATIC_MODELS[harness];
-      const saved = getHarnessModel(harness);
-      setSelectedModel(
-        (saved && list.find((m) => m.label === saved.label)) ||
-          list.find((m) => m.isDefault) ||
-          list[0] ||
-          null,
-      );
-      setSelectedVariant(undefined);
-    } else {
-      setSelectedModel(null);
+    setShowDiff(false);
+    if (isOpencode) {
+      setActiveThreadId(null);
+      setTodos([]);
       if (projectIdRef.current && activeSessionIdRef.current) {
         void fetchMessages(projectIdRef.current, activeSessionIdRef.current);
       }
+      return;
+    }
+    const list = HARNESS_STATIC_MODELS[harness];
+    const saved = getHarnessModel(harness);
+    setSelectedModel(
+      (saved && list.find((m) => m.label === saved.label)) ||
+        list.find((m) => m.isDefault) ||
+        list[0] ||
+        null,
+    );
+    setSelectedVariant(undefined);
+    const keep = activeThreadId ? threads.find((t) => t.id === activeThreadId) : undefined;
+    const current = keep && keep.harnessId === harness ? keep : threads.find((t) => t.harnessId === harness);
+    if (current) {
+      void openThread(current);
+    } else {
+      setActiveThreadId(null);
+      activeSessionIdRef.current = null;
+      setActiveSessionId(null);
+      setMessages([]);
+      setTodos([]);
     }
   }, [harness, isOpencode, fetchMessages]);
 
@@ -1329,7 +1345,7 @@ export default function AgentChat({
       const res = await fetch(threadsApi.runUrl(thread.id), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, ...(model ? { model } : {}) }),
+        body: JSON.stringify({ prompt, ...(model ? { model } : {}), mode }),
         signal: ctrl.signal,
       });
       if (!res.ok || !res.body) {
@@ -1359,6 +1375,22 @@ export default function AgentChat({
           try {
             event = JSON.parse(data) as HarnessEvent;
           } catch {
+            continue;
+          }
+          if (event.type === "question") {
+            harnessQuestionRef.current = event.question;
+            setQuestion(event.question);
+            continue;
+          }
+          if (event.type === "permission") {
+            const p = {
+              requestID: event.requestID,
+              sessionID: event.sessionId,
+              label: event.label,
+              detail: event.detail ?? "",
+            };
+            harnessPermissionRef.current = p;
+            setPermission(p);
             continue;
           }
           const entry = harnessEntry(event, harnessSeqRef.current++);
@@ -1672,6 +1704,15 @@ export default function AgentChat({
     const req = permission;
     setPermission(null);
     setAttentionFor(req.sessionID, null);
+    if (!isOpencode) {
+      harnessPermissionRef.current = null;
+      if (reply === "reject") {
+        setNotice("Izin ditolak.");
+        return;
+      }
+      await sendHarness(`Permission granted for ${req.label}. Continue.`);
+      return;
+    }
     const ctrl = track(new AbortController());
     try {
       await ocReq(
@@ -1692,6 +1733,17 @@ export default function AgentChat({
     answeredQuestionsRef.current.add(req.requestID);
     setQuestion(null);
     setAttentionFor(req.sessionID, null);
+    if (!isOpencode) {
+      harnessQuestionRef.current = null;
+      const answerText = answers
+        .map((group, i) => {
+          const q = req.questions[i]?.question ?? `Q${i + 1}`;
+          return `${q}: ${group.join(", ")}`;
+        })
+        .join("\n");
+      await sendHarness(answerText);
+      return;
+    }
     const ctrl = track(new AbortController());
     try {
       await ocReq(
@@ -1897,7 +1949,7 @@ export default function AgentChat({
           </button>
           <button
             onClick={() => setShowDiff((v) => !v)}
-            disabled={!isOpencode || !activeSessionId}
+            disabled={!(activeSessionId || activeThreadId)}
             className={`flex h-7 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10px] transition-colors disabled:opacity-40 cursor-pointer ${
               showDiff
                 ? "border-neutral-700 bg-neutral-800 text-white"
@@ -1937,7 +1989,7 @@ export default function AgentChat({
             </span>
             <button
               onClick={() => setShowDiff((v) => !v)}
-              disabled={!isOpencode || !activeSessionId}
+              disabled={!(activeSessionId || activeThreadId)}
               className={`flex items-center gap-1 rounded-md border px-1.5 py-1 text-[10px] transition-colors disabled:opacity-40 cursor-pointer ${
                 showDiff
                   ? "border-neutral-700 bg-neutral-800 text-white"
@@ -2057,7 +2109,7 @@ export default function AgentChat({
           )}
           </div>
 
-          {isOpencode && activeSessionId && todos.length > 0 && (
+          {todos.length > 0 && (
             <details open className="shrink-0 border-t border-neutral-800 bg-neutral-900/95">
               <summary className="flex cursor-pointer select-none items-center gap-2 px-3 py-1.5 text-[11px] font-medium uppercase tracking-wider text-neutral-400">
                 <ListChecks size={13} className="shrink-0 text-sky-300" />
@@ -2089,7 +2141,7 @@ export default function AgentChat({
             </details>
           )}
 
-          {isOpencode && permission && (
+          {caps.permissions && permission && (
             <div className="flex flex-wrap items-center gap-3 border-t border-neutral-800 bg-neutral-900/80 px-3 py-2">
               <span className="min-w-0 text-xs text-neutral-400">
                 <span className="font-medium text-amber-300">Permission:</span>{" "}
@@ -2123,7 +2175,7 @@ export default function AgentChat({
             </div>
           )}
 
-          {isOpencode && question && !permission && (
+          {caps.questions && question && !permission && (
             <QuestionPanel
               key={question.requestID}
               question={question}
@@ -2162,7 +2214,7 @@ export default function AgentChat({
                 ))}
               </div>
             )}
-            {isOpencode && activeSessionId && running && (
+            {showCompact && activeSessionId && running && (
               <div className="mb-1.5 flex items-center justify-end px-0.5">
                 <button
                   type="button"
@@ -2253,16 +2305,14 @@ export default function AgentChat({
                 </div>
               )}
               <div className="flex items-end gap-1.5 rounded-2xl border border-neutral-800 bg-neutral-900 p-1.5 shadow-lg transition-colors focus-within:border-neutral-700">
-                {isOpencode && (
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={files.length >= MAX_FILES}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 disabled:opacity-40 cursor-pointer"
-                    title="Attach files"
-                  >
-                    <Plus size={17} />
-                  </button>
-                )}
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={!showAttach || files.length >= MAX_FILES}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 disabled:opacity-40 cursor-pointer"
+                  title={showAttach ? "Attach files" : `${HARNESS_LABELS[harness]} tidak mendukung lampiran`}
+                >
+                  <Plus size={17} />
+                </button>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -2306,7 +2356,7 @@ export default function AgentChat({
                   }}
                   onKeyDown={handleKeyDown}
                   onPaste={(e) => {
-                    if (e.clipboardData.files.length > 0) {
+                    if (showAttach && e.clipboardData.files.length > 0) {
                       e.preventDefault();
                       void addFiles(e.clipboardData.files);
                     }
@@ -2315,7 +2365,7 @@ export default function AgentChat({
                   disabled={activeBusy}
                   className="min-h-9 flex-1 resize-none bg-transparent px-1.5 py-2 text-sm text-neutral-100 outline-none placeholder:text-xs placeholder:font-normal placeholder:text-neutral-600 disabled:opacity-50"
                 />
-                {isOpencode && (
+                {showPlanToggle && (
                   <button
                     type="button"
                     onClick={() => setMode(mode === "plan" ? "build" : "plan")}

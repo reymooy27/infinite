@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "./prisma.js";
 import { listSessions, loadTranscript } from "./opencodeDb.js";
+import { listDiskHarnessSessions, loadDiskTranscript } from "./harness-sessions.js";
 
 type HarnessId = "opencode" | "claude" | "codex";
 type HarnessMessagePart =
@@ -110,8 +111,66 @@ async function importOpencodeThreads(projectId: string): Promise<void> {
   }
 }
 
+async function importDiskHarnessThreads(
+  projectId: string,
+  harnessId: "claude" | "codex",
+): Promise<void> {
+  const directory = await projectDirectory(projectId);
+  if (!directory) return;
+  const sessions = listDiskHarnessSessions(harnessId, directory, 200);
+  if (sessions.length === 0) return;
+  const existing = await prisma.agentThread.findMany({
+    where: { projectId, harnessId },
+    select: { providerSessionId: true },
+  });
+  const known = new Set(existing.map((row) => row.providerSessionId));
+  const missing = sessions.filter((s) => !known.has(s.providerSessionId));
+  if (missing.length === 0) return;
+  const idBySession = new Map<string, string>();
+  try {
+    await prisma.agentThread.createMany({
+      data: missing.map((s) => {
+        const id = randomUUID();
+        idBySession.set(s.providerSessionId, id);
+        return {
+          id,
+          projectId,
+          harnessId,
+          providerSessionId: s.providerSessionId,
+          title: s.title?.trim() || "Untitled",
+          modelLabel: s.model ?? null,
+          createdAt: s.created ? new Date(s.created) : undefined,
+          updatedAt: s.updated ? new Date(s.updated) : undefined,
+        };
+      }),
+    });
+  } catch {
+    // concurrent import won the unique (project, harness, session) race
+    return;
+  }
+  // Backfill timestamps so the sidebar orders by real activity, not import time.
+  const backfills = missing
+    .map((s) => ({ id: s.providerSessionId, created: s.created, updated: s.updated }))
+    .filter((s) => s.created || s.updated);
+  for (const s of backfills) {
+    const id = idBySession.get(s.id);
+    if (!id) continue;
+    await prisma.agentThread
+      .update({
+        where: { id },
+        data: {
+          ...(s.created ? { createdAt: new Date(s.created) } : {}),
+          ...(s.updated ? { updatedAt: new Date(s.updated) } : {}),
+        },
+      })
+      .catch(() => {});
+  }
+}
+
 export async function listThreads(projectId: string): Promise<ThreadDto[]> {
   await importOpencodeThreads(projectId);
+  await importDiskHarnessThreads(projectId, "claude");
+  await importDiskHarnessThreads(projectId, "codex");
   const rows = await prisma.agentThread.findMany({
     where: { projectId, userId: "local-user" },
     orderBy: { updatedAt: "desc" },
@@ -211,12 +270,24 @@ export async function loadThreadMessages(thread: ThreadDto): Promise<ThreadMessa
     where: { threadId: thread.id },
     orderBy: { seq: "asc" },
   });
-  return rows.map((row) => ({
-    info: {
-      id: row.id,
-      role: row.role,
-      time: { created: row.createdAt.getTime() },
-    },
-    parts: Array.isArray(row.parts) ? (row.parts as unknown[]) : [],
-  }));
+  if (rows.length > 0) {
+    return rows.map((row) => ({
+      info: {
+        id: row.id,
+        role: row.role,
+        time: { created: row.createdAt.getTime() },
+      },
+      parts: Array.isArray(row.parts) ? (row.parts as unknown[]) : [],
+    }));
+  }
+  // Imported claude/codex sessions have no local events; replay the CLI's own
+  // on-disk transcript so the sidebar shows the conversation without re-running.
+  if (thread.harnessId !== "opencode" && thread.providerSessionId) {
+    const directory = await projectDirectory(thread.projectId);
+    if (directory) {
+      const disk = loadDiskTranscript(thread.harnessId, thread.providerSessionId, directory);
+      if (disk && disk.length > 0) return disk as ThreadMessageDto[];
+    }
+  }
+  return [];
 }

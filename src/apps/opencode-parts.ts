@@ -253,7 +253,19 @@ export interface SessionFileDiff {
   deletions: number;
 }
 
-const EDIT_TOOLS = new Set(["edit", "write", "multiedit", "multi_edit", "patch", "apply_patch"]);
+const EDIT_TOOLS = new Set([
+  "edit",
+  "write",
+  "multiedit",
+  "multi_edit",
+  "patch",
+  "apply_patch",
+  "Edit",
+  "Write",
+  "MultiEdit",
+  "NotebookEdit",
+  "file_change",
+]);
 
 function countPatchLines(patch: string): { additions: number; deletions: number } {
   let additions = 0;
@@ -283,17 +295,38 @@ export function collectSessionDiffs(messages: OcMessageEntry[]): SessionFileDiff
       const st = p.state;
       if (!st || st.status !== "completed") continue;
       const input = (st.input ?? {}) as Record<string, unknown>;
-      const file = String(input.filePath ?? input.path ?? input.filename ?? "");
+      const tool = p.tool.toLowerCase();
+      const file = String(
+        input.filePath ??
+          input.file_path ??
+          input.path ??
+          input.filename ??
+          "",
+      );
       if (!file) continue;
+      const readStr = (k: string) => {
+        const v = input[k];
+        return typeof v === "string" ? v : undefined;
+      };
       let patch = typeof st.metadata?.diff === "string" ? st.metadata.diff : "";
       if (!patch) {
-        if (p.tool === "write") {
-          patch = synthesizePatch(file, "", String(input.content ?? ""));
-        } else if (p.tool === "edit") {
-          patch = synthesizePatch(file, String(input.oldString ?? ""), String(input.newString ?? ""));
+        if (tool === "write") {
+          patch = synthesizePatch(file, "", readStr("content") ?? "");
+        } else if (tool === "edit") {
+          patch = synthesizePatch(
+            file,
+            readStr("oldString") ?? readStr("old_string") ?? "",
+            readStr("newString") ?? readStr("new_string") ?? "",
+          );
         } else if (Array.isArray(input.edits)) {
-          patch = (input.edits as { oldString?: string; newString?: string }[])
-            .map((e) => synthesizePatch(file, String(e?.oldString ?? ""), String(e?.newString ?? "")))
+          patch = (input.edits as { oldString?: string; old_string?: string; newString?: string; new_string?: string }[])
+            .map((e) =>
+              synthesizePatch(
+                file,
+                e?.oldString ?? e?.old_string ?? "",
+                e?.newString ?? e?.new_string ?? "",
+              ),
+            )
             .join("\n");
         }
       }
