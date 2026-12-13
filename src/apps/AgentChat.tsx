@@ -254,7 +254,7 @@ export default function AgentChat({
   const caps = HARNESS_CAPABILITIES[harness];
   const showAttach = caps.attachments;
   const showPlanToggle = caps.planMode;
-  const showCompact = caps.compact && isOpencode;
+  const showCompact = caps.compact;
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -1668,7 +1668,23 @@ export default function AgentChat({
   };
 
   const compact = async () => {
-    if (!projectId || !activeSessionId || !selectedModel || activeCompacting) return;
+    if (activeCompacting) return;
+    if (!isOpencode) {
+      if (harness !== "claude" || !activeThreadId) return;
+      setHarnessBusy(true);
+      const threadId = activeThreadId;
+      try {
+        const res = await threadsApi.compact(threadId);
+        if (Array.isArray(res.messages)) setMessages(res.messages);
+        setNotice("Konteks di-compact.");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to compact");
+      } finally {
+        setHarnessBusy(false);
+      }
+      return;
+    }
+    if (!projectId || !activeSessionId || !selectedModel) return;
     const sid = activeSessionId;
     markCompacting(sid, true);
     const ctrl = track(new AbortController());
@@ -2235,18 +2251,20 @@ export default function AgentChat({
                 ))}
               </div>
             )}
-            {showCompact && activeSessionId && running && (
+            {showCompact && (isOpencode ? activeSessionId && running : !!activeThreadId) && (
               <div className="mb-1.5 flex items-center justify-end px-0.5">
                 <button
                   type="button"
                   onClick={() => void compact()}
-                  disabled={activeBusy || activeCompacting || !selectedModel}
+                  disabled={activeBusy || activeCompacting || (isOpencode && !selectedModel)}
                   title={
-                    ctxUsage?.pct != null && ctxUsage.limit
-                      ? `Context ${ctxUsage.pct}% used (${formatTokens(ctxUsage.tokens)} / ${formatTokens(ctxUsage.limit)}) — click to compact`
-                      : ctxUsage
-                        ? `Context ${formatTokens(ctxUsage.tokens)} tokens — click to compact`
-                        : "Compact context to free up space"
+                    !isOpencode
+                      ? "Compact this conversation to free up context"
+                      : ctxUsage?.pct != null && ctxUsage.limit
+                        ? `Context ${ctxUsage.pct}% used (${formatTokens(ctxUsage.tokens)} / ${formatTokens(ctxUsage.limit)}) — click to compact`
+                        : ctxUsage
+                          ? `Context ${formatTokens(ctxUsage.tokens)} tokens — click to compact`
+                          : "Compact context to free up space"
                   }
                   className="flex items-center gap-2 rounded-lg px-2 py-1 text-[10px] text-neutral-500 transition-colors hover:bg-neutral-800/60 hover:text-neutral-300 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
                 >

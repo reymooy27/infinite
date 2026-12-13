@@ -132,6 +132,60 @@ router.post("/threads/:id/permission/:requestId", (req: Request, res: Response) 
   res.json({ ok: true });
 });
 
+router.post("/threads/:id/compact", async (req: Request, res: Response) => {
+  const thread = await getThread(String(req.params.id));
+  if (!thread) {
+    res.status(404).json({ error: "Thread not found" });
+    return;
+  }
+  if (thread.harnessId === "opencode") {
+    res.status(400).json({ error: "OpenCode compacts through its proxy summarize endpoint" });
+    return;
+  }
+  if (thread.harnessId === "codex") {
+    res.status(400).json({
+      error: "Codex exposes /compact only in its interactive CLI; not available in exec mode",
+    });
+    return;
+  }
+  if (!thread.providerSessionId) {
+    res.status(400).json({ error: "Nothing to compact in this session yet" });
+    return;
+  }
+  if (activeRuns.has(thread.id)) {
+    res.status(409).json({ error: "Thread is already running" });
+    return;
+  }
+  const directory = await projectDirectory(thread.projectId);
+  if (!directory) {
+    res.status(400).json({ error: "Project has no directory" });
+    return;
+  }
+
+  const controller = new AbortController();
+  activeRuns.set(thread.id, controller);
+  req.on("close", () => controller.abort());
+  try {
+    await runHarnessStream({
+      harness: "claude",
+      directory,
+      prompt: "/compact",
+      resume: thread.providerSessionId,
+      mode: "build",
+      signal: controller.signal,
+      onEvent: () => {},
+    });
+    const messages = await loadThreadMessages(thread);
+    res.json({ ok: true, messages });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to compact";
+    logger.error("[Threads] compact error", { threadId: thread.id, error: message });
+    res.status(500).json({ error: message });
+  } finally {
+    activeRuns.delete(thread.id);
+  }
+});
+
 router.post("/threads/:id/run", async (req: Request, res: Response) => {
   const thread = await getThread(String(req.params.id));
   if (!thread) {
