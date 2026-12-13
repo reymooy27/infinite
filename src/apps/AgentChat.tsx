@@ -1327,13 +1327,24 @@ export default function AgentChat({
     if (!thread) return;
     harnessSeqRef.current = 0;
     const userId = `harness-user-${Date.now()}`;
+    const outgoingFiles = files.map((f) => ({ name: f.name, mime: f.mime, dataUrl: f.dataUrl }));
     setMessages((prev) => [
       ...prev,
       {
         info: { id: userId, role: "user", time: { created: Date.now() } },
-        parts: [{ id: `${userId}-text`, type: "text", text: prompt }],
+        parts: [
+          ...outgoingFiles.map((f, i) => ({
+            id: `${userId}-f${i}`,
+            type: "file",
+            mime: f.mime,
+            filename: f.name,
+            url: f.dataUrl,
+          })),
+          { id: `${userId}-text`, type: "text", text: prompt },
+        ],
       },
     ]);
+    setFiles([]);
     setHarnessBusy(true);
     const model =
       selectedModel && selectedModel.modelID !== "default"
@@ -1345,7 +1356,12 @@ export default function AgentChat({
       const res = await fetch(threadsApi.runUrl(thread.id), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, ...(model ? { model } : {}), mode }),
+        body: JSON.stringify({
+          prompt,
+          ...(model ? { model } : {}),
+          mode,
+          ...(outgoingFiles.length > 0 ? { attachments: outgoingFiles } : {}),
+        }),
         signal: ctrl.signal,
       });
       if (!res.ok || !res.body) {

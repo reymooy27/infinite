@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { logger } from "../lib/logger.js";
 import { runHarnessStream } from "../lib/harness-run.js";
+import { materializeAttachments, cleanupAttachments } from "../lib/attachments.js";
 import type { HarnessEvent } from "./claude.js";
 import {
   appendThreadEvent,
@@ -134,6 +135,8 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
   }
   const model = typeof req.body?.model === "string" && req.body.model ? req.body.model : undefined;
   const mode = req.body?.mode === "plan" ? "plan" : req.body?.mode === "build" ? "build" : undefined;
+  const attachments = materializeAttachments(req.body?.attachments);
+  const promptWithFiles = attachments.note ? `${attachments.note}${prompt}` : prompt;
 
   const send = (event: HarnessEvent) => {
     if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
@@ -208,7 +211,7 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
     await runHarnessStream({
       harness: thread.harnessId,
       directory,
-      prompt: prompt.trim(),
+      prompt: promptWithFiles,
       model,
       resume: thread.providerSessionId ?? undefined,
       mode,
@@ -222,6 +225,7 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
     send({ type: "error", message });
   } finally {
     activeRuns.delete(thread.id);
+    cleanupAttachments(attachments.dir);
     await persist;
     await updateThread(thread.id, { status: hadError ? "error" : "idle" }).catch(() => {});
     if (!res.writableEnded) {
