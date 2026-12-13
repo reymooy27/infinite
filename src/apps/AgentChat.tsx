@@ -24,7 +24,6 @@ import { api, API_BASE } from "@/lib/api";
 import { threadsApi } from "@/lib/threads";
 import { clip, notify } from "@/lib/notify";
 import {
-  HARNESS_CAPABILITIES,
   HARNESS_LABELS,
   HARNESS_STATIC_MODELS,
   type AgentThread,

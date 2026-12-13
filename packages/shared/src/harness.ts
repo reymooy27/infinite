@@ -137,7 +137,7 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     interrupt: true,
   },
   codex: {
-    persistentSessions: true,
+    persistentSessions: false,
     resume: false,
     planMode: false,
     permissions: false,

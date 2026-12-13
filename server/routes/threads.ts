@@ -132,30 +132,14 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
     res.status(400).json({ error: "prompt is required" });
     return;
   }
-  const directory = await projectDirectory(thread.projectId);
-  if (!directory) {
-    res.status(400).json({ error: "Project has no directory" });
-    return;
-  }
   const model = typeof req.body?.model === "string" && req.body.model ? req.body.model : undefined;
-
-  res.setHeader("content-type", "text/event-stream");
-  res.setHeader("cache-control", "no-cache, no-transform");
-  res.setHeader("x-accel-buffering", "no");
-  res.flushHeaders();
 
   const send = (event: HarnessEvent) => {
     if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
   };
 
-  if (!thread.title || thread.title === "New task") {
-    await updateThread(thread.id, { title: prompt.trim().slice(0, 60) });
-  }
-  await updateThread(thread.id, { status: "running", ...(model ? { modelLabel: model } : {}) });
-  await appendThreadEvent(thread.id, "user", [
-    { id: partId(), type: "text", text: prompt.trim() },
-  ]);
-
+  // Reserve before the first await: no interleaving point between the has()
+  // check above and this set(), so two concurrent POSTs can't both pass.
   const controller = new AbortController();
   activeRuns.set(thread.id, controller);
   req.on("close", () => controller.abort());
@@ -164,32 +148,62 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
   let hadError = false;
   let providerSessionId = thread.providerSessionId;
 
-  const handle = (event: HarnessEvent) => {
-    if (event.type === "error") hadError = true;
-    if (event.type === "session") {
-      if (event.sessionId && event.sessionId !== providerSessionId) {
-        providerSessionId = event.sessionId;
-        persist = persist.then(() =>
-          setProviderSession(thread.id, event.sessionId, model ?? thread.modelLabel),
-        );
-      }
-    }
-    if (event.type === "message") {
-      persist = persist.then(() =>
-        appendThreadEvent(thread.id, event.role, partsFromHarness(event.parts, partId())),
-      );
-    }
-    if (event.type === "error") {
-      persist = persist.then(() =>
-        appendThreadEvent(thread.id, "assistant", [
-          { id: partId(), type: "text", text: event.message },
-        ]),
-      );
-    }
-    send(event);
+  // Catch at construction, not in `finally`: the persist chain can reject while
+  // runHarnessStream is still awaiting, and Node kills the process on an
+  // unhandled rejection. Swallowing here keeps `persist` always-resolving.
+  const track = (fn: () => Promise<void>) => {
+    persist = persist.then(fn).catch((err) => {
+      hadError = true;
+      logger.error("[Threads] persist error", {
+        threadId: thread.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
   };
 
   try {
+    const directory = await projectDirectory(thread.projectId);
+    if (!directory) {
+      res.status(400).json({ error: "Project has no directory" });
+      return;
+    }
+
+    res.setHeader("content-type", "text/event-stream");
+    res.setHeader("cache-control", "no-cache, no-transform");
+    res.setHeader("x-accel-buffering", "no");
+    res.flushHeaders();
+
+    if (!thread.title || thread.title === "New task") {
+      await updateThread(thread.id, { title: prompt.trim().slice(0, 60) });
+    }
+    await updateThread(thread.id, { status: "running", ...(model ? { modelLabel: model } : {}) });
+    await appendThreadEvent(thread.id, "user", [
+      { id: partId(), type: "text", text: prompt.trim() },
+    ]);
+
+    const handle = (event: HarnessEvent) => {
+      if (event.type === "error") hadError = true;
+      if (event.type === "session") {
+        if (event.sessionId && event.sessionId !== providerSessionId) {
+          const sessionId = event.sessionId;
+          providerSessionId = sessionId;
+          track(() => setProviderSession(thread.id, sessionId, model ?? thread.modelLabel));
+        }
+      }
+      if (event.type === "message") {
+        const role = event.role;
+        const parts = partsFromHarness(event.parts, partId());
+        track(() => appendThreadEvent(thread.id, role, parts));
+      }
+      if (event.type === "error") {
+        const message = event.message;
+        track(() =>
+          appendThreadEvent(thread.id, "assistant", [{ id: partId(), type: "text", text: message }]),
+        );
+      }
+      send(event);
+    };
+
     await runHarnessStream({
       harness: thread.harnessId,
       directory,
@@ -207,7 +221,7 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
   } finally {
     activeRuns.delete(thread.id);
     await persist;
-    await updateThread(thread.id, { status: hadError ? "error" : "idle" });
+    await updateThread(thread.id, { status: hadError ? "error" : "idle" }).catch(() => {});
     if (!res.writableEnded) {
       res.write("data: [DONE]\n\n");
       res.end();

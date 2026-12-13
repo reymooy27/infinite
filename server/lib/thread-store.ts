@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { prisma } from "./prisma.js";
 import { listSessions, loadTranscript } from "./opencodeDb.js";
 
@@ -184,14 +185,18 @@ export async function appendThreadEvent(
   role: "user" | "assistant",
   parts: unknown[],
 ): Promise<void> {
-  const agg = await prisma.threadEvent.aggregate({
-    where: { threadId },
-    _max: { seq: true },
-  });
-  const seq = (agg._max.seq ?? 0) + 1;
-  await prisma.threadEvent.create({
-    data: { threadId, seq, role, parts: parts as never },
-  });
+  // seq is computed inside the INSERT: a read-then-write races two appends onto
+  // the same seq and loses one to the (thread_id, seq) unique index.
+  await prisma.$executeRaw`
+    INSERT INTO thread_events (id, thread_id, seq, role, parts)
+    VALUES (
+      ${randomUUID()},
+      ${threadId},
+      (SELECT COALESCE(MAX(seq), 0) + 1 FROM thread_events WHERE thread_id = ${threadId}),
+      ${role},
+      ${JSON.stringify(parts)}
+    )
+  `;
   await prisma.agentThread.update({
     where: { id: threadId },
     data: { updatedAt: new Date() },
@@ -205,7 +210,6 @@ export async function loadThreadMessages(thread: ThreadDto): Promise<ThreadMessa
   const rows = await prisma.threadEvent.findMany({
     where: { threadId: thread.id },
     orderBy: { seq: "asc" },
-    take: 2000,
   });
   return rows.map((row) => ({
     info: {

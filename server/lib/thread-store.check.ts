@@ -35,6 +35,29 @@ assert.equal(messages[0].info.role, "user");
 assert.equal((messages[0].parts[0] as { text: string }).text, "hello");
 assert.equal(messages[1].parts.length, 2);
 
+const raceThread = await createThread({ projectId, harnessId: "claude", title: "race" });
+const results = await Promise.allSettled(
+  Array.from({ length: 8 }, (_, i) =>
+    appendThreadEvent(raceThread.id, "user", [{ id: `r${i}`, type: "text", text: `m${i}` }]),
+  ),
+);
+assert.equal(results.filter((r) => r.status === "fulfilled").length, 8, "all appends succeed");
+const raceMessages = await loadThreadMessages(raceThread);
+assert.equal(raceMessages.length, 8, "all 8 rows stored");
+assert.equal(new Set(raceMessages.map((m) => m.info.id)).size, 8, "distinct ids");
+
+const bigThread = await createThread({ projectId, harnessId: "claude", title: "big" });
+await Promise.all(
+  Array.from({ length: 2100 }, (_, i) =>
+    appendThreadEvent(bigThread.id, "user", [{ id: `b${i}`, type: "text", text: `m${i}` }]),
+  ),
+);
+const bigMessages = await loadThreadMessages(bigThread);
+assert.equal(bigMessages.length, 2100, "no silent truncation");
+
+await deleteThread(raceThread.id);
+await deleteThread(bigThread.id);
+
 await updateThread(thread.id, { title: "renamed", status: "running" });
 const updated = await getThread(thread.id);
 assert.equal(updated?.title, "renamed");
