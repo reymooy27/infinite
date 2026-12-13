@@ -17,6 +17,14 @@ export interface RunHarnessOptions {
   mode?: RunMode;
   signal: AbortSignal;
   onEvent: (event: HarnessEvent) => void;
+  onPermission?: (req: PendingPermission) => void;
+  onResolveReady?: (resolve: (requestId: string, reply: "once" | "always" | "reject") => void) => void;
+}
+
+export interface PendingPermission {
+  requestID: string;
+  label: string;
+  detail: string;
 }
 
 export interface RunHarnessResult {
@@ -24,9 +32,11 @@ export interface RunHarnessResult {
   stderr: string;
 }
 
-function buildArgs(opts: RunHarnessOptions): string[] {
+function buildArgs(opts: RunHarnessOptions, streaming: boolean): string[] {
   if (opts.harness === "claude") {
-    const args = ["-p", opts.prompt, "--output-format", "stream-json", "--verbose"];
+    const args = streaming
+      ? ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+      : ["-p", opts.prompt, "--output-format", "stream-json", "--verbose"];
     if (opts.model) args.push("--model", opts.model);
     if (opts.resume) args.push("--resume", opts.resume);
     if (opts.mode === "plan") args.push("--permission-mode", "plan");
@@ -43,8 +53,22 @@ function buildArgs(opts: RunHarnessOptions): string[] {
   return args;
 }
 
+function permissionDetail(input: unknown): string {
+  if (!input || typeof input !== "object") return "";
+  const i = input as Record<string, unknown>;
+  const pick =
+    (typeof i.command === "string" && i.command) ||
+    (typeof i.file_path === "string" && i.file_path) ||
+    (typeof i.path === "string" && i.path) ||
+    (typeof i.pattern === "string" && i.pattern) ||
+    "";
+  return String(pick).slice(0, 200);
+}
+
 export async function runHarnessStream(opts: RunHarnessOptions): Promise<RunHarnessResult> {
-  const args = buildArgs(opts);
+  const streaming = opts.harness === "claude" && opts.onPermission !== undefined;
+  if (streaming) return runClaudeStreaming(opts);
+  const args = buildArgs(opts, false);
   let threadId = opts.harness === "codex" ? (opts.resume ?? "") : "";
   let buffer = "";
 
@@ -131,6 +155,124 @@ export async function runHarnessStream(opts: RunHarnessOptions): Promise<RunHarn
     proc.on("close", (code) => {
       opts.signal.removeEventListener("abort", onAbort);
       finishWith(code);
+      resolve();
+    });
+  });
+
+  return { exitCode, stderr };
+}
+
+interface PendingPrompt {
+  requestId: string;
+  toolUseID?: string;
+  input: unknown;
+}
+
+// Claude `--input-format stream-json` keeps stdin open and emits
+// `control_request` frames for tool approvals. The SDK answers each with a
+// `control_response`; we surface them to the UI and replay the user's reply.
+async function runClaudeStreaming(opts: RunHarnessOptions): Promise<RunHarnessResult> {
+  const args = buildArgs(opts, true);
+  const pending = new Map<string, PendingPrompt>();
+  let buffer = "";
+  let stderr = "";
+  let exitCode: number | null = null;
+
+  const emit = (event: HarnessEvent | null) => {
+    if (event) opts.onEvent(event);
+  };
+
+  const proc = spawn(opts.harness, args, {
+    cwd: opts.directory,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+
+  const write = (frame: unknown) => {
+    try {
+      proc.stdin.write(JSON.stringify(frame) + "\n");
+    } catch {
+      return;
+    }
+  };
+
+  const answer = (requestId: string, reply: "once" | "always" | "reject") => {
+    const req = pending.get(requestId);
+    if (!req) return;
+    pending.delete(requestId);
+    const inner =
+      reply === "reject"
+        ? { behavior: "deny", message: "User denied this action", toolUseID: req.toolUseID }
+        : { behavior: "allow", toolUseID: req.toolUseID, updatedInput: req.input };
+    write({
+      type: "control_response",
+      response: { subtype: "success", request_id: requestId, response: inner },
+    });
+  };
+  opts.onResolveReady?.(answer);
+
+  const feed = (line: string) => {
+    let raw: Record<string, unknown>;
+    try {
+      raw = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    if (raw.type === "control_request") {
+      const requestId = String(raw.request_id ?? "");
+      const req = (raw.request ?? {}) as Record<string, unknown>;
+      if (!requestId || req.subtype !== "can_use_tool") return;
+      const label = String(req.tool_name ?? "tool");
+      const toolUseID = typeof req.tool_use_id === "string" ? req.tool_use_id : undefined;
+      pending.set(requestId, { requestId, toolUseID, input: req.input });
+      opts.onPermission?.({ requestID: requestId, label, detail: permissionDetail(req.input) });
+      return;
+    }
+    if (raw.type === "control_cancel_request") {
+      pending.delete(String(raw.request_id ?? ""));
+      return;
+    }
+    emit(normalizeClaudeEvent(raw));
+  };
+
+  proc.stdin.write(
+    JSON.stringify({
+      type: "user",
+      message: { role: "user", content: opts.prompt },
+      parent_tool_use_id: null,
+    }) + "\n",
+  );
+
+  const onAbort = () => {
+    if (proc.exitCode === null) proc.kill("SIGTERM");
+  };
+  if (opts.signal.aborted) onAbort();
+  else opts.signal.addEventListener("abort", onAbort, { once: true });
+
+  await new Promise<void>((resolve) => {
+    proc.stdout.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString();
+      let nl: number;
+      while ((nl = buffer.indexOf("\n")) !== -1) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (line) feed(line);
+      }
+    });
+    proc.stderr.on("data", (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString()).slice(-1000);
+    });
+    proc.on("error", (err) => {
+      const message = err.message.includes("ENOENT")
+        ? "claude CLI not found on PATH"
+        : err.message;
+      logger.error("[claude] streaming spawn error", { error: message });
+      opts.onEvent({ type: "error", message });
+      resolve();
+    });
+    proc.on("close", (code) => {
+      opts.signal.removeEventListener("abort", onAbort);
+      exitCode = code;
+      if (code !== 0 && stderr.trim()) opts.onEvent({ type: "error", message: stderr.trim() });
       resolve();
     });
   });

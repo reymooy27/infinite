@@ -151,7 +151,7 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     persistentSessions: true,
     resume: true,
     planMode: true,
-    permissions: false,
+    permissions: true,
     questions: true,
     compact: false,
     attachments: true,

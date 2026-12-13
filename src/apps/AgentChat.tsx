@@ -1722,11 +1722,16 @@ export default function AgentChat({
     setAttentionFor(req.sessionID, null);
     if (!isOpencode) {
       harnessPermissionRef.current = null;
-      if (reply === "reject") {
-        setNotice("Izin ditolak.");
+      const threadId = activeThreadId;
+      if (!threadId) {
+        setNotice(reply === "reject" ? "Izin ditolak." : "Tidak ada sesi aktif.");
         return;
       }
-      await sendHarness(`Permission granted for ${req.label}. Continue.`);
+      try {
+        await threadsApi.replyPermission(threadId, req.requestID, reply);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to reply");
+      }
       return;
     }
     const ctrl = track(new AbortController());

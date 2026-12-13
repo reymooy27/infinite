@@ -19,6 +19,10 @@ import {
 
 const HARNESSES = new Set(["opencode", "claude", "codex"]);
 const activeRuns = new Map<string, AbortController>();
+const permissionResolvers = new Map<
+  string,
+  (requestId: string, reply: "once" | "always" | "reject") => void
+>();
 
 function asHarness(value: unknown): "opencode" | "claude" | "codex" | null {
   return typeof value === "string" && HARNESSES.has(value)
@@ -112,6 +116,20 @@ router.post("/threads/:id/interrupt", (req: Request, res: Response) => {
   const controller = activeRuns.get(id);
   controller?.abort();
   res.json({ ok: Boolean(controller) });
+});
+
+router.post("/threads/:id/permission/:requestId", (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const requestId = String(req.params.requestId);
+  const resolve = permissionResolvers.get(id);
+  if (!resolve) {
+    res.status(409).json({ error: "No active run for this thread" });
+    return;
+  }
+  const reply = req.body?.reply;
+  const normalized = reply === "always" ? "always" : reply === "reject" ? "reject" : "once";
+  resolve(requestId, normalized);
+  res.json({ ok: true });
 });
 
 router.post("/threads/:id/run", async (req: Request, res: Response) => {
@@ -208,6 +226,9 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
       send(event);
     };
 
+    const bridge: { resolve?: (requestId: string, reply: "once" | "always" | "reject") => void } = {};
+    permissionResolvers.set(thread.id, (requestId, reply) => bridge.resolve?.(requestId, reply));
+
     await runHarnessStream({
       harness: thread.harnessId,
       directory,
@@ -217,6 +238,18 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
       mode,
       signal: controller.signal,
       onEvent: handle,
+      onPermission: (perm) => {
+        send({
+          type: "permission",
+          sessionId: providerSessionId ?? thread.id,
+          requestID: perm.requestID,
+          label: perm.label,
+          detail: perm.detail,
+        });
+      },
+      onResolveReady: (resolve) => {
+        bridge.resolve = resolve;
+      },
     });
   } catch (err) {
     hadError = true;
@@ -225,6 +258,7 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
     send({ type: "error", message });
   } finally {
     activeRuns.delete(thread.id);
+    permissionResolvers.delete(thread.id);
     cleanupAttachments(attachments.dir);
     await persist;
     await updateThread(thread.id, { status: hadError ? "error" : "idle" }).catch(() => {});

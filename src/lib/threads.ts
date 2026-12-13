@@ -19,5 +19,10 @@ export const threadsApi = {
     api.delete<{ ok: boolean }>(`/api/threads/${enc(threadId)}`),
   interrupt: (threadId: string) =>
     api.post<{ ok: boolean }>(`/api/threads/${enc(threadId)}/interrupt`),
+  replyPermission: (threadId: string, requestId: string, reply: "once" | "always" | "reject") =>
+    api.post<{ ok: boolean }>(
+      `/api/threads/${enc(threadId)}/permission/${enc(requestId)}`,
+      { reply },
+    ),
   runUrl: (threadId: string) => `${API_BASE}/api/threads/${enc(threadId)}/run`,
 };
