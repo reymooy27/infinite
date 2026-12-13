@@ -123,7 +123,6 @@ export function ModelSheet({
               onPress={() => {
                 if (h === harness) return;
                 onSelectHarness(h);
-                onClose();
               }}
               accessibilityRole="button"
               accessibilityState={{ selected: harness === h }}

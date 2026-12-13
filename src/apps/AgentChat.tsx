@@ -306,9 +306,18 @@ export default function AgentChat({
   const [threads, setThreads] = useState<AgentThread[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  // Harness/model picked in the picker is a composer draft: it does not switch
+  // the live harness until the next message is sent (t3code control-plane flow).
+  const [draftHarness, setDraftHarness] = useState<HarnessId>(harness);
+  const [draftModel, setDraftModel] = useState<OcModel | null>(null);
+  const draftPending = draftHarness !== harness;
 
   const harnessAbortRef = useRef<AbortController | null>(null);
   const openingThreadRef = useRef(false);
+  const pendingSendRef = useRef(false);
+  const sendRef = useRef<(() => void) | null>(null);
+  const draftModelRef = useRef<OcModel | null>(null);
+  draftModelRef.current = draftModel;
   const harnessSeqRef = useRef(0);
   const harnessQuestionRef = useRef<OcQuestion | null>(null);
   const harnessPermissionRef = useRef<OcPermission | null>(null);
@@ -740,6 +749,8 @@ export default function AgentChat({
     setHarnessBusy(false);
     if (openingThreadRef.current) {
       openingThreadRef.current = false;
+      setDraftHarness(harness);
+      setDraftModel(null);
       return;
     }
     setError(null);
@@ -750,20 +761,29 @@ export default function AgentChat({
     if (isOpencode) {
       setActiveThreadId(null);
       setTodos([]);
+      const draft = draftModelRef.current;
+      setSelectedModel(draft && draft.harnessId === "opencode" ? draft : null);
+      setSelectedVariant(undefined);
       if (projectIdRef.current && activeSessionIdRef.current) {
         void fetchMessages(projectIdRef.current, activeSessionIdRef.current);
       }
+      setDraftHarness(harness);
+      setDraftModel(null);
       return;
     }
     const list = HARNESS_STATIC_MODELS[harness];
     const saved = getHarnessModel(harness);
+    const draft = draftModelRef.current;
     setSelectedModel(
-      (saved && list.find((m) => m.label === saved.label)) ||
+      (draft && draft.harnessId === harness ? draft : null) ||
+        (saved && list.find((m) => m.label === saved.label)) ||
         list.find((m) => m.isDefault) ||
         list[0] ||
         null,
     );
     setSelectedVariant(undefined);
+    setDraftHarness(harness);
+    setDraftModel(null);
     const keep = activeThreadId ? threads.find((t) => t.id === activeThreadId) : undefined;
     const current = keep && keep.harnessId === harness ? keep : threads.find((t) => t.harnessId === harness);
     if (current) {
@@ -776,6 +796,14 @@ export default function AgentChat({
       setTodos([]);
     }
   }, [harness, isOpencode, fetchMessages]);
+
+  useEffect(() => {
+    if (!pendingSendRef.current || harness !== draftHarness) return;
+    if (selectedModel && selectedModel.harnessId !== harness) return;
+    pendingSendRef.current = false;
+    const id = setTimeout(() => sendRef.current?.(), 0);
+    return () => clearTimeout(id);
+  }, [harness, draftHarness, selectedModel]);
 
   // Pre-select the user's last model for this project, falling back to
   // opencode's configured default so the chip is never blank on a new session
@@ -1296,8 +1324,17 @@ export default function AgentChat({
   };
 
   const handleSelectHarness = (next: HarnessId) => {
-    if (next === harness) return;
-    onSelectHarness?.(next);
+    if (next === harness) {
+      if (draftHarness !== harness) setDraftHarness(harness);
+      return;
+    }
+    setDraftHarness(next);
+    setDraftModel(null);
+  };
+
+  const commitDraftHarness = () => {
+    if (draftHarness === harness) return;
+    onSelectHarness?.(draftHarness);
   };
 
   const ensureHarnessThread = async (): Promise<AgentThread | null> => {
@@ -1428,6 +1465,8 @@ export default function AgentChat({
   const openThread = async (thread: AgentThread) => {
     setShowSessionPicker(false);
     setActiveThreadId(thread.id);
+    setDraftHarness(thread.harnessId);
+    setDraftModel(null);
     setError(null);
     setNotice(null);
     setTodos([]);
@@ -1524,6 +1563,11 @@ export default function AgentChat({
   const send = async () => {
     const text = input.trim();
     if ((!text && files.length === 0) || !projectId) return;
+    if (draftHarness !== harness) {
+      pendingSendRef.current = true;
+      commitDraftHarness();
+      return;
+    }
     if (isOpencode) {
       if (!running && starting) return;
       if (!running && !(await startServer())) return;
@@ -1666,6 +1710,7 @@ export default function AgentChat({
       if (sameSession()) void fetchMessages(projectId, sid);
     }
   };
+  sendRef.current = send;
 
   const compact = async () => {
     if (activeCompacting) return;
@@ -2368,7 +2413,13 @@ export default function AgentChat({
                     setShowPicker(true);
                   }}
                   className="flex h-9 shrink-0 items-center gap-1 rounded-xl px-2 font-mono text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 cursor-pointer"
-                  title={selectedModel ? `Model: ${selectedModel.label}` : "Select model"}
+                  title={
+                    draftPending
+                      ? `Next message → ${HARNESS_LABELS[draftHarness]}${draftModel ? ` · ${draftModel.label}` : ""}`
+                      : selectedModel
+                        ? `Model: ${selectedModel.label}`
+                        : "Select model"
+                  }
                 >
                   {modelsLoading ? (
                     <Loader2 size={13} className="shrink-0 animate-spin" />
@@ -2376,11 +2427,13 @@ export default function AgentChat({
                     <Cpu size={13} className="shrink-0" />
                   )}
                   <span className="hidden max-w-28 truncate sm:inline">
-                    {selectedModel
-                      ? selectedModel.name || selectedModel.label
-                      : modelsLoading
-                        ? "loading..."
-                        : "model"}
+                    {draftPending
+                      ? `${HARNESS_LABELS[draftHarness]} →`
+                      : selectedModel
+                        ? selectedModel.name || selectedModel.label
+                        : modelsLoading
+                          ? "loading..."
+                          : "model"}
                   </span>
                 </button>
                 <textarea
@@ -2497,10 +2550,10 @@ export default function AgentChat({
 
       {showPicker && (
         <ModelPicker
-          models={catalogModels}
-          selected={selectedModel}
-          selectedVariant={activeVariant}
-          harness={harness}
+          models={draftHarness === "opencode" ? models : HARNESS_STATIC_MODELS[draftHarness]}
+          selected={draftPending ? draftModel : selectedModel}
+          selectedVariant={draftPending ? undefined : activeVariant}
+          harness={draftHarness}
           onSelectHarness={handleSelectHarness}
           onSelectVariant={(variant) => {
             setSelectedVariant(variant);
@@ -2508,9 +2561,17 @@ export default function AgentChat({
             setNotice(variant ? `Variant → ${variant}` : "Variant → default");
           }}
           onSelect={(m) => {
+            markModelUsed(m.label);
+            if (m.harnessId !== harness) {
+              setDraftModel(m);
+              setDraftHarness(m.harnessId);
+              setNotice(`Next message: ${HARNESS_LABELS[m.harnessId]} · ${m.label}`);
+              return;
+            }
+            setDraftHarness(harness);
+            setDraftModel(null);
             setSelectedModel(m);
             setSelectedVariant(undefined);
-            markModelUsed(m.label);
             rememberModel(m.label);
             setNotice(`Model → ${m.label}`);
           }}

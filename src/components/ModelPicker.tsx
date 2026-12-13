@@ -125,7 +125,6 @@ export default function ModelPicker({
                 onClick={() => {
                   if (h === harness) return;
                   onSelectHarness(h);
-                  onClose();
                 }}
                 className={`rounded-md px-2 py-0.5 text-[11px] transition-colors cursor-pointer ${
                   harness === h

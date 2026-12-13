@@ -22,6 +22,7 @@ import {
   type OcMessageEntry,
   type OcModel,
   type OcTodo,
+  type OcFilePart,
 } from "@/agent/opencode";
 import { clearBusySince, markBusySince, useBusySince } from "@/agent/busySince";
 import { PermissionBar, QuestionBar } from "@/agent/Panels";
@@ -82,6 +83,8 @@ function PlanBar({ todos }: { todos: OcTodo[] }) {
 export default function AgentScreen() {
   const router = useRouter();
   const [harness, setHarness] = useState<HarnessId>("opencode");
+  const [draftHarness, setDraftHarness] = useState<HarnessId>("opencode");
+  const [draftModel, setDraftModel] = useState<HarnessModel | null>(null);
   const [headerHeight, setHeaderHeight] = useState(0);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const project = useAppStore(
@@ -107,6 +110,10 @@ export default function AgentScreen() {
       setHarnessModelState(null);
       return;
     }
+    if (draftModel && draftModel.harnessId === harness) {
+      setHarnessModelState(draftModel);
+      return;
+    }
     let live = true;
     const list = HARNESS_STATIC_MODELS[harness];
     void getHarnessModel(harness).then((saved) => {
@@ -121,7 +128,7 @@ export default function AgentScreen() {
     return () => {
       live = false;
     };
-  }, [harness, isOpencode]);
+  }, [harness, isOpencode, draftModel]);
 
   useEffect(() => {
     if (!isOpencode) return;
@@ -139,15 +146,19 @@ export default function AgentScreen() {
   const listRef = useRef<FlatList<OcMessageEntry>>(null);
   const atBottomRef = useRef(true);
   const snackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSendRef = useRef<{ text: string; parts: OcFilePart[] } | null>(null);
   const activeThread = threadsState.threads.find((t) => t.id === threadsState.activeId) ?? null;
   const shownMessages = isOpencode ? agent.messages : threadsState.messages;
   const shownBusy = isOpencode ? agent.activeBusy : threadsState.busy;
   const shownError = isOpencode ? agent.error : threadsState.error;
-  const shownModelLabel = isOpencode
-    ? agent.selectedModel?.name ||
-      agent.selectedModel?.modelID ||
-      (agent.modelsLoading ? "loading…" : "model")
-    : harnessModel?.name || harnessModel?.modelID || "model";
+  const shownModelLabel =
+    draftHarness !== harness
+      ? `${HARNESS_LABELS[draftHarness]} →`
+      : isOpencode
+        ? agent.selectedModel?.name ||
+          agent.selectedModel?.modelID ||
+          (agent.modelsLoading ? "loading…" : "model")
+        : harnessModel?.name || harnessModel?.modelID || "model";
   const threadData = useMemo(() => [...shownMessages].reverse(), [shownMessages]);
 
   const flash = (message: string) => {
@@ -261,6 +272,56 @@ export default function AgentScreen() {
     void markModelUsed(m.label);
     flash(`Model: ${m.name || m.modelID}`);
   };
+
+  const selectHarnessDraft = (h: HarnessId) => {
+    if (h === harness) {
+      setDraftHarness(harness);
+      return;
+    }
+    setDraftHarness(h);
+    setDraftModel(null);
+  };
+
+  const resolvedHarnessModel =
+    draftModel?.harnessId === harness
+      ? draftModel
+      : harnessModel?.harnessId === harness
+        ? harnessModel
+        : null;
+
+  const deliver = (text: string, parts: OcFilePart[]) => {
+    scrollToLatest();
+    if (isOpencode) {
+      void agent.send(text, parts);
+      return;
+    }
+    void (async () => {
+      const thread =
+        activeThread && activeThread.harnessId === harness
+          ? activeThread
+          : await threadsState.create(harness, resolvedHarnessModel?.label ?? null);
+      if (thread) {
+        threadsState.run(thread.id, text, resolvedHarnessModel?.modelID ?? null);
+      }
+    })();
+  };
+
+  const send = (text: string, parts: OcFilePart[]) => {
+    if (draftHarness !== harness) {
+      pendingSendRef.current = { text, parts };
+      setHarness(draftHarness);
+      return;
+    }
+    deliver(text, parts);
+  };
+
+  useEffect(() => {
+    if (!pendingSendRef.current || harness !== draftHarness) return;
+    if (!isOpencode && !resolvedHarnessModel) return;
+    const pending = pendingSendRef.current;
+    pendingSendRef.current = null;
+    deliver(pending.text, pending.parts);
+  }, [harness, draftHarness, isOpencode, resolvedHarnessModel]);
 
   const newThread = async () => {
     if (isOpencode) {
@@ -520,22 +581,7 @@ export default function AgentScreen() {
           compacting={isOpencode ? agent.activeCompacting : false}
           context={isOpencode ? agent.context : null}
           onCompact={() => void agent.compact()}
-          onSend={(text, parts) => {
-            scrollToLatest();
-            if (isOpencode) {
-              void agent.send(text, parts);
-              return;
-            }
-            void (async () => {
-              const thread =
-                activeThread && activeThread.harnessId === harness
-                  ? activeThread
-                  : await threadsState.create(harness, harnessModel?.label ?? null);
-              if (thread) {
-                threadsState.run(thread.id, text, harnessModel?.modelID ?? null);
-              }
-            })();
-          }}
+          onSend={(text, parts) => send(text, parts)}
           onStop={() => {
             if (isOpencode) void agent.stop();
             else threadsState.stop();
@@ -574,10 +620,14 @@ export default function AgentScreen() {
           if (!thread) return;
           if (thread.harnessId === "opencode" && thread.providerSessionId) {
             setHarness("opencode");
+            setDraftHarness("opencode");
+            setDraftModel(null);
             agent.selectSession(thread.providerSessionId);
             return;
           }
           setHarness(thread.harnessId);
+          setDraftHarness(thread.harnessId);
+          setDraftModel(null);
           const list = HARNESS_STATIC_MODELS[thread.harnessId];
           const match = thread.modelLabel
             ? list.find(
@@ -600,16 +650,31 @@ export default function AgentScreen() {
       <ModelSheet
         visible={modelOpen}
         onClose={() => setModelOpen(false)}
-        models={isOpencode ? agent.models : HARNESS_STATIC_MODELS[harness]}
-        loading={isOpencode ? agent.modelsLoading : false}
-        selected={isOpencode ? agent.selectedModel : harnessModel}
+        models={
+          draftHarness === "opencode"
+            ? agent.models
+            : HARNESS_STATIC_MODELS[draftHarness]
+        }
+        loading={draftHarness === "opencode" ? agent.modelsLoading : false}
+        selected={
+          draftHarness === harness && draftHarness === "opencode"
+            ? agent.selectedModel
+            : draftHarness === harness
+              ? harnessModel
+              : draftModel
+        }
         selectedVariant={isOpencode ? agent.selectedVariant : undefined}
-        harness={harness}
-        onSelectHarness={(h) => {
-          setHarness(h);
-          threadsState.clear();
-        }}
+        harness={draftHarness}
+        onSelectHarness={selectHarnessDraft}
         onSelect={(m) => {
+          if (m.harnessId !== harness) {
+            setDraftModel(m);
+            setDraftHarness(m.harnessId);
+            flash(`Next message: ${HARNESS_LABELS[m.harnessId]} ${m.name || m.modelID}`);
+            return;
+          }
+          setDraftHarness(harness);
+          setDraftModel(null);
           if (isOpencode) {
             chooseModel(m);
           } else {
