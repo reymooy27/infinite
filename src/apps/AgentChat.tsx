@@ -1155,19 +1155,21 @@ export default function AgentChat({
     return () => clearInterval(t);
   }, [isOpencode, projectId, harnessBusy, threads, fetchThreads]);
 
-  // Auto-scroll unless the user scrolled up. The ResizeObserver covers the
-  // case where messages resolve while the container has no size yet (window
-  // opening/animating) — scroll lands at 0 then, so re-apply once it resizes.
+  // Always follow new input/output like the mobile client. The ResizeObserver
+  // covers the case where messages resolve while the container has no size yet
+  // (window opening/animating) — scroll lands at 0 then, so re-apply on resize.
   useEffect(() => {
     const el = scrollRef.current;
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    stickRef.current = true;
+    el.scrollTop = el.scrollHeight;
   }, [messages, sending]);
 
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
-      if (stickRef.current) el.scrollTop = el.scrollHeight;
+      el.scrollTop = el.scrollHeight;
     });
     ro.observe(el);
     return () => ro.disconnect();
