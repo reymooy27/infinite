@@ -14,7 +14,6 @@ import {
   MessageSquarePlus,
   Mic,
   Minimize2,
-  Play,
   Plus,
   Shield,
   Square,
@@ -2157,29 +2156,11 @@ export default function AgentChat({
                 <Loader2 size={14} className="animate-spin" /> Checking server…
               </div>
             ) : !threadReady ? (
-              isOpencode && !running ? (
-                <div className="flex h-full flex-col items-center justify-center gap-3 text-neutral-500">
-                  <p className="text-sm">OpenCode is not running.</p>
-                  <button
-                    onClick={() => void startServer()}
-                    disabled={starting}
-                    className="flex items-center gap-2 rounded-lg bg-neutral-100 px-3.5 py-2 text-sm font-medium text-neutral-950 transition-colors hover:bg-white disabled:cursor-wait disabled:opacity-60 cursor-pointer"
-                  >
-                    {starting ? (
-                      <Loader2 size={15} className="animate-spin" />
-                    ) : (
-                      <Play size={15} />
-                    )}
-                    {starting ? "Starting…" : "Start OpenCode"}
-                  </button>
-                </div>
-              ) : (
-                <div className="flex h-full items-center justify-center text-sm text-neutral-500">
-                  {running
-                    ? "New session — type a message below to start."
-                    : "Pick a session to review, or type to start."}
-                </div>
-              )
+              <div className="flex h-full items-center justify-center text-sm text-neutral-500">
+                {running
+                  ? "New session — type a message below to start."
+                  : "New session — type a message below to start it."}
+              </div>
             ) : showDiff ? (
               <SessionDiff
                 diffs={sessionDiffs}
