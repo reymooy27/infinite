@@ -14,6 +14,7 @@ import {
   MessageSquarePlus,
   Mic,
   Minimize2,
+  Play,
   Plus,
   Shield,
   Square,
@@ -78,6 +79,8 @@ import {
   getHarnessModel,
   setSelectedModel as persistModel,
   setHarnessModel,
+  getCachedCatalog,
+  setCachedCatalog,
 } from "@/lib/modelPrefs";
 import type { Project } from "@/types";
 
@@ -719,10 +722,12 @@ export default function AgentChat({
             signal: ctrl2.signal,
           }).catch(() => ({}) as { model?: string }),
         ]);
-        setModels(buildModelCatalog(catalog));
+        const built = buildModelCatalog(catalog);
+        setModels(built);
+        if (built.length > 0) setCachedCatalog(built);
         setConfigDefault(typeof cfg?.model === "string" ? cfg.model : null);
       } catch {
-        setModels([]);
+        setModels(getCachedCatalog());
         setConfigDefault(null);
       } finally {
         controllersRef.current.delete(ctrl2);
@@ -735,15 +740,16 @@ export default function AgentChat({
   const openModelPicker = useCallback(async () => {
     setShowPicker(true);
     if (!projectId) return;
-    if (!running && !(await startServer())) return;
-    if (models.length === 0) void loadCatalog(projectId);
+    if (running && models.length === 0) void loadCatalog(projectId);
+    if (!running && models.length === 0) void startServer();
   }, [projectId, running, startServer, models.length, loadCatalog]);
 
-  // Load slash commands + model catalog whenever the server is up.
+  // Load slash commands + model catalog whenever the server is up. While it is
+  // down the picker falls back to the last cached catalog so it stays usable.
   useEffect(() => {
     if (!projectId || !running || !isOpencode) {
       setCommands([]);
-      if (isOpencode) setModels([]);
+      if (isOpencode) setModels(getCachedCatalog());
       if (isOpencode) setConfigDefault(null);
       if (isOpencode) setModelsLoading(false);
       return;
@@ -2063,7 +2069,7 @@ export default function AgentChat({
           </button>
           <button
             onClick={() => void newThread()}
-            disabled={isOpencode && (!running || creatingSession)}
+            disabled={isOpencode && creatingSession}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-neutral-800 bg-neutral-900 text-neutral-200 hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
             title="New session"
           >
@@ -2103,7 +2109,7 @@ export default function AgentChat({
             </button>
             <button
             onClick={() => void newThread()}
-              disabled={isOpencode && (!running || creatingSession)}
+              disabled={isOpencode && creatingSession}
               className="rounded p-1 text-neutral-500 transition-colors hover:bg-neutral-800 hover:text-white disabled:opacity-40 cursor-pointer"
               title="New session"
             >
@@ -2151,11 +2157,29 @@ export default function AgentChat({
                 <Loader2 size={14} className="animate-spin" /> Checking server…
               </div>
             ) : !threadReady ? (
-              <div className="flex h-full items-center justify-center text-sm text-neutral-500">
-                {running
-                  ? "New session — type a message below to start."
-                  : "Pick a session to review, or type to start."}
-              </div>
+              isOpencode && !running ? (
+                <div className="flex h-full flex-col items-center justify-center gap-3 text-neutral-500">
+                  <p className="text-sm">OpenCode is not running.</p>
+                  <button
+                    onClick={() => void startServer()}
+                    disabled={starting}
+                    className="flex items-center gap-2 rounded-lg bg-neutral-100 px-3.5 py-2 text-sm font-medium text-neutral-950 transition-colors hover:bg-white disabled:cursor-wait disabled:opacity-60 cursor-pointer"
+                  >
+                    {starting ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <Play size={15} />
+                    )}
+                    {starting ? "Starting…" : "Start OpenCode"}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex h-full items-center justify-center text-sm text-neutral-500">
+                  {running
+                    ? "New session — type a message below to start."
+                    : "Pick a session to review, or type to start."}
+                </div>
+              )
             ) : showDiff ? (
               <SessionDiff
                 diffs={sessionDiffs}

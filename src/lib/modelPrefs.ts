@@ -1,7 +1,11 @@
+import type { HarnessModel } from "@infinite/shared";
+
 // Per-user model preferences for the OpenCode model picker.
 // Bookmarks and last-used timestamps live in localStorage, keyed by model label.
 const STORAGE_KEY = "infinite.model-prefs";
+const CATALOG_KEY = "infinite.model-catalog";
 const MAX_LAST_USED = 100;
+const MAX_CACHED_MODELS = 500;
 
 interface SelectedModel {
   label: string;
@@ -44,6 +48,29 @@ function save() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(cache ?? {}));
   } catch {
     /* quota or privacy mode — preferences stay in memory */
+  }
+}
+
+// Last known OpenCode model catalog, persisted so the picker still works while
+// the server is stopped (it is refreshed whenever a live catalog loads).
+export function getCachedCatalog(): HarnessModel[] {
+  try {
+    const raw = localStorage.getItem(CATALOG_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    return Array.isArray(parsed) ? (parsed as HarnessModel[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setCachedCatalog(models: HarnessModel[]) {
+  try {
+    localStorage.setItem(
+      CATALOG_KEY,
+      JSON.stringify(models.slice(0, MAX_CACHED_MODELS)),
+    );
+  } catch {
+    /* quota or privacy mode — cache stays in memory for this session */
   }
 }
 
