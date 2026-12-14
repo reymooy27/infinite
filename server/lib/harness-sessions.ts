@@ -29,6 +29,28 @@ function safeStat(file: string): fs.Stats | null {
   }
 }
 
+// Cache key must include mtime+size or unchanged files serve stale summaries.
+interface SummaryCacheEntry {
+  mtimeMs: number;
+  size: number;
+  summary: Omit<DiskSessionSummary, "filePath"> | null;
+}
+const summaryCache = new Map<string, SummaryCacheEntry>();
+
+function summarizeCached(
+  file: string,
+  kind: "claude" | "codex",
+): Omit<DiskSessionSummary, "filePath"> | null {
+  const stat = safeStat(file);
+  if (!stat || !stat.isFile()) return null;
+  const hit = summaryCache.get(file);
+  if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit.summary;
+  const summary =
+    kind === "claude" ? summarizeClaudeFile(file) : summarizeCodexFile(file);
+  summaryCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, summary });
+  return summary;
+}
+
 function readLines(file: string): Record<string, unknown>[] {
   let raw: string;
   try {
@@ -143,9 +165,7 @@ export function listClaudeSessions(directory: string, limit = 200): DiskSessionS
   for (const name of entries) {
     if (!name.endsWith(".jsonl")) continue;
     const file = path.join(root, name);
-    const stat = safeStat(file);
-    if (!stat || !stat.isFile()) continue;
-    const summary = summarizeClaudeFile(file);
+    const summary = summarizeCached(file, "claude");
     if (!summary) continue;
     // Directory from the record wins; fall back to the requested directory.
     if (summary.directory && normalizeDir(summary.directory) !== target) continue;
@@ -249,7 +269,7 @@ export function listCodexSessions(directory: string, limit = 200): DiskSessionSu
     .sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs);
   for (const { f } of withStat) {
     if (out.length >= limit) break;
-    const summary = summarizeCodexFile(f);
+    const summary = summarizeCached(f, "codex");
     if (!summary) continue;
     if (summary.directory && normalizeDir(summary.directory) !== target) continue;
     out.push({ ...summary, directory: summary.directory ?? target, filePath: f });

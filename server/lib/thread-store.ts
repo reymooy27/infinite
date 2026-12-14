@@ -179,12 +179,19 @@ async function importDiskHarnessThreads(
   }
 }
 
+const IMPORT_TTL_MS = 15_000;
+const lastImport = new Map<string, number>();
+
 export async function listThreads(projectId: string): Promise<ThreadDto[]> {
-  await Promise.all([
-    importOpencodeThreads(projectId),
-    importDiskHarnessThreads(projectId, "claude"),
-    importDiskHarnessThreads(projectId, "codex"),
-  ]);
+  const now = Date.now();
+  if (now - (lastImport.get(projectId) ?? 0) >= IMPORT_TTL_MS) {
+    lastImport.set(projectId, now);
+    await Promise.all([
+      importOpencodeThreads(projectId),
+      importDiskHarnessThreads(projectId, "claude"),
+      importDiskHarnessThreads(projectId, "codex"),
+    ]);
+  }
   const rows = await prisma.agentThread.findMany({
     where: { projectId, userId: "local-user" },
     orderBy: { updatedAt: "desc" },
