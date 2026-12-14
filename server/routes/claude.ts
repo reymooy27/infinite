@@ -3,6 +3,7 @@ import { spawn } from "child_process";
 import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
 import { hostdConfigured, hostdExec, HOSTD_UNREACHABLE } from "../lib/hostd.js";
+import { resolveHarnessBin } from "../lib/harness-bin.js";
 
 const LOCAL_USER_ID = "local-user";
 const PERMISSION_MODES = new Set(["default", "acceptEdits", "bypassPermissions", "plan"]);
@@ -166,6 +167,11 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
     if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
   };
 
+  const heartbeat = setInterval(() => {
+    if (!res.writableEnded) res.write(": ping\n\n");
+  }, 15_000);
+  res.on("close", () => clearInterval(heartbeat));
+
   let closed = false;
   const finish = () => {
     if (closed) return;
@@ -229,7 +235,7 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
     return;
   }
 
-  const proc = spawn("claude", args, {
+  const proc = spawn(resolveHarnessBin("claude"), args, {
     cwd: project.directory,
     stdio: ["ignore", "pipe", "pipe"],
   });

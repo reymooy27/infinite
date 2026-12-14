@@ -214,6 +214,16 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
     if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
   };
 
+  // A claude turn can go silent for long stretches while it thinks, so nothing
+  // is written between events and the proxy/transport buffers the response —
+  // the UI looks stale until a hard refresh. A comment heartbeat keeps bytes
+  // flowing; the client only parses `data:` lines, so it ignores these.
+  const heartbeat = setInterval(() => {
+    if (!res.writableEnded) res.write(": ping\n\n");
+  }, 15_000);
+  const stopHeartbeat = () => clearInterval(heartbeat);
+  res.on("close", stopHeartbeat);
+
   // Reserve before the first await: no interleaving point between the has()
   // check above and this set(), so two concurrent POSTs can't both pass.
   const controller = new AbortController();
