@@ -91,23 +91,35 @@ async function importOpencodeThreads(projectId: string): Promise<void> {
   if (sessions.length === 0) return;
   const existing = await prisma.agentThread.findMany({
     where: { projectId, harnessId: "opencode" },
-    select: { providerSessionId: true },
+    select: { id: true, providerSessionId: true, title: true },
   });
-  const known = new Set(existing.map((row) => row.providerSessionId));
+  const known = new Map(existing.map((row) => [row.providerSessionId, row]));
   const missing = sessions.filter((session) => !known.has(session.id));
-  if (missing.length === 0) return;
-  try {
-    await prisma.agentThread.createMany({
-      data: missing.map((session) => ({
-        projectId,
-        harnessId: "opencode",
-        providerSessionId: session.id,
-        title: session.title ?? "Untitled",
-        modelLabel: session.model ?? null,
-      })),
-    });
-  } catch {
-    // a concurrent import already inserted one of these sessions
+  if (missing.length > 0) {
+    try {
+      await prisma.agentThread.createMany({
+        data: missing.map((session) => ({
+          projectId,
+          harnessId: "opencode",
+          providerSessionId: session.id,
+          title: session.title ?? "Untitled",
+          modelLabel: session.model ?? null,
+        })),
+      });
+    } catch {
+      // a concurrent import already inserted one of these sessions
+    }
+  }
+  const stale = sessions
+    .map((session) => ({ session, row: known.get(session.id) }))
+    .filter(
+      (x): x is { session: (typeof sessions)[number]; row: NonNullable<typeof x.row> } =>
+        !!x.row && !!x.session.title && x.row.title !== x.session.title,
+    );
+  for (const { session, row } of stale) {
+    await prisma.agentThread
+      .update({ where: { id: row.id }, data: { title: session.title as string } })
+      .catch(() => {});
   }
 }
 
@@ -168,9 +180,11 @@ async function importDiskHarnessThreads(
 }
 
 export async function listThreads(projectId: string): Promise<ThreadDto[]> {
-  await importOpencodeThreads(projectId);
-  await importDiskHarnessThreads(projectId, "claude");
-  await importDiskHarnessThreads(projectId, "codex");
+  await Promise.all([
+    importOpencodeThreads(projectId),
+    importDiskHarnessThreads(projectId, "claude"),
+    importDiskHarnessThreads(projectId, "codex"),
+  ]);
   const rows = await prisma.agentThread.findMany({
     where: { projectId, userId: "local-user" },
     orderBy: { updatedAt: "desc" },

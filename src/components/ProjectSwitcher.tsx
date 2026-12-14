@@ -35,6 +35,14 @@ interface OcSession {
   id: string;
   title?: string;
   time?: { created?: number; updated?: number };
+  harness?: string;
+  running?: boolean;
+}
+
+const sessionCache = new Map<string, OcSession[]>();
+
+function cachedSessions(): Record<string, OcSession[]> {
+  return Object.fromEntries(sessionCache);
 }
 
 function readRecentProjectIds(): string[] {
@@ -168,7 +176,7 @@ export default function ProjectSwitcher({
     useState<ProjectSwitcherUsageStats | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState("");
-  const [ocSessions, setOcSessions] = useState<Record<string, OcSession[]>>({});
+  const [ocSessions, setOcSessions] = useState<Record<string, OcSession[]>>(cachedSessions);
   const [ocBusy, setOcBusy] = useState<Record<string, Record<string, boolean>>>({});
   const [now, setNow] = useState(() => Date.now());
   const busySince = useSyncExternalStore(
@@ -293,15 +301,34 @@ export default function ProjectSwitcher({
       await Promise.all(
         projects.map(async (project) => {
           const pid = encodeURIComponent(project.id);
+          const threadsPromise = fetchJson(`/api/projects/${pid}/threads`).catch(() => []);
           try {
-            const st = await fetchJson(`/api/opencode/${pid}/status`);
+            const [threads, st] = await Promise.all([
+              threadsPromise,
+              fetchJson(`/api/opencode/${pid}/status`),
+            ]);
+            const harnessSessions: OcSession[] = Array.isArray(threads)
+              ? threads
+                  .filter(
+                    (t: { harnessId?: string; status?: string }) =>
+                      t.harnessId !== "opencode" && t.status === "running",
+                  )
+                  .map((t: { id: string; title?: string; updatedAt?: string }) => ({
+                    id: t.id,
+                    title: t.title,
+                    time: { updated: t.updatedAt ? Date.parse(t.updatedAt) : undefined },
+                    harness: "agent",
+                    running: true,
+                  }))
+              : [];
             if (!st?.running) {
-              nextSessions[project.id] = [];
+              nextSessions[project.id] = harnessSessions;
               return;
             }
-            const status = await fetchJson(
-              `/api/opencode/${pid}/proxy/session/status`,
-            );
+            const [status, list] = await Promise.all([
+              fetchJson(`/api/opencode/${pid}/proxy/session/status`),
+              fetchJson(`/api/opencode/${pid}/proxy/session`),
+            ]);
             const busy: Record<string, boolean> = {};
             for (const [sid, entry] of Object.entries(status ?? {})) {
               const type = (entry as { type?: string })?.type;
@@ -309,7 +336,6 @@ export default function ProjectSwitcher({
             }
             nextBusy[project.id] = busy;
             for (const sid of Object.keys(busy)) markBusySince(sid);
-            const list = await fetchJson(`/api/opencode/${pid}/proxy/session`);
             if (Array.isArray(list)) {
               for (const s of list) {
                 if (!busy[s.id]) clearBusySince(s.id);
@@ -319,18 +345,37 @@ export default function ProjectSwitcher({
               const running = list
                 .filter((s: OcSession) => busy[s.id])
                 .sort(byUpdated);
-              nextSessions[project.id] =
-                running.length > 0
-                  ? running
-                  : [...list].sort(byUpdated).slice(0, 1);
+              const opencode =
+                running.length > 0 ? running : [...list].sort(byUpdated).slice(0, 1);
+              nextSessions[project.id] = [...harnessSessions, ...opencode];
+            } else {
+              nextSessions[project.id] = harnessSessions;
             }
           } catch {
-            // serve down or proxy failed — no activity for this project
+            const threads = await threadsPromise;
+            nextSessions[project.id] = Array.isArray(threads)
+              ? threads
+                  .filter(
+                    (t: { harnessId?: string; status?: string }) =>
+                      t.harnessId !== "opencode" && t.status === "running",
+                  )
+                  .map((t: { id: string; title?: string; updatedAt?: string }) => ({
+                    id: t.id,
+                    title: t.title,
+                    time: { updated: t.updatedAt ? Date.parse(t.updatedAt) : undefined },
+                    harness: "agent",
+                    running: true,
+                  }))
+              : [];
           }
         }),
       );
       if (!controller.signal.aborted) {
         setOcBusy(nextBusy);
+        for (const project of projects) {
+          const fresh = nextSessions[project.id];
+          if (fresh) sessionCache.set(project.id, fresh);
+        }
         setOcSessions((prev) => {
           const next = { ...prev };
           for (const project of projects) {
@@ -450,7 +495,7 @@ export default function ProjectSwitcher({
           ) : sessions.length > 0 ? (
             <div className="mt-1 flex flex-col gap-1">
               {sessions.map((session) => {
-                const running = busyMap[session.id];
+                const running = busyMap[session.id] || session.running;
                 const since = busySince[session.id];
                 return (
                   <div key={session.id} className="flex items-center gap-1.5">
@@ -458,6 +503,11 @@ export default function ProjectSwitcher({
                       <Spinner />
                     ) : (
                       <span className="w-1.5 h-1.5 rounded-full bg-neutral-700 shrink-0" />
+                    )}
+                    {session.harness && (
+                      <span className="shrink-0 rounded bg-neutral-800 px-1 py-px text-[8px] uppercase tracking-wide text-neutral-400">
+                        agent
+                      </span>
                     )}
                     <span
                       className="flex-1 min-w-0 truncate text-[11px] text-neutral-300"

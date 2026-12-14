@@ -210,6 +210,8 @@ function ProjectsSection({
   );
 }
 
+const sessionCache = new Map<string, OcSession[]>();
+
 function ProjectRow({
   project,
   active,
@@ -221,7 +223,9 @@ function ProjectRow({
   onOpenProject: () => void;
   onOpenSession: (sessionId: string) => void;
 }) {
-  const [sessions, setSessions] = useState<OcSession[] | null>(null);
+  const [sessions, setSessions] = useState<OcSession[] | null>(
+    () => sessionCache.get(project.id) ?? null,
+  );
   const [now, setNow] = useState(0);
   const busySince = useBusySince();
   const attention = useAttention();
@@ -229,12 +233,14 @@ function ProjectRow({
 
   useEffect(() => {
     let live = true;
-    setSessions(null);
     const load = () => {
       opencodeApi
         .sessions(project.id)
         .then((data) => {
-          if (live) setSessions(Array.isArray(data) ? data : []);
+          if (!live) return;
+          const list = Array.isArray(data) ? data : [];
+          sessionCache.set(project.id, list);
+          setSessions(list);
         })
         .catch(() => {
           if (live) setSessions((prev) => prev ?? []);

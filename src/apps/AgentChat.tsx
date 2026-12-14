@@ -699,49 +699,57 @@ export default function AgentChat({
     void fetchHistorySessions(projectId);
   }, [projectId, running, fetchHistorySessions, isOpencode]);
 
-  // Load slash commands + model catalog whenever the server is up.
-  useEffect(() => {
-    let live = true;
-    if (!projectId || !running || !isOpencode) {
-      setCommands([]);
-      setModels([]);
-      setConfigDefault(null);
-      setModelsLoading(false);
-      return;
-    }
-    setModelsLoading(true);
-    const ctrl = track(new AbortController());
-    ocReq<OcCommand[]>(`/api/opencode/${encodeURIComponent(projectId)}/proxy/command`, {
-      signal: ctrl.signal,
-    })
-      .then((d) => setCommands(Array.isArray(d) ? d : []))
-      .catch(() => setCommands([]))
-      .finally(() => controllersRef.current.delete(ctrl));
-    const ctrl2 = track(new AbortController());
-    Promise.all([
-      ocReq<ProviderCatalog>(`/api/opencode/${encodeURIComponent(projectId)}/proxy/provider`, {
-        signal: ctrl2.signal,
-      }),
-      ocReq<{ model?: string }>(`/api/opencode/${encodeURIComponent(projectId)}/proxy/config`, {
-        signal: ctrl2.signal,
-      }).catch(() => ({}) as { model?: string }),
-    ])
-      .then(([catalog, cfg]) => {
+  const loadCatalog = useCallback(
+    async (pid: string) => {
+      setModelsLoading(true);
+      const ctrl = track(new AbortController());
+      const ctrl2 = track(new AbortController());
+      try {
+        void ocReq<OcCommand[]>(`/api/opencode/${encodeURIComponent(pid)}/proxy/command`, {
+          signal: ctrl.signal,
+        })
+          .then((d) => setCommands(Array.isArray(d) ? d : []))
+          .catch(() => setCommands([]))
+          .finally(() => controllersRef.current.delete(ctrl));
+        const [catalog, cfg] = await Promise.all([
+          ocReq<ProviderCatalog>(`/api/opencode/${encodeURIComponent(pid)}/proxy/provider`, {
+            signal: ctrl2.signal,
+          }),
+          ocReq<{ model?: string }>(`/api/opencode/${encodeURIComponent(pid)}/proxy/config`, {
+            signal: ctrl2.signal,
+          }).catch(() => ({}) as { model?: string }),
+        ]);
         setModels(buildModelCatalog(catalog));
         setConfigDefault(typeof cfg?.model === "string" ? cfg.model : null);
-      })
-      .catch(() => {
+      } catch {
         setModels([]);
         setConfigDefault(null);
-      })
-      .finally(() => {
+      } finally {
         controllersRef.current.delete(ctrl2);
-        if (live) setModelsLoading(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [projectId, running, track, isOpencode]);
+        setModelsLoading(false);
+      }
+    },
+    [track],
+  );
+
+  const openModelPicker = useCallback(async () => {
+    setShowPicker(true);
+    if (!projectId) return;
+    if (!running && !(await startServer())) return;
+    if (models.length === 0) void loadCatalog(projectId);
+  }, [projectId, running, startServer, models.length, loadCatalog]);
+
+  // Load slash commands + model catalog whenever the server is up.
+  useEffect(() => {
+    if (!projectId || !running || !isOpencode) {
+      setCommands([]);
+      if (isOpencode) setModels([]);
+      if (isOpencode) setConfigDefault(null);
+      if (isOpencode) setModelsLoading(false);
+      return;
+    }
+    void loadCatalog(projectId);
+  }, [projectId, running, loadCatalog, isOpencode]);
 
   useEffect(() => {
     harnessAbortRef.current?.abort();
@@ -1131,6 +1139,13 @@ export default function AgentChat({
     const t = setInterval(() => void fetchStatus(projectId), 4000);
     return () => clearInterval(t);
   }, [projectId, running, activeBusy, fetchStatus, isOpencode]);
+
+  useEffect(() => {
+    if (isOpencode || !projectId) return;
+    if (!harnessBusy && !threads.some((t) => t.status === "running")) return;
+    const t = setInterval(() => void fetchThreads(projectId), 3000);
+    return () => clearInterval(t);
+  }, [isOpencode, projectId, harnessBusy, threads, fetchThreads]);
 
   // Auto-scroll unless the user scrolled up. The ResizeObserver covers the
   // case where messages resolve while the container has no size yet (window
@@ -1579,8 +1594,7 @@ export default function AgentChat({
       const [modelArg = "", variantArg] = rawArg.split("#", 2);
       const arg = modelArg.toLowerCase();
       if (!arg) {
-        if (catalogModels.length > 0) setShowPicker(true);
-        else setNotice("No models loaded.");
+        void openModelPicker();
         return;
       }
       const exact = catalogModels.find((m) => m.label.toLowerCase() === arg);
@@ -2409,8 +2423,7 @@ export default function AgentChat({
                 />
                 <button
                   onClick={() => {
-                    if (isOpencode && !running) void startServer();
-                    setShowPicker(true);
+                    void openModelPicker();
                   }}
                   className="flex h-9 shrink-0 items-center gap-1 rounded-xl px-2 font-mono text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 cursor-pointer"
                   title={

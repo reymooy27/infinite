@@ -1,6 +1,7 @@
 import { spawn } from "child_process";
 import { logger } from "./logger.js";
 import { hostdConfigured, hostdExec, HOSTD_UNREACHABLE } from "./hostd.js";
+import { resolveHarnessBin } from "./harness-bin.js";
 import { normalizeClaudeEvent, type HarnessEvent } from "../routes/claude.js";
 import { normalizeCodexEvent } from "../routes/codex.js";
 
@@ -32,7 +33,7 @@ export interface RunHarnessResult {
   stderr: string;
 }
 
-function buildArgs(opts: RunHarnessOptions, streaming: boolean): string[] {
+export function buildArgs(opts: RunHarnessOptions, streaming: boolean): string[] {
   if (opts.harness === "claude") {
     const args = streaming
       ? ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
@@ -45,9 +46,14 @@ function buildArgs(opts: RunHarnessOptions, streaming: boolean): string[] {
   }
   const sandbox = opts.mode === "plan" ? "read-only" : "workspace-write";
   const approval = opts.mode === "plan" ? "on-request" : "never";
-  const args = ["exec"];
-  if (opts.resume) args.push("resume", opts.resume);
-  args.push(opts.prompt, "--json", "--skip-git-repo-check", "--sandbox", sandbox);
+  if (opts.resume) {
+    const args = ["exec", "resume", opts.resume, opts.prompt, "--json"];
+    args.push("-c", `sandbox_mode=${sandbox}`);
+    args.push("-c", `approval_policy=${approval}`);
+    if (opts.model) args.push("-c", `model=${opts.model}`);
+    return args;
+  }
+  const args = ["exec", opts.prompt, "--json", "--skip-git-repo-check", "--sandbox", sandbox];
   args.push("-c", `approval_policy=${approval}`);
   if (opts.model) args.push("-c", `model=${opts.model}`);
   return args;
@@ -66,7 +72,8 @@ function permissionDetail(input: unknown): string {
 }
 
 export async function runHarnessStream(opts: RunHarnessOptions): Promise<RunHarnessResult> {
-  const streaming = opts.harness === "claude" && opts.onPermission !== undefined;
+  const streaming =
+    opts.harness === "claude" && opts.onPermission !== undefined && !hostdConfigured;
   if (streaming) return runClaudeStreaming(opts);
   const args = buildArgs(opts, false);
   let threadId = opts.harness === "codex" ? (opts.resume ?? "") : "";
@@ -129,7 +136,7 @@ export async function runHarnessStream(opts: RunHarnessOptions): Promise<RunHarn
   }
 
   await new Promise<void>((resolve) => {
-    const proc = spawn(opts.harness, args, {
+    const proc = spawn(resolveHarnessBin(opts.harness), args, {
       cwd: opts.directory,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -182,7 +189,7 @@ async function runClaudeStreaming(opts: RunHarnessOptions): Promise<RunHarnessRe
     if (event) opts.onEvent(event);
   };
 
-  const proc = spawn(opts.harness, args, {
+  const proc = spawn(resolveHarnessBin(opts.harness), args, {
     cwd: opts.directory,
     stdio: ["pipe", "pipe", "pipe"],
   });
