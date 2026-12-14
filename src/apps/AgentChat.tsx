@@ -910,10 +910,13 @@ export default function AgentChat({
   const autoSelectedRef = useRef(false);
   useEffect(() => {
     if (!autoStart || autoSelectedRef.current) return;
-    if (!running || !projectId || sessions.length === 0) return;
+    if (!projectId || sessions.length === 0) return;
     autoSelectedRef.current = true;
-    selectSession(sessions[0]);
-  }, [autoStart, running, projectId, sessions]);
+    const latest = [...sessions].sort(
+      (a, b) => (b.time?.updated ?? 0) - (a.time?.updated ?? 0),
+    )[0];
+    selectSession(latest);
+  }, [autoStart, projectId, sessions]);
 
   // SSE: apply part events locally (incremental, CLI-like); debounced full
   // refetch only as fallback when an event can't be applied, plus a full
