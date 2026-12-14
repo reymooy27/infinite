@@ -55,6 +55,7 @@ import voiceRouter from "./routes/voice.js";
 import opencodeRouter from "./routes/opencode.js";
 import opencodeHistoryRouter from "./routes/opencode-history.js";
 import harnessRouter from "./routes/harness.js";
+import threadsRouter from "./routes/threads.js";
 
 const LOCAL_USER_ID = "local-user";
 
@@ -112,6 +113,7 @@ app.use("/api/voice", voiceRouter);
 app.use("/api/opencode", opencodeHistoryRouter);
 app.use("/api/opencode", opencodeRouter);
 app.use("/api/harness", harnessRouter);
+app.use("/api", threadsRouter);
 
 // ---------------- Docker Manager API ----------------
 // All Docker operations run over SSH against a saved connection.

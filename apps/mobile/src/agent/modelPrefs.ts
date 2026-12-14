@@ -12,6 +12,7 @@ interface ModelPrefs {
   bookmarks: string[];
   lastUsed: Record<string, number>;
   selected: Record<string, SelectedModel>;
+  harnessSelected: Record<string, SelectedModel>;
 }
 
 let cache: ModelPrefs | null = null;
@@ -27,9 +28,13 @@ async function load(): Promise<ModelPrefs> {
         parsed.lastUsed && typeof parsed.lastUsed === "object" ? parsed.lastUsed : {},
       selected:
         parsed.selected && typeof parsed.selected === "object" ? parsed.selected : {},
+      harnessSelected:
+        parsed.harnessSelected && typeof parsed.harnessSelected === "object"
+          ? parsed.harnessSelected
+          : {},
     };
   } catch {
-    cache = { bookmarks: [], lastUsed: {}, selected: {} };
+    cache = { bookmarks: [], lastUsed: {}, selected: {}, harnessSelected: {} };
   }
   return cache;
 }
@@ -61,6 +66,21 @@ export async function setSelectedModel(
 ): Promise<void> {
   const prefs = await load();
   prefs.selected[projectId] = variant ? { label, variant } : { label };
+  await save();
+}
+
+export async function getHarnessModel(
+  harness: string,
+): Promise<SelectedModel | null> {
+  return (await load()).harnessSelected[harness] ?? null;
+}
+
+export async function setHarnessModel(
+  harness: string,
+  label: string,
+): Promise<void> {
+  const prefs = await load();
+  prefs.harnessSelected[harness] = { label };
   await save();
 }
 

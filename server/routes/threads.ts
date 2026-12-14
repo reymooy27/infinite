@@ -1,0 +1,337 @@
+import { Router, type Request, type Response } from "express";
+import { logger } from "../lib/logger.js";
+import { runHarnessStream } from "../lib/harness-run.js";
+import { materializeAttachments, cleanupAttachments } from "../lib/attachments.js";
+import type { HarnessEvent } from "./claude.js";
+import {
+  appendThreadEvent,
+  createThread,
+  deleteThread,
+  getThread,
+  listThreads,
+  loadThreadMessages,
+  partsFromHarness,
+  projectDirectory,
+  setProviderSession,
+  updateThread,
+  type ThreadDto,
+} from "../lib/thread-store.js";
+
+const HARNESSES = new Set(["opencode", "claude", "codex"]);
+const activeRuns = new Map<string, AbortController>();
+const permissionResolvers = new Map<
+  string,
+  (requestId: string, reply: "once" | "always" | "reject") => void
+>();
+
+function asHarness(value: unknown): "opencode" | "claude" | "codex" | null {
+  return typeof value === "string" && HARNESSES.has(value)
+    ? (value as "opencode" | "claude" | "codex")
+    : null;
+}
+
+function partId(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+const router = Router();
+
+router.get("/projects/:projectId/threads", async (req: Request, res: Response) => {
+  try {
+    const threads = await listThreads(String(req.params.projectId));
+    res.json(threads);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to list threads";
+    logger.error("[Threads] list error", { error: message });
+    res.status(500).json({ error: message });
+  }
+});
+
+router.post("/projects/:projectId/threads", async (req: Request, res: Response) => {
+  const harnessId = asHarness(req.body?.harnessId);
+  if (!harnessId) {
+    res.status(400).json({ error: "harnessId must be opencode, claude, or codex" });
+    return;
+  }
+  try {
+    const thread = await createThread({
+      projectId: String(req.params.projectId),
+      harnessId,
+      title: typeof req.body?.title === "string" ? req.body.title : undefined,
+      modelLabel: typeof req.body?.modelLabel === "string" ? req.body.modelLabel : null,
+    });
+    res.json(thread);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to create thread";
+    logger.error("[Threads] create error", { error: message });
+    res.status(500).json({ error: message });
+  }
+});
+
+router.get("/threads/:id", async (req: Request, res: Response) => {
+  const thread = await getThread(String(req.params.id));
+  if (!thread) {
+    res.status(404).json({ error: "Thread not found" });
+    return;
+  }
+  res.json(thread);
+});
+
+router.get("/threads/:id/messages", async (req: Request, res: Response) => {
+  const thread = await getThread(String(req.params.id));
+  if (!thread) {
+    res.status(404).json({ error: "Thread not found" });
+    return;
+  }
+  try {
+    res.json(await loadThreadMessages(thread));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to load messages";
+    logger.error("[Threads] messages error", { error: message });
+    res.status(500).json({ error: message });
+  }
+});
+
+router.patch("/threads/:id", async (req: Request, res: Response) => {
+  const thread = await getThread(String(req.params.id));
+  if (!thread) {
+    res.status(404).json({ error: "Thread not found" });
+    return;
+  }
+  const title = typeof req.body?.title === "string" ? req.body.title.trim() : undefined;
+  await updateThread(thread.id, title ? { title } : {});
+  res.json({ ok: true });
+});
+
+router.delete("/threads/:id", async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  activeRuns.get(id)?.abort();
+  activeRuns.delete(id);
+  await deleteThread(id);
+  res.json({ ok: true });
+});
+
+router.post("/threads/:id/interrupt", (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const controller = activeRuns.get(id);
+  controller?.abort();
+  res.json({ ok: Boolean(controller) });
+});
+
+router.post("/threads/:id/permission/:requestId", (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const requestId = String(req.params.requestId);
+  const resolve = permissionResolvers.get(id);
+  if (!resolve) {
+    res.status(409).json({ error: "No active run for this thread" });
+    return;
+  }
+  const reply = req.body?.reply;
+  const normalized = reply === "always" ? "always" : reply === "reject" ? "reject" : "once";
+  resolve(requestId, normalized);
+  res.json({ ok: true });
+});
+
+router.post("/threads/:id/compact", async (req: Request, res: Response) => {
+  const thread = await getThread(String(req.params.id));
+  if (!thread) {
+    res.status(404).json({ error: "Thread not found" });
+    return;
+  }
+  if (thread.harnessId === "opencode") {
+    res.status(400).json({ error: "OpenCode compacts through its proxy summarize endpoint" });
+    return;
+  }
+  if (thread.harnessId === "codex") {
+    res.status(400).json({
+      error: "Codex exposes /compact only in its interactive CLI; not available in exec mode",
+    });
+    return;
+  }
+  if (!thread.providerSessionId) {
+    res.status(400).json({ error: "Nothing to compact in this session yet" });
+    return;
+  }
+  if (activeRuns.has(thread.id)) {
+    res.status(409).json({ error: "Thread is already running" });
+    return;
+  }
+  const directory = await projectDirectory(thread.projectId);
+  if (!directory) {
+    res.status(400).json({ error: "Project has no directory" });
+    return;
+  }
+
+  const controller = new AbortController();
+  activeRuns.set(thread.id, controller);
+  req.on("close", () => controller.abort());
+  try {
+    await runHarnessStream({
+      harness: "claude",
+      directory,
+      prompt: "/compact",
+      resume: thread.providerSessionId,
+      mode: "build",
+      signal: controller.signal,
+      onEvent: () => {},
+    });
+    const messages = await loadThreadMessages(thread);
+    res.json({ ok: true, messages });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to compact";
+    logger.error("[Threads] compact error", { threadId: thread.id, error: message });
+    res.status(500).json({ error: message });
+  } finally {
+    activeRuns.delete(thread.id);
+  }
+});
+
+router.post("/threads/:id/run", async (req: Request, res: Response) => {
+  const thread = await getThread(String(req.params.id));
+  if (!thread) {
+    res.status(404).json({ error: "Thread not found" });
+    return;
+  }
+  if (thread.harnessId === "opencode") {
+    res.status(400).json({ error: "OpenCode threads stream through the opencode proxy" });
+    return;
+  }
+  if (activeRuns.has(thread.id)) {
+    res.status(409).json({ error: "Thread is already running" });
+    return;
+  }
+  const prompt = typeof req.body?.prompt === "string" ? req.body.prompt : "";
+  if (!prompt.trim()) {
+    res.status(400).json({ error: "prompt is required" });
+    return;
+  }
+  const model = typeof req.body?.model === "string" && req.body.model ? req.body.model : undefined;
+  const mode = req.body?.mode === "plan" ? "plan" : req.body?.mode === "build" ? "build" : undefined;
+  const attachments = materializeAttachments(req.body?.attachments);
+  const promptWithFiles = attachments.note ? `${attachments.note}${prompt}` : prompt;
+
+  const send = (event: HarnessEvent) => {
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
+  };
+
+  // A claude turn can go silent for long stretches while it thinks, so nothing
+  // is written between events and the proxy/transport buffers the response —
+  // the UI looks stale until a hard refresh. A comment heartbeat keeps bytes
+  // flowing; the client only parses `data:` lines, so it ignores these.
+  const heartbeat = setInterval(() => {
+    if (!res.writableEnded) res.write(": ping\n\n");
+  }, 15_000);
+  const stopHeartbeat = () => clearInterval(heartbeat);
+  res.on("close", stopHeartbeat);
+
+  // Reserve before the first await: no interleaving point between the has()
+  // check above and this set(), so two concurrent POSTs can't both pass.
+  const controller = new AbortController();
+  activeRuns.set(thread.id, controller);
+  req.on("close", () => controller.abort());
+
+  let persist: Promise<void> = Promise.resolve();
+  let hadError = false;
+  let providerSessionId = thread.providerSessionId;
+
+  // Catch at construction, not in `finally`: the persist chain can reject while
+  // runHarnessStream is still awaiting, and Node kills the process on an
+  // unhandled rejection. Swallowing here keeps `persist` always-resolving.
+  const track = (fn: () => Promise<void>) => {
+    persist = persist.then(fn).catch((err) => {
+      hadError = true;
+      logger.error("[Threads] persist error", {
+        threadId: thread.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  };
+
+  try {
+    const directory = await projectDirectory(thread.projectId);
+    if (!directory) {
+      res.status(400).json({ error: "Project has no directory" });
+      return;
+    }
+
+    res.setHeader("content-type", "text/event-stream");
+    res.setHeader("cache-control", "no-cache, no-transform");
+    res.setHeader("x-accel-buffering", "no");
+    res.flushHeaders();
+
+    if (!thread.title || thread.title === "New task") {
+      await updateThread(thread.id, { title: prompt.trim().slice(0, 60) });
+    }
+    await updateThread(thread.id, { status: "running", ...(model ? { modelLabel: model } : {}) });
+    await appendThreadEvent(thread.id, "user", [
+      { id: partId(), type: "text", text: prompt.trim() },
+    ]);
+
+    const handle = (event: HarnessEvent) => {
+      if (event.type === "error") hadError = true;
+      if (event.type === "session") {
+        if (event.sessionId && event.sessionId !== providerSessionId) {
+          const sessionId = event.sessionId;
+          providerSessionId = sessionId;
+          track(() => setProviderSession(thread.id, sessionId, model ?? thread.modelLabel));
+        }
+      }
+      if (event.type === "message") {
+        const role = event.role;
+        const parts = partsFromHarness(event.parts, partId());
+        track(() => appendThreadEvent(thread.id, role, parts));
+      }
+      if (event.type === "error") {
+        const message = event.message;
+        track(() =>
+          appendThreadEvent(thread.id, "assistant", [{ id: partId(), type: "text", text: message }]),
+        );
+      }
+      send(event);
+    };
+
+    const bridge: { resolve?: (requestId: string, reply: "once" | "always" | "reject") => void } = {};
+    permissionResolvers.set(thread.id, (requestId, reply) => bridge.resolve?.(requestId, reply));
+
+    await runHarnessStream({
+      harness: thread.harnessId,
+      directory,
+      prompt: promptWithFiles,
+      model,
+      resume: thread.providerSessionId ?? undefined,
+      mode,
+      signal: controller.signal,
+      onEvent: handle,
+      onPermission: (perm) => {
+        send({
+          type: "permission",
+          sessionId: providerSessionId ?? thread.id,
+          requestID: perm.requestID,
+          label: perm.label,
+          detail: perm.detail,
+        });
+      },
+      onResolveReady: (resolve) => {
+        bridge.resolve = resolve;
+      },
+    });
+  } catch (err) {
+    hadError = true;
+    const message = err instanceof Error ? err.message : String(err);
+    logger.error("[Threads] run error", { threadId: thread.id, error: message });
+    send({ type: "error", message });
+  } finally {
+    activeRuns.delete(thread.id);
+    permissionResolvers.delete(thread.id);
+    cleanupAttachments(attachments.dir);
+    await persist;
+    await updateThread(thread.id, { status: hadError ? "error" : "idle" }).catch(() => {});
+    if (!res.writableEnded) {
+      res.write("data: [DONE]\n\n");
+      res.end();
+    }
+  }
+});
+
+export type { ThreadDto };
+export default router;

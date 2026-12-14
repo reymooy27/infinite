@@ -1,15 +1,19 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { HARNESS_IDS, type HarnessId } from "@infinite/shared";
+import {
+  HARNESS_LABELS,
+  HARNESS_STATIC_MODELS,
+  type HarnessId,
+  type HarnessModel,
+} from "@infinite/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text } from "@/components/Text";
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { ChatMessage } from "@/agent/ChatMessage";
 import { Composer } from "@/agent/Composer";
 import { FilePreviewSheet } from "@/agent/FilePreviewSheet";
-import { HarnessChat } from "@/agent/HarnessChat";
 import { ModelSheet } from "@/agent/ModelSheet";
-import { markModelUsed } from "@/agent/modelPrefs";
+import { getHarnessModel, markModelUsed, setHarnessModel } from "@/agent/modelPrefs";
 import {
   collectSessionDiffs,
   formatElapsed,
@@ -18,12 +22,14 @@ import {
   type OcMessageEntry,
   type OcModel,
   type OcTodo,
+  type OcFilePart,
 } from "@/agent/opencode";
 import { clearBusySince, markBusySince, useBusySince } from "@/agent/busySince";
 import { PermissionBar, QuestionBar } from "@/agent/Panels";
 import { SessionDiffSheet } from "@/agent/SessionDiffSheet";
 import { SessionSheet } from "@/agent/SessionSheet";
 import { useAgent } from "@/agent/useAgent";
+import { useThreads } from "@/agent/useThreads";
 import { Screen } from "@/components/Screen";
 import { ProjectAvatar } from "@/components/ProjectAvatar";
 import { Spinner } from "@/components/Spinner";
@@ -74,37 +80,11 @@ function PlanBar({ todos }: { todos: OcTodo[] }) {
   );
 }
 
-function HarnessTabs({
-  value,
-  onChange,
-}: {
-  value: HarnessId;
-  onChange: (h: HarnessId) => void;
-}) {
-  return (
-    <View style={styles.harnessBar}>
-      {HARNESS_IDS.map((h) => (
-        <Pressable
-          key={h}
-          onPress={() => onChange(h)}
-          style={[styles.harnessTab, value === h && styles.harnessTabActive]}
-          accessibilityRole="button"
-          accessibilityState={{ selected: value === h }}
-        >
-          <Text
-            style={[styles.harnessTabText, value === h && styles.harnessTabTextActive]}
-          >
-            {h}
-          </Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
-
 export default function AgentScreen() {
   const router = useRouter();
   const [harness, setHarness] = useState<HarnessId>("opencode");
+  const [draftHarness, setDraftHarness] = useState<HarnessId>("opencode");
+  const [draftModel, setDraftModel] = useState<HarnessModel | null>(null);
   const [headerHeight, setHeaderHeight] = useState(0);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const project = useAppStore(
@@ -121,6 +101,40 @@ export default function AgentScreen() {
   }, [fetchProjects]);
 
   const agent = useAgent(activeProjectId);
+  const isOpencode = harness === "opencode";
+  const [harnessModel, setHarnessModelState] = useState<HarnessModel | null>(null);
+  const threadsState = useThreads(activeProjectId);
+
+  useEffect(() => {
+    if (isOpencode) {
+      setHarnessModelState(null);
+      return;
+    }
+    if (draftModel && draftModel.harnessId === harness) {
+      setHarnessModelState(draftModel);
+      return;
+    }
+    let live = true;
+    const list = HARNESS_STATIC_MODELS[harness];
+    void getHarnessModel(harness).then((saved) => {
+      if (!live) return;
+      setHarnessModelState(
+        (saved && list.find((m) => m.label === saved.label)) ||
+          list.find((m) => m.isDefault) ||
+          list[0] ||
+          null,
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [harness, isOpencode, draftModel]);
+
+  useEffect(() => {
+    if (!isOpencode) return;
+    void threadsState.refresh();
+  }, [isOpencode, agent.activeSessionId, agent.activeBusy, threadsState.refresh]);
+
   const busySince = useBusySince();
   const [now, setNow] = useState(0);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -132,7 +146,20 @@ export default function AgentScreen() {
   const listRef = useRef<FlatList<OcMessageEntry>>(null);
   const atBottomRef = useRef(true);
   const snackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const threadData = useMemo(() => [...agent.messages].reverse(), [agent.messages]);
+  const pendingSendRef = useRef<{ text: string; parts: OcFilePart[] } | null>(null);
+  const activeThread = threadsState.threads.find((t) => t.id === threadsState.activeId) ?? null;
+  const shownMessages = isOpencode ? agent.messages : threadsState.messages;
+  const shownBusy = isOpencode ? agent.activeBusy : threadsState.busy;
+  const shownError = isOpencode ? agent.error : threadsState.error;
+  const shownModelLabel =
+    draftHarness !== harness
+      ? `${HARNESS_LABELS[draftHarness]} →`
+      : isOpencode
+        ? agent.selectedModel?.name ||
+          agent.selectedModel?.modelID ||
+          (agent.modelsLoading ? "loading…" : "model")
+        : harnessModel?.name || harnessModel?.modelID || "model";
+  const threadData = useMemo(() => [...shownMessages].reverse(), [shownMessages]);
 
   const flash = (message: string) => {
     setSnack(message);
@@ -215,11 +242,6 @@ export default function AgentScreen() {
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [agent.activeSessionId]);
 
-  const modelLabel =
-    agent.selectedModel?.name ||
-    agent.selectedModel?.modelID ||
-    (agent.modelsLoading ? "loading…" : "model");
-
   const openFile = useCallback(
     (raw: string) => {
       let p = raw.trim();
@@ -251,23 +273,116 @@ export default function AgentScreen() {
     flash(`Model: ${m.name || m.modelID}`);
   };
 
+  const selectHarnessDraft = (h: HarnessId) => {
+    if (h === harness) {
+      setDraftHarness(harness);
+      return;
+    }
+    setDraftHarness(h);
+    setDraftModel(null);
+  };
+
+  const resolvedHarnessModel =
+    draftModel?.harnessId === harness
+      ? draftModel
+      : harnessModel?.harnessId === harness
+        ? harnessModel
+        : null;
+
+  const deliver = (text: string, parts: OcFilePart[]) => {
+    scrollToLatest();
+    if (isOpencode) {
+      void agent.send(text, parts);
+      return;
+    }
+    void (async () => {
+      const thread =
+        activeThread && activeThread.harnessId === harness
+          ? activeThread
+          : await threadsState.create(harness, resolvedHarnessModel?.label ?? null);
+      if (thread) {
+        threadsState.run(thread.id, text, resolvedHarnessModel?.modelID ?? null);
+      }
+    })();
+  };
+
+  const send = (text: string, parts: OcFilePart[]) => {
+    if (draftHarness !== harness) {
+      pendingSendRef.current = { text, parts };
+      setHarness(draftHarness);
+      return;
+    }
+    deliver(text, parts);
+  };
+
+  useEffect(() => {
+    if (!pendingSendRef.current || harness !== draftHarness) return;
+    if (!isOpencode && !resolvedHarnessModel) return;
+    const pending = pendingSendRef.current;
+    pendingSendRef.current = null;
+    deliver(pending.text, pending.parts);
+  }, [harness, draftHarness, isOpencode, resolvedHarnessModel]);
+
+  const newThread = async () => {
+    if (isOpencode) {
+      agent.newSession();
+      return;
+    }
+    await threadsState.create(harness, harnessModel?.label ?? null);
+  };
+
+  const deleteThread = async (id: string) => {
+    const t = threadsState.threads.find((x) => x.id === id);
+    if (t?.harnessId === "opencode" && t.providerSessionId) {
+      void agent.deleteSession(t.providerSessionId);
+    }
+    await threadsState.remove(id);
+  };
+
+  const threadBusyMap = useMemo(() => {
+    const out: Record<string, boolean> = {};
+    for (const t of threadsState.threads) {
+      out[t.id] =
+        t.status === "running" ||
+        (t.harnessId === "opencode" && t.providerSessionId
+          ? !!agent.sessionBusy[t.providerSessionId]
+          : false);
+    }
+    return out;
+  }, [threadsState.threads, agent.sessionBusy]);
+
+  const threadSessions = useMemo(
+    () =>
+      threadsState.threads.map((t) => ({
+        id: t.id,
+        title: t.title,
+        time: {
+          created: Date.parse(t.createdAt),
+          updated: Date.parse(t.updatedAt),
+        },
+      })),
+    [threadsState.threads],
+  );
+
   const headerRight = (
     <View style={styles.headerActions}>
-      <Pressable
-        onPress={() => setDiffOpen(true)}
-        hitSlop={10}
-        accessibilityLabel="Changes"
-        style={styles.iconBtn}
-      >
-        <Ionicons name="git-compare-outline" size={22} color={theme.fg} />
-        {sessionDiffs.length > 0 ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>
-              {sessionDiffs.length > 99 ? "99+" : sessionDiffs.length}
-            </Text>
-          </View>
-        ) : null}
-      </Pressable>
+      {isOpencode ? (
+        <Pressable
+          onPress={() => setDiffOpen(true)}
+          hitSlop={10}
+          accessibilityLabel="Changes"
+          style={styles.iconBtn}
+        >
+          <Ionicons name="git-compare-outline" size={22} color={theme.fg} />
+          {sessionDiffs.length > 0 ? (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>
+                {sessionDiffs.length > 99 ? "99+" : sessionDiffs.length}
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
+      ) : null}
       <Pressable
         onPress={() => setSheetOpen(true)}
         hitSlop={10}
@@ -276,15 +391,15 @@ export default function AgentScreen() {
         <Ionicons name="chatbubbles-outline" size={22} color={theme.fg} />
       </Pressable>
       <Pressable
-        onPress={() => agent.newSession()}
+        onPress={() => void newThread()}
         hitSlop={10}
-        disabled={!agent.running}
+        disabled={isOpencode && !agent.running}
         accessibilityLabel="New session"
       >
         <Ionicons
           name="add"
           size={25}
-          color={agent.running ? theme.fg : theme.fgDim}
+          color={isOpencode && !agent.running ? theme.fgDim : theme.fg}
         />
       </Pressable>
     </View>
@@ -309,31 +424,30 @@ export default function AgentScreen() {
     <Screen
       title="Agent"
       subtitle={
-        harness === "opencode"
-          ? activeSession?.title || project?.name || "OpenCode"
-          : harness
+        activeThread?.title ||
+        activeSession?.title ||
+        project?.name ||
+        HARNESS_LABELS[harness]
       }
       icon={
         project ? (
           <ProjectAvatar projectId={project.id} name={project.name} style={{ width: 22, height: 22, borderRadius: 6 }} />
         ) : undefined
       }
-      right={harness === "opencode" ? headerRight : undefined}
+      right={headerRight}
       onHeaderHeight={setHeaderHeight}
     >
-      <HarnessTabs value={harness} onChange={setHarness} />
-      {harness === "opencode" ? (
-        <KeyboardAvoidingView
-          style={styles.root}
-          behavior="padding"
-          keyboardVerticalOffset={headerHeight}
-        >
-        {booting ? (
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior="padding"
+        keyboardVerticalOffset={headerHeight}
+      >
+        {isOpencode && booting ? (
           <View style={styles.center}>
             <ActivityIndicator color={theme.accent} />
             <Text style={styles.dim}>Loading…</Text>
           </View>
-        ) : !agent.running && !agent.activeSessionId ? (
+        ) : isOpencode && !agent.running && !agent.activeSessionId ? (
           <View style={styles.center}>
             <Text style={styles.dim}>
               {agent.error || "OpenCode is not running."}
@@ -362,29 +476,43 @@ export default function AgentScreen() {
               removeClippedSubviews
               ListEmptyComponent={
                 <View style={styles.center}>
-                  {agent.loadingHistory ? (
-                    <ActivityIndicator color={theme.fgDim} />
+                  {isOpencode ? (
+                    agent.loadingHistory ? (
+                      <ActivityIndicator color={theme.fgDim} />
+                    ) : (
+                      <Text style={styles.dim}>
+                        {agent.activeSessionId
+                          ? "New session — type a message below to start."
+                          : "No session yet — send a message to create one."}
+                      </Text>
+                    )
                   ) : (
                     <Text style={styles.dim}>
-                      {agent.activeSessionId
-                        ? "New session — type a message below to start."
-                        : "No session yet — send a message to create one."}
+                      Message {HARNESS_LABELS[harness]} — pick a model, then type below.
                     </Text>
                   )}
                 </View>
               }
               ListHeaderComponent={
-                agent.activeBusy ? (
+                shownBusy ? (
                   <View style={styles.working}>
                     <Spinner size={13} color={theme.fgDim} />
                     <Text style={styles.workingText}>
-                      {agent.aborting ? "stopping…" : agent.sending ? "thinking…" : "working…"}
+                      {isOpencode
+                        ? agent.aborting
+                          ? "stopping…"
+                          : agent.sending
+                            ? "thinking…"
+                            : "working…"
+                        : "working…"}
                     </Text>
-                    <Text style={styles.workingElapsed}>
-                      {formatElapsed(busyElapsed)}
-                    </Text>
+                    {isOpencode ? (
+                      <Text style={styles.workingElapsed}>
+                        {formatElapsed(busyElapsed)}
+                      </Text>
+                    ) : null}
                   </View>
-                ) : lastDuration != null ? (
+                ) : isOpencode && lastDuration != null ? (
                   <View style={styles.working}>
                     <Text style={styles.workingDone}>
                       done in {formatElapsed(lastDuration)}
@@ -405,7 +533,7 @@ export default function AgentScreen() {
           </View>
         )}
 
-        {agent.question ? (
+        {isOpencode && agent.question ? (
           <QuestionBar
             key={agent.question.requestID}
             question={agent.question}
@@ -414,24 +542,26 @@ export default function AgentScreen() {
           />
         ) : null}
 
-        {agent.todos.length > 0 ? <PlanBar todos={agent.todos} /> : null}
+        {isOpencode && agent.todos.length > 0 ? <PlanBar todos={agent.todos} /> : null}
 
-        {agent.error && agent.running ? (
+        {shownError ? (
           <View style={styles.errorRow}>
-            <Text style={styles.error}>{agent.error}</Text>
-            <Pressable
-              onPress={() => void agent.refresh()}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Refresh"
-              style={styles.refreshBtn}
-            >
-              <Ionicons name="refresh" size={14} color={theme.fg} />
-            </Pressable>
+            <Text style={styles.error}>{shownError}</Text>
+            {isOpencode ? (
+              <Pressable
+                onPress={() => void agent.refresh()}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Refresh"
+                style={styles.refreshBtn}
+              >
+                <Ionicons name="refresh" size={14} color={theme.fg} />
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 
-        {agent.permission ? (
+        {isOpencode && agent.permission ? (
           <PermissionBar
             permission={agent.permission}
             onReply={(reply) => void agent.replyPermission(reply)}
@@ -441,61 +571,120 @@ export default function AgentScreen() {
         <Composer
           mode={agent.mode}
           onToggleMode={toggleMode}
-          modelLabel={modelLabel}
-          modelsLoading={agent.modelsLoading}
-          running={agent.running}
+          modelLabel={shownModelLabel}
+          modelsLoading={isOpencode ? agent.modelsLoading : false}
+          running={isOpencode ? agent.running : true}
           onOpenModel={() => setModelOpen(true)}
-          busy={agent.activeBusy}
-          sending={agent.sending}
-          aborting={agent.aborting}
-          compacting={agent.activeCompacting}
-          context={agent.context}
+          busy={shownBusy}
+          sending={isOpencode ? agent.sending : shownBusy}
+          aborting={isOpencode ? agent.aborting : false}
+          compacting={isOpencode ? agent.activeCompacting : false}
+          context={isOpencode ? agent.context : null}
           onCompact={() => void agent.compact()}
-          onSend={(text, parts) => {
-            scrollToLatest();
-            void agent.send(text, parts);
+          onSend={(text, parts) => send(text, parts)}
+          onStop={() => {
+            if (isOpencode) void agent.stop();
+            else threadsState.stop();
           }}
-          onStop={() => void agent.stop()}
-          findFiles={agent.findFiles}
+          findFiles={isOpencode ? agent.findFiles : async () => []}
           directory={project?.directory ?? null}
-          commands={agent.commands}
+          commands={isOpencode ? agent.commands : []}
           snack={snack}
+          hideMode={!isOpencode}
+          hideCompact={!isOpencode}
         />
       </KeyboardAvoidingView>
-      ) : (
-        <HarnessChat key={harness} projectId={activeProjectId} harnessId={harness} />
-      )}
 
       <SessionSheet
         visible={sheetOpen}
         onClose={() => setSheetOpen(false)}
-        sessions={agent.sessions}
-        busy={agent.sessionBusy}
-        activeId={agent.activeSessionId}
-        loading={agent.sessionsLoading}
-        hits={agent.searchHits}
-        searching={agent.searchLoading}
-        onSearch={agent.searchSessions}
+        sessions={threadSessions}
+        busy={threadBusyMap}
+        activeId={
+          activeThread?.id ??
+          (isOpencode
+            ? threadsState.threads.find(
+                (t) =>
+                  t.harnessId === "opencode" &&
+                  t.providerSessionId === agent.activeSessionId,
+              )?.id ?? null
+            : null)
+        }
+        loading={threadsState.loading}
+        hits={[]}
+        searching={false}
+        onSearch={() => {}}
         onSelect={(id) => {
           setSheetOpen(false);
-          agent.selectSession(id);
+          const thread = threadsState.threads.find((t) => t.id === id);
+          if (!thread) return;
+          if (thread.harnessId === "opencode" && thread.providerSessionId) {
+            setHarness("opencode");
+            setDraftHarness("opencode");
+            setDraftModel(null);
+            agent.selectSession(thread.providerSessionId);
+            return;
+          }
+          setHarness(thread.harnessId);
+          setDraftHarness(thread.harnessId);
+          setDraftModel(null);
+          const list = HARNESS_STATIC_MODELS[thread.harnessId];
+          const match = thread.modelLabel
+            ? list.find(
+                (m) =>
+                  m.label === thread.modelLabel ||
+                  m.modelID === thread.modelLabel ||
+                  m.name === thread.modelLabel,
+              )
+            : undefined;
+          setHarnessModelState(match ?? list.find((m) => m.isDefault) ?? list[0] ?? null);
+          void threadsState.open(thread.id);
         }}
         onNew={() => {
           setSheetOpen(false);
-          agent.newSession();
+          void newThread();
         }}
-        onDelete={(id) => void agent.deleteSession(id)}
+        onDelete={(id) => void deleteThread(id)}
       />
 
       <ModelSheet
         visible={modelOpen}
         onClose={() => setModelOpen(false)}
-        models={agent.models}
-        loading={agent.modelsLoading}
-        selected={agent.selectedModel}
-        selectedVariant={agent.selectedVariant}
-        onSelect={chooseModel}
+        models={
+          draftHarness === "opencode"
+            ? agent.models
+            : HARNESS_STATIC_MODELS[draftHarness]
+        }
+        loading={draftHarness === "opencode" ? agent.modelsLoading : false}
+        selected={
+          draftHarness === harness && draftHarness === "opencode"
+            ? agent.selectedModel
+            : draftHarness === harness
+              ? harnessModel
+              : draftModel
+        }
+        selectedVariant={isOpencode ? agent.selectedVariant : undefined}
+        harness={draftHarness}
+        onSelectHarness={selectHarnessDraft}
+        onSelect={(m) => {
+          if (m.harnessId !== harness) {
+            setDraftModel(m);
+            setDraftHarness(m.harnessId);
+            flash(`Next message: ${HARNESS_LABELS[m.harnessId]} ${m.name || m.modelID}`);
+            return;
+          }
+          setDraftHarness(harness);
+          setDraftModel(null);
+          if (isOpencode) {
+            chooseModel(m);
+          } else {
+            setHarnessModelState(m);
+            void setHarnessModel(harness, m.label);
+            flash(`Model: ${m.name || m.modelID}`);
+          }
+        }}
         onSelectVariant={(variant) => {
+          if (!isOpencode) return;
           agent.chooseVariant(variant);
           flash(variant ? `Variant: ${variant}` : "Variant: default");
         }}
@@ -520,22 +709,6 @@ export default function AgentScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  harnessBar: {
-    flexDirection: "row",
-    gap: 4,
-    paddingHorizontal: theme.pad,
-    paddingVertical: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.border,
-  },
-  harnessTab: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  harnessTabActive: { backgroundColor: theme.bgElevated },
-  harnessTabText: { color: theme.fgDim, fontSize: 11 },
-  harnessTabTextActive: { color: theme.fg },
   headerActions: { flexDirection: "row", alignItems: "center", gap: 15 },
   iconBtn: { position: "relative" },
   badge: {

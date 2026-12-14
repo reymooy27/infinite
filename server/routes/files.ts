@@ -816,6 +816,7 @@ router.get("/:id/icon", async (req, res) => {
   }
   const icon = await getProjectIcon(project);
   if (!icon) {
+    res.setHeader("cache-control", "private, max-age=60");
     res.status(404).end();
     return;
   }

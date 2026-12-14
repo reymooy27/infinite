@@ -3,6 +3,7 @@ import { spawn } from "child_process";
 import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
 import { hostdConfigured, hostdExec, HOSTD_UNREACHABLE } from "../lib/hostd.js";
+import { resolveHarnessBin } from "../lib/harness-bin.js";
 
 const LOCAL_USER_ID = "local-user";
 
@@ -84,7 +85,7 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
     return;
   }
 
-  const args = ["exec", prompt, "--json", "--skip-git-repo-check", "-c", "approval_policy=never"];
+  const args = ["exec", prompt, "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-c", "approval_policy=never"];
   if (typeof body.model === "string" && body.model) args.push("-c", `model=${body.model}`);
 
   res.setHeader("content-type", "text/event-stream");
@@ -161,7 +162,7 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
     return;
   }
 
-  const proc = spawn("codex", args, {
+  const proc = spawn(resolveHarnessBin("codex"), args, {
     cwd: project.directory,
     stdio: ["ignore", "pipe", "pipe"],
   });

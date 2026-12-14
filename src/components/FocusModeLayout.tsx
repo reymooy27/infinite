@@ -11,8 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { SSHPane } from "@/apps/registry";
-import OpenCode from "@/apps/OpenCode";
-import HarnessChat from "@/components/chat/HarnessChat";
+import AgentChat from "@/apps/AgentChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
 import FileExplorer from "@/components/FileExplorer";
 import SplitHandle from "@/components/SplitHandle";
@@ -100,7 +99,19 @@ export default function FocusModeLayout({
   const [initialFilePath, setInitialFilePath] = useState<string | null>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [workspacePanel, setWorkspacePanel] = useState<WorkspacePanel>("agent");
-  const [agentHarness, setAgentHarness] = useState<"opencode" | "claude" | "codex">("opencode");
+  const [agentHarness, setAgentHarnessState] = useState<"opencode" | "claude" | "codex">(() => {
+    try {
+      const saved = localStorage.getItem("infinite.agent-harness");
+      if (saved === "opencode" || saved === "claude" || saved === "codex") return saved;
+    } catch {}
+    return "opencode";
+  });
+  const setAgentHarness = useCallback((next: "opencode" | "claude" | "codex") => {
+    setAgentHarnessState(next);
+    try {
+      localStorage.setItem("infinite.agent-harness", next);
+    } catch {}
+  }, []);
   const [terminalPickerOpen, setTerminalPickerOpen] = useState(false);
   const keyboardTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const keyboardRafRef = useRef<number | null>(null);
@@ -667,32 +678,14 @@ export default function FocusModeLayout({
             }
           >
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex shrink-0 items-center gap-1 border-b border-neutral-800 px-2 py-1">
-                {(["opencode", "claude", "codex"] as const).map((h) => (
-                  <button
-                    key={h}
-                    onClick={() => setAgentHarness(h)}
-                    className={`rounded-md px-2 py-0.5 text-[11px] transition-colors cursor-pointer ${
-                      agentHarness === h
-                        ? "bg-neutral-800 text-neutral-100"
-                        : "text-neutral-500 hover:text-neutral-300"
-                    }`}
-                  >
-                    {h}
-                  </button>
-                ))}
-              </div>
               <div className="flex min-h-0 flex-1 flex-col">
                 {activeProjectDirectory ? (
-                  agentHarness === "opencode" ? (
-                    <OpenCode fixedProjectId={activeProjectId} autoStart />
-                  ) : (
-                    <HarnessChat
-                      key={agentHarness}
-                      projectId={activeProjectId}
-                      harnessId={agentHarness}
-                    />
-                  )
+                  <AgentChat
+                    fixedProjectId={activeProjectId}
+                    autoStart
+                    harness={agentHarness}
+                    onSelectHarness={setAgentHarness}
+                  />
                 ) : (
                   <div className="flex flex-1 items-center justify-center p-6 text-center">
                     <div className="max-w-sm space-y-3">

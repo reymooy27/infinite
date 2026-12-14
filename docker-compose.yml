@@ -22,6 +22,8 @@ services:
     environment:
       DATABASE_URL: file:/data/infinite.db
       OPENCODE_DB_PATH: /opencode-data/opencode.db
+      CLAUDE_CONFIG_DIR: /claude-data
+      CODEX_HOME: /codex-data
       # Run as the host user so files written into the mounted project tree are
       # owned by you, not root. Set to your `id -u` / `id -g`.
       PUID: ${PUID:-1000}
@@ -32,6 +34,8 @@ services:
       # opencode runs on the host; mount its store read-only so the backend can
       # browse session history without spawning a serve.
       - ${HOME}/.local/share/opencode:/opencode-data:ro
+      - ${HOME}/.claude:/claude-data:ro
+      - ${HOME}/.codex:/codex-data:ro
       # Projects live on the host. Mount the projects root at the same path so
       # the backend can read/write project files (icons, file explorer, git,
       # editor). Defaults to $HOME; set PROJECTS_ROOT to narrow it on a server.

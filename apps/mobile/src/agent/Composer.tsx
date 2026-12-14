@@ -36,6 +36,8 @@ export interface ComposerProps {
   directory: string | null;
   commands: OcCommand[];
   snack: string | null;
+  hideMode?: boolean;
+  hideCompact?: boolean;
 }
 
 export const Composer = ({
@@ -57,6 +59,8 @@ export const Composer = ({
   directory,
   commands,
   snack,
+  hideMode,
+  hideCompact,
 }: ComposerProps) => {
   const insets = useSafeAreaInsets();
   const [input, setInput] = useState("");
@@ -151,7 +155,7 @@ export const Composer = ({
         </View>
       ) : null}
 
-      {running ? (
+      {running && !hideCompact ? (
         <View style={styles.statusRow}>
           <Pressable
             style={[styles.compactBtn, (busy || compacting) && styles.compactBtnOff]}
@@ -201,18 +205,20 @@ export const Composer = ({
       ) : null}
 
       <View style={styles.composer}>
-        <Pressable
-          style={[styles.modeBtn, mode === "plan" && styles.modeBtnPlan]}
-          onPress={onToggleMode}
-          accessibilityRole="button"
-          accessibilityLabel={`Mode ${mode}`}
-        >
-          <Ionicons
-            name={mode === "plan" ? "list" : "hammer"}
-            size={16}
-            color={mode === "plan" ? theme.accent : theme.fgDim}
-          />
-        </Pressable>
+        {hideMode ? null : (
+          <Pressable
+            style={[styles.modeBtn, mode === "plan" && styles.modeBtnPlan]}
+            onPress={onToggleMode}
+            accessibilityRole="button"
+            accessibilityLabel={`Mode ${mode}`}
+          >
+            <Ionicons
+              name={mode === "plan" ? "list" : "hammer"}
+              size={16}
+              color={mode === "plan" ? theme.accent : theme.fgDim}
+            />
+          </Pressable>
+        )}
         <Pressable
           style={styles.modelChip}
           onPress={onOpenModel}

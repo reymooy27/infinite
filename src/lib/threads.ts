@@ -1,0 +1,30 @@
+import type { AgentThread, HarnessId } from "@infinite/shared";
+import { API_BASE, api } from "./api";
+import type { OcMessageEntry } from "@/apps/opencode-parts";
+
+const enc = encodeURIComponent;
+
+export const threadsApi = {
+  list: (projectId: string) =>
+    api.get<AgentThread[]>(`/api/projects/${enc(projectId)}/threads`),
+  create: (
+    projectId: string,
+    input: { harnessId: HarnessId; title?: string; modelLabel?: string | null },
+  ) => api.post<AgentThread>(`/api/projects/${enc(projectId)}/threads`, input),
+  messages: (threadId: string) =>
+    api.get<OcMessageEntry[]>(`/api/threads/${enc(threadId)}/messages`),
+  rename: (threadId: string, title: string) =>
+    api.patch<{ ok: boolean }>(`/api/threads/${enc(threadId)}`, { title }),
+  remove: (threadId: string) =>
+    api.delete<{ ok: boolean }>(`/api/threads/${enc(threadId)}`),
+  interrupt: (threadId: string) =>
+    api.post<{ ok: boolean }>(`/api/threads/${enc(threadId)}/interrupt`),
+  replyPermission: (threadId: string, requestId: string, reply: "once" | "always" | "reject") =>
+    api.post<{ ok: boolean }>(
+      `/api/threads/${enc(threadId)}/permission/${enc(requestId)}`,
+      { reply },
+    ),
+  compact: (threadId: string) =>
+    api.post<{ ok: boolean; messages: OcMessageEntry[] }>(`/api/threads/${enc(threadId)}/compact`),
+  runUrl: (threadId: string) => `${API_BASE}/api/threads/${enc(threadId)}/run`,
+};
