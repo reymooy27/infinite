@@ -387,7 +387,11 @@ export default function AgentScreen() {
 
   const deleteThread = async (id: string) => {
     const t = threadsState.threads.find((x) => x.id === id);
-    if (t?.harnessId === "opencode" && t.providerSessionId) {
+    if (!t) {
+      if (isOpencode) void agent.deleteSession(id);
+      return;
+    }
+    if (t.harnessId === "opencode" && t.providerSessionId) {
       void agent.deleteSession(t.providerSessionId);
     }
     await threadsState.remove(id);
@@ -684,13 +688,20 @@ export default function AgentScreen() {
             : null)
         }
         loading={threadsState.loading}
-        hits={[]}
-        searching={false}
-        onSearch={() => {}}
+        hits={isOpencode ? agent.searchHits : []}
+        searching={isOpencode ? agent.searchLoading : false}
+        onSearch={isOpencode ? agent.searchSessions : undefined}
         onSelect={(id) => {
           setSheetOpen(false);
           const thread = threadsState.threads.find((t) => t.id === id);
-          if (!thread) return;
+          if (!thread) {
+            if (isOpencode) {
+              setDraftHarness("opencode");
+              setDraftModel(null);
+              agent.selectSession(id);
+            }
+            return;
+          }
           if (thread.harnessId === "opencode" && thread.providerSessionId) {
             setHarness("opencode");
             setDraftHarness("opencode");
