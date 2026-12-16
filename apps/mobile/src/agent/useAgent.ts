@@ -25,7 +25,9 @@ import {
   type PermissionReply,
 } from "./opencode";
 import {
+  getCachedCatalog,
   getSelectedModel as getSavedModel,
+  setCachedCatalog,
   setSelectedModel as persistModel,
 } from "./modelPrefs";
 import { clearAttention } from "./attention";
@@ -64,6 +66,7 @@ export function useAgent(projectId: string | null) {
   const [compacting, setCompacting] = useState<Record<string, boolean>>({});
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<OcMessageEntry[]>([]);
+  const [pending, setPending] = useState<OcMessageEntry | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [sendingFor, setSendingFor] = useState<string | null>(null);
   const [aborting, setAborting] = useState(false);
@@ -259,12 +262,13 @@ export function useAgent(projectId: string | null) {
     }
   }, [fetchSessions, fetchStatus, fetchMessages, startServer]);
 
-  const selectSession = useCallback((id: string) => {
+  const selectSession = useCallback((id: string, keepPending = false) => {
     draftRef.current = false;
     repairRef.current = false;
     activeRef.current = id;
     setActiveSessionId(id);
     setMessages([]);
+    if (!keepPending) setPending(null);
     setTodos([]);
     const sessionModel = sessionsRef.current.find((s) => s.id === id)?.model;
     if (sessionModel?.providerID && sessionModel.id) {
@@ -287,7 +291,7 @@ export function useAgent(projectId: string | null) {
       const session = await withRestart(() => opencodeApi.createSession(pid));
       if (projectRef.current !== pid) return null;
       setSessions((prev) => [session, ...prev.filter((s) => s.id !== session.id)]);
-      selectSession(session.id);
+      selectSession(session.id, true);
       return session;
     } catch (e) {
       setError(ocErrorText(e));
@@ -303,6 +307,7 @@ export function useAgent(projectId: string | null) {
     activeRef.current = null;
     setActiveSessionId(null);
     setMessages([]);
+    setPending(null);
     setTodos([]);
     setError(null);
     setPermission(null);
@@ -321,6 +326,7 @@ export function useAgent(projectId: string | null) {
         activeRef.current = next;
         setActiveSessionId(next);
         setMessages([]);
+        setPending(null);
       }
     } catch (e) {
       setError(ocErrorText(e));
@@ -346,17 +352,40 @@ export function useAgent(projectId: string | null) {
       const pid = projectRef.current;
       const text = raw.trim();
       if (!pid || (!text && mentionParts.length === 0)) return;
+
+      const optimisticId = `optimistic-${Date.now()}`;
+      const optimistic: OcMessageEntry = {
+        info: { id: optimisticId, role: "user", time: { created: Date.now() } },
+        parts: [
+          ...mentionParts.map((m, i) => ({ ...m, id: `${optimisticId}-m${i}` })),
+          ...(text ? [{ id: `${optimisticId}-p`, type: "text", text }] : []),
+        ],
+      };
+      // Paint the user's turn right away; the serve boot / session create
+      // happens behind it instead of blocking the thread with a spinner.
+      setPending(optimistic);
+      setError(null);
+
       if (!running) {
         const ok = await startServer();
-        if (!ok) return;
+        if (!ok) {
+          setPending(null);
+          return;
+        }
       }
       let sid = activeRef.current;
       if (!sid) {
         const created = await createSession();
-        if (!created) return;
+        if (!created) {
+          setPending(null);
+          return;
+        }
         sid = created.id;
       }
-      if (!sid || sendingForRef.current === sid) return;
+      if (!sid || sendingForRef.current === sid) {
+        setPending(null);
+        return;
+      }
 
       const variant =
         selectedVariant && selectedModel?.variants?.includes(selectedVariant)
@@ -367,22 +396,15 @@ export function useAgent(projectId: string | null) {
         : null;
       const cmd = slash ? commands.find((c) => c.name === slash[1]) : undefined;
 
-      const optimisticId = `optimistic-${Date.now()}`;
-      const optimistic: OcMessageEntry = {
-        info: { id: optimisticId, role: "user", time: { created: Date.now() } },
-        parts: [
-          ...mentionParts.map((m, i) => ({ ...m, id: `${optimisticId}-m${i}` })),
-          ...(text ? [{ id: `${optimisticId}-p`, type: "text", text }] : []),
-        ],
-      };
-      setMessages((prev) => [...prev, optimistic]);
       sendingForRef.current = sid;
       setSendingFor(sid);
-      setError(null);
       markBusy(sid, true);
 
       const sameSession = () =>
         projectRef.current === pid && activeRef.current === sid;
+      const settlePending = () => {
+        if (sameSession()) setPending(null);
+      };
       const deliver = async () => {
         if (cmd) {
           await opencodeApi.sendCommand(pid, sid, {
@@ -391,6 +413,7 @@ export function useAgent(projectId: string | null) {
             ...(selectedModel ? { model: selectedModel.label } : {}),
             ...(variant ? { variant } : {}),
           });
+          settlePending();
           return;
         }
         const res = await opencodeApi.sendMessage(pid, sid, {
@@ -411,18 +434,17 @@ export function useAgent(projectId: string | null) {
         });
         if (sameSession()) {
           setMessages((prev) => [
-            ...prev.filter(
-              (m) => m.info.id !== optimisticId && m.info.id !== res.info.id,
-            ),
+            ...prev.filter((m) => m.info.id !== res.info.id),
             res,
           ]);
+          setPending(null);
         }
       };
       try {
         await withRestart(deliver);
       } catch (e) {
         if (sameSession()) {
-          setMessages((prev) => prev.filter((m) => m.info.id !== optimisticId));
+          setPending(null);
           setError(ocErrorText(e));
         }
         markBusy(sid, false);
@@ -521,6 +543,7 @@ export function useAgent(projectId: string | null) {
     setCompacting({});
     setActiveSessionId(null);
     setMessages([]);
+    setPending(null);
     sendingForRef.current = null;
     setSendingFor(null);
     setError(null);
@@ -589,23 +612,35 @@ export function useAgent(projectId: string | null) {
     if (t) setTodos(t);
   }, [messages]);
 
-  // Model catalog + slash commands for the running server.
+  // Model catalog + slash commands for the running server. While it is down the
+  // picker falls back to the last cached catalog so it stays usable.
   useEffect(() => {
     if (!projectId || !running) {
-      setModels([]);
       setCommands([]);
       setModelsLoading(false);
-      return;
+      let live = true;
+      void getCachedCatalog().then((m) => {
+        if (live) setModels(m);
+      });
+      return () => {
+        live = false;
+      };
     }
     let live = true;
     setModelsLoading(true);
     opencodeApi
       .providers(projectId)
       .then((catalog) => {
-        if (live) setModels(buildModelCatalog(catalog));
+        if (!live) return;
+        const built = buildModelCatalog(catalog);
+        setModels(built);
+        if (built.length > 0) void setCachedCatalog(built);
       })
       .catch(() => {
-        if (live) setModels([]);
+        if (!live) return;
+        void getCachedCatalog().then((m) => {
+          if (live) setModels(m);
+        });
       })
       .finally(() => {
         if (live) setModelsLoading(false);
@@ -721,6 +756,7 @@ export function useAgent(projectId: string | null) {
           if (sendingForRef.current === sid) sendingForRef.current = null;
           setSendingFor((prev) => (prev === sid ? null : prev));
           repairRef.current = false;
+          setPending(null);
           refetch();
           void fetchSessions(projectId);
         }
@@ -734,6 +770,7 @@ export function useAgent(projectId: string | null) {
           setSendingFor((prev) => (prev === sid ? null : prev));
           const msg = ocErrorMessage(props.error);
           if (msg) setError(msg);
+          setPending(null);
           refetch();
         }
       } else if (type === "todo.updated" && isActive) {
@@ -856,6 +893,7 @@ export function useAgent(projectId: string | null) {
     sessionBusy,
     activeSessionId,
     messages,
+    pending,
     loadingHistory,
     activeBusy,
     activeCompacting,

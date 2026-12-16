@@ -273,7 +273,6 @@ export const Composer = ({
         <Pressable
           style={styles.modelChip}
           onPress={onOpenModel}
-          disabled={!running}
           accessibilityRole="button"
           accessibilityLabel={`Model ${modelLabel}`}
         >

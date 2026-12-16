@@ -1,7 +1,11 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getPref, setPref } from "../lib/prefs";
+import type { OcModel } from "./opencode";
 
 const STORAGE_KEY = "model-prefs";
+const CATALOG_KEY = "infinite-pref:model-catalog";
 const MAX_LAST_USED = 100;
+const MAX_CACHED_MODELS = 500;
 
 interface SelectedModel {
   label: string;
@@ -36,6 +40,28 @@ async function load(): Promise<ModelPrefs> {
 
 async function save(): Promise<void> {
   if (cache) await setPref(STORAGE_KEY, cache);
+}
+
+// Kept locally (not synced) so the picker still works while the serve is stopped.
+let catalogCache: OcModel[] | null = null;
+
+export async function getCachedCatalog(): Promise<OcModel[]> {
+  if (catalogCache) return catalogCache;
+  try {
+    const raw = await AsyncStorage.getItem(CATALOG_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    catalogCache = Array.isArray(parsed) ? (parsed as OcModel[]) : [];
+    return catalogCache;
+  } catch {
+    return [];
+  }
+}
+
+export async function setCachedCatalog(models: OcModel[]): Promise<void> {
+  catalogCache = models.slice(0, MAX_CACHED_MODELS);
+  try {
+    await AsyncStorage.setItem(CATALOG_KEY, JSON.stringify(catalogCache));
+  } catch {}
 }
 
 export async function getBookmarks(): Promise<string[]> {
