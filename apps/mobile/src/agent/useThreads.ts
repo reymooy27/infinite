@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import EventSource from "react-native-sse";
 import type { AgentThread, HarnessEvent, HarnessId } from "@infinite/shared";
 import { threadsApi } from "@/api/endpoints";
-import type { OcMessageEntry } from "./opencode";
+import type {
+  OcMessageEntry,
+  OcPermission,
+  OcQuestion,
+  PermissionReply,
+} from "./opencode";
+import type { DraftAttachment } from "./attachments";
 
 function eventToEntry(event: HarnessEvent, seq: number): OcMessageEntry | null {
   const id = `th-${seq}-${Date.now()}`;
@@ -45,6 +51,12 @@ function eventToEntry(event: HarnessEvent, seq: number): OcMessageEntry | null {
   return null;
 }
 
+export interface ThreadRunOptions {
+  model?: string | null;
+  mode?: "plan" | "build";
+  attachments?: DraftAttachment[];
+}
+
 export function useThreads(projectId: string | null) {
   const [threads, setThreads] = useState<AgentThread[]>([]);
   const [loading, setLoading] = useState(false);
@@ -52,6 +64,9 @@ export function useThreads(projectId: string | null) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [permission, setPermission] = useState<OcPermission | null>(null);
+  const [question, setQuestion] = useState<OcQuestion | null>(null);
+  const [compacting, setCompacting] = useState(false);
   const esRef = useRef<EventSource | null>(null);
   const seqRef = useRef(0);
 
@@ -75,6 +90,8 @@ export function useThreads(projectId: string | null) {
     setBusy(false);
     setError(null);
     setThreads([]);
+    setPermission(null);
+    setQuestion(null);
     if (projectId) void refresh();
   }, [projectId, refresh]);
 
@@ -85,6 +102,8 @@ export function useThreads(projectId: string | null) {
     setMessages([]);
     setBusy(false);
     setError(null);
+    setPermission(null);
+    setQuestion(null);
   }, []);
 
   const stop = useCallback(() => {
@@ -100,6 +119,8 @@ export function useThreads(projectId: string | null) {
     setActiveId(threadId);
     setBusy(false);
     setError(null);
+    setPermission(null);
+    setQuestion(null);
     setMessages([]);
     try {
       setMessages(await threadsApi.messages(threadId));
@@ -127,8 +148,9 @@ export function useThreads(projectId: string | null) {
   );
 
   const run = useCallback(
-    (threadId: string, prompt: string, model?: string | null) => {
-      if (!prompt || busy) return;
+    (threadId: string, prompt: string, opts: ThreadRunOptions = {}) => {
+      const attachments = opts.attachments ?? [];
+      if ((!prompt && attachments.length === 0) || busy) return;
       setActiveId(threadId);
       setError(null);
       setBusy(true);
@@ -139,14 +161,36 @@ export function useThreads(projectId: string | null) {
         ...prev,
         {
           info: { id: uid, role: "user", time: { created: now } },
-          parts: [{ id: `${uid}-text`, type: "text", text: prompt }],
+          parts: [
+            ...attachments.map((a, i) => ({
+              id: `${uid}-f${i}`,
+              type: "file",
+              mime: a.mime,
+              filename: a.name,
+              url: a.dataUrl,
+            })),
+            ...(prompt ? [{ id: `${uid}-text`, type: "text", text: prompt }] : []),
+          ],
         },
       ]);
 
       const es = new EventSource(threadsApi.runUrl(threadId), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, ...(model && model !== "default" ? { model } : {}) }),
+        body: JSON.stringify({
+          prompt,
+          ...(opts.model && opts.model !== "default" ? { model: opts.model } : {}),
+          ...(opts.mode ? { mode: opts.mode } : {}),
+          ...(attachments.length > 0
+            ? {
+                attachments: attachments.map((a) => ({
+                  name: a.name,
+                  mime: a.mime,
+                  dataUrl: a.dataUrl,
+                })),
+              }
+            : {}),
+        }),
         pollingInterval: 0,
         timeout: 0,
       });
@@ -163,6 +207,19 @@ export function useThreads(projectId: string | null) {
         try {
           event = JSON.parse(data) as HarnessEvent;
         } catch {
+          return;
+        }
+        if (event.type === "permission") {
+          setPermission({
+            requestID: event.requestID,
+            sessionID: event.sessionId,
+            label: event.label,
+            detail: event.detail ?? "",
+          });
+          return;
+        }
+        if (event.type === "question") {
+          setQuestion(event.question);
           return;
         }
         const entry = eventToEntry(event, seqRef.current++);
@@ -201,6 +258,51 @@ export function useThreads(projectId: string | null) {
     [activeId],
   );
 
+  const replyPermission = useCallback(
+    async (reply: PermissionReply) => {
+      const req = permission;
+      if (!activeId || !req) return;
+      setPermission(null);
+      try {
+        await threadsApi.replyPermission(activeId, req.requestID, reply);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to reply");
+      }
+    },
+    [activeId, permission],
+  );
+
+  // Harness questions have no reply channel: the answer goes back as the next
+  // user turn, like the web client does.
+  const replyQuestion = useCallback(
+    async (answers: string[][]) => {
+      const req = question;
+      if (!activeId || !req) return;
+      setQuestion(null);
+      const text = answers
+        .map((group, i) => {
+          const q = req.questions[i]?.question ?? `Q${i + 1}`;
+          return `${q}: ${group.join(", ")}`;
+        })
+        .join("\n");
+      if (text) run(activeId, text);
+    },
+    [activeId, question, run],
+  );
+
+  const compact = useCallback(async () => {
+    if (!activeId || compacting) return;
+    setCompacting(true);
+    try {
+      const res = await threadsApi.compact(activeId);
+      if (Array.isArray(res.messages)) setMessages(res.messages);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to compact");
+    } finally {
+      setCompacting(false);
+    }
+  }, [activeId, compacting]);
+
   return {
     threads,
     loading,
@@ -208,6 +310,9 @@ export function useThreads(projectId: string | null) {
     busy,
     error,
     activeId,
+    permission,
+    question,
+    compacting,
     refresh,
     open,
     create,
@@ -215,6 +320,10 @@ export function useThreads(projectId: string | null) {
     stop,
     clear,
     remove,
+    replyPermission,
+    replyQuestion,
+    dismissQuestion: () => setQuestion(null),
+    compact,
     setError,
   };
 }

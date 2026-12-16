@@ -473,5 +473,18 @@ export const threadsApi = {
     api.delete<{ ok: boolean }>(`/api/threads/${enc(threadId)}`),
   interrupt: (threadId: string) =>
     api.post<{ ok: boolean }>(`/api/threads/${enc(threadId)}/interrupt`),
+  replyPermission: (
+    threadId: string,
+    requestId: string,
+    reply: "once" | "always" | "reject",
+  ) =>
+    api.post<{ ok: boolean }>(
+      `/api/threads/${enc(threadId)}/permission/${enc(requestId)}`,
+      { reply },
+    ),
+  compact: (threadId: string) =>
+    api.post<{ ok: boolean; messages: OcMessageEntry[] }>(
+      `/api/threads/${enc(threadId)}/compact`,
+    ),
   runUrl: (threadId: string) => `${getApiBase()}/api/threads/${enc(threadId)}/run`,
 };
