@@ -12,6 +12,7 @@ import { startKeepAlive } from "@/agent/keepAlive";
 import { useGlobalNotifications } from "@/agent/useGlobalNotifications";
 import { BackButton, SidebarContent } from "@/components/Sidebar";
 import { initConfig } from "@/config";
+import { hydratePrefs } from "@/lib/prefs";
 import { useAppStore } from "@/stores/useAppStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
@@ -35,10 +36,9 @@ export default function RootLayout() {
   ]);
 
   useEffect(() => {
-    void initConfig();
-    void useSettingsStore
-      .getState()
-      .load()
+    void initConfig()
+      .then(() => hydratePrefs())
+      .then(() => useSettingsStore.getState().load())
       .then(async () => {
         if (!useSettingsStore.getState().notify) return;
         await ensureNotifications();

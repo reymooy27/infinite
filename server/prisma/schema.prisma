@@ -94,3 +94,13 @@ model ThreadEvent {
   @@index([threadId, seq])
   @@map("thread_events")
 }
+
+// Cross-device UI state (recent project order, active project, model prefs, …).
+model UserPreference {
+  key       String   @id
+  value     Json
+  userId    String   @default("local-user") @map("user_id")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("user_preferences")
+}

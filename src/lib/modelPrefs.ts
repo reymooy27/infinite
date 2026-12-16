@@ -1,9 +1,11 @@
 import type { HarnessModel } from "@infinite/shared";
+import { getPref, setPref } from "@/lib/prefs";
 
-// Per-user model preferences for the OpenCode model picker.
-// Bookmarks and last-used timestamps live in localStorage, keyed by model label.
-const STORAGE_KEY = "infinite.model-prefs";
-const CATALOG_KEY = "infinite.model-catalog";
+// Per-user model preferences for the OpenCode model picker. Values travel
+// through `prefs` (server-backed, localStorage-mirrored) so the selected model,
+// bookmarks, and recency follow the user across devices.
+const STORAGE_KEY = "model-prefs";
+const CATALOG_KEY = "model-catalog";
 const MAX_LAST_USED = 100;
 const MAX_CACHED_MODELS = 500;
 
@@ -19,59 +21,41 @@ interface ModelPrefs {
   harnessSelected: Record<string, SelectedModel>;
 }
 
-let cache: ModelPrefs | null = null;
+const EMPTY: ModelPrefs = {
+  bookmarks: [],
+  lastUsed: {},
+  selected: {},
+  harnessSelected: {},
+};
 
 function load(): ModelPrefs {
-  if (cache) return cache;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as Partial<ModelPrefs>) : {};
-    cache = {
-      bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [],
-      lastUsed:
-        parsed.lastUsed && typeof parsed.lastUsed === "object" ? parsed.lastUsed : {},
-      selected:
-        parsed.selected && typeof parsed.selected === "object" ? parsed.selected : {},
-      harnessSelected:
-        parsed.harnessSelected && typeof parsed.harnessSelected === "object"
-          ? parsed.harnessSelected
-          : {},
-    };
-  } catch {
-    cache = { bookmarks: [], lastUsed: {}, selected: {}, harnessSelected: {} };
-  }
-  return cache;
+  const parsed = getPref<Partial<ModelPrefs>>(STORAGE_KEY, {});
+  return {
+    bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [],
+    lastUsed:
+      parsed.lastUsed && typeof parsed.lastUsed === "object" ? parsed.lastUsed : {},
+    selected:
+      parsed.selected && typeof parsed.selected === "object" ? parsed.selected : {},
+    harnessSelected:
+      parsed.harnessSelected && typeof parsed.harnessSelected === "object"
+        ? parsed.harnessSelected
+        : {},
+  };
 }
 
-function save() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(cache ?? {}));
-  } catch {
-    /* quota or privacy mode — preferences stay in memory */
-  }
+function save(prefs: ModelPrefs) {
+  setPref(STORAGE_KEY, prefs);
 }
 
 // Last known OpenCode model catalog, persisted so the picker still works while
 // the server is stopped (it is refreshed whenever a live catalog loads).
 export function getCachedCatalog(): HarnessModel[] {
-  try {
-    const raw = localStorage.getItem(CATALOG_KEY);
-    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
-    return Array.isArray(parsed) ? (parsed as HarnessModel[]) : [];
-  } catch {
-    return [];
-  }
+  const parsed = getPref<unknown>(CATALOG_KEY, null);
+  return Array.isArray(parsed) ? (parsed as HarnessModel[]) : [];
 }
 
 export function setCachedCatalog(models: HarnessModel[]) {
-  try {
-    localStorage.setItem(
-      CATALOG_KEY,
-      JSON.stringify(models.slice(0, MAX_CACHED_MODELS)),
-    );
-  } catch {
-    /* quota or privacy mode — cache stays in memory for this session */
-  }
+  setPref(CATALOG_KEY, models.slice(0, MAX_CACHED_MODELS));
 }
 
 export function getBookmarks(): string[] {
@@ -89,7 +73,7 @@ export function getSelectedModel(projectId: string): SelectedModel | null {
 export function setSelectedModel(projectId: string, label: string, variant?: string) {
   const prefs = load();
   prefs.selected[projectId] = variant ? { label, variant } : { label };
-  save();
+  save(prefs);
 }
 
 /** Last model picked for a non-opencode harness (claude/codex), keyed by harness. */
@@ -100,7 +84,7 @@ export function getHarnessModel(harness: string): SelectedModel | null {
 export function setHarnessModel(harness: string, label: string) {
   const prefs = load();
   prefs.harnessSelected[harness] = { label };
-  save();
+  save(prefs);
 }
 
 /** Toggle a model bookmark and return the new bookmarked state. */
@@ -109,11 +93,11 @@ export function toggleBookmark(label: string): boolean {
   const idx = prefs.bookmarks.indexOf(label);
   if (idx >= 0) {
     prefs.bookmarks.splice(idx, 1);
-    save();
+    save(prefs);
     return false;
   }
   prefs.bookmarks.push(label);
-  save();
+  save(prefs);
   return true;
 }
 
@@ -126,5 +110,5 @@ export function markModelUsed(label: string) {
     entries.sort((a, b) => b[1] - a[1]);
     prefs.lastUsed = Object.fromEntries(entries.slice(0, MAX_LAST_USED));
   }
-  save();
+  save(prefs);
 }

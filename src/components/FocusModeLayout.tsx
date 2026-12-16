@@ -25,6 +25,7 @@ import {
   resolveTerminalLaunch,
 } from "@/lib/terminalLaunch";
 import { getBrowserId } from "@/lib/browserId";
+import { getPref, setPref } from "@/lib/prefs";
 import { markSwipe } from "@/lib/swipeGuard";
 import {
   getNextSSHTerminalTarget,
@@ -100,17 +101,13 @@ export default function FocusModeLayout({
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [workspacePanel, setWorkspacePanel] = useState<WorkspacePanel>("agent");
   const [agentHarness, setAgentHarnessState] = useState<"opencode" | "claude" | "codex">(() => {
-    try {
-      const saved = localStorage.getItem("infinite.agent-harness");
-      if (saved === "opencode" || saved === "claude" || saved === "codex") return saved;
-    } catch {}
+    const saved = getPref<string>("agent-harness", "opencode");
+    if (saved === "opencode" || saved === "claude" || saved === "codex") return saved;
     return "opencode";
   });
   const setAgentHarness = useCallback((next: "opencode" | "claude" | "codex") => {
     setAgentHarnessState(next);
-    try {
-      localStorage.setItem("infinite.agent-harness", next);
-    } catch {}
+    setPref("agent-harness", next);
   }, []);
   const [terminalPickerOpen, setTerminalPickerOpen] = useState(false);
   const keyboardTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);

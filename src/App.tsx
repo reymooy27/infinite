@@ -13,6 +13,7 @@ import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useWindowStore } from "@/stores/useWindowStore";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useFileTransferStore } from "@/stores/useFileTransferStore";
+import { hydratePrefs } from "@/lib/prefs";
 
 export default function App() {
   const { block, unblock } = useNavigationBlockStore();
@@ -49,7 +50,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    fetchProjects();
+    void hydratePrefs().finally(() => fetchProjects());
   }, [fetchProjects]);
 
   // A terminal header upload/download button (or any caller) raises a transfer

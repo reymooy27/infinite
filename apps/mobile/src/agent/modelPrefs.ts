@@ -1,6 +1,6 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getPref, setPref } from "../lib/prefs";
 
-const STORAGE_KEY = "infinite.modelPrefs";
+const STORAGE_KEY = "model-prefs";
 const MAX_LAST_USED = 100;
 
 interface SelectedModel {
@@ -19,32 +19,23 @@ let cache: ModelPrefs | null = null;
 
 async function load(): Promise<ModelPrefs> {
   if (cache) return cache;
-  try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as Partial<ModelPrefs>) : {};
-    cache = {
-      bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [],
-      lastUsed:
-        parsed.lastUsed && typeof parsed.lastUsed === "object" ? parsed.lastUsed : {},
-      selected:
-        parsed.selected && typeof parsed.selected === "object" ? parsed.selected : {},
-      harnessSelected:
-        parsed.harnessSelected && typeof parsed.harnessSelected === "object"
-          ? parsed.harnessSelected
-          : {},
-    };
-  } catch {
-    cache = { bookmarks: [], lastUsed: {}, selected: {}, harnessSelected: {} };
-  }
+  const parsed = await getPref<Partial<ModelPrefs>>(STORAGE_KEY, {});
+  cache = {
+    bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [],
+    lastUsed:
+      parsed.lastUsed && typeof parsed.lastUsed === "object" ? parsed.lastUsed : {},
+    selected:
+      parsed.selected && typeof parsed.selected === "object" ? parsed.selected : {},
+    harnessSelected:
+      parsed.harnessSelected && typeof parsed.harnessSelected === "object"
+        ? parsed.harnessSelected
+        : {},
+  };
   return cache;
 }
 
 async function save(): Promise<void> {
-  try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache ?? {}));
-  } catch {
-    // quota or storage failure: prefs stay in memory
-  }
+  if (cache) await setPref(STORAGE_KEY, cache);
 }
 
 export async function getBookmarks(): Promise<string[]> {

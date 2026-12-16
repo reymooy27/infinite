@@ -10,7 +10,7 @@ import {
   markBusySince,
   clearBusySince,
 } from "@/lib/busySince";
-import { useProjectStore } from "@/stores/useProjectStore";
+import { useProjectStore, readRecentProjectIds } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useActivityStore, anyTerminalBusy } from "@/stores/useActivityStore";
 import { useDockerStore } from "@/stores/useDockerStore";
@@ -28,7 +28,6 @@ const SIDEBAR_SECTIONS = [
   { id: "settings", label: "Settings", icon: "settings" },
 ] as const;
 
-const RECENT_PROJECTS_KEY = "infinite-recent-projects";
 const OC_POLL_MS = 5000;
 
 interface OcSession {
@@ -43,20 +42,6 @@ const sessionCache = new Map<string, OcSession[]>();
 
 function cachedSessions(): Record<string, OcSession[]> {
   return Object.fromEntries(sessionCache);
-}
-
-function readRecentProjectIds(): string[] {
-  if (typeof window === "undefined") return [];
-
-  try {
-    const stored = localStorage.getItem(RECENT_PROJECTS_KEY);
-    const parsed = stored ? JSON.parse(stored) : [];
-    return Array.isArray(parsed)
-      ? parsed.filter((id): id is string => typeof id === "string")
-      : [];
-  } catch {
-    return [];
-  }
 }
 
 function sortProjectsByRecentOpen(

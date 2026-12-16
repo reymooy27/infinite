@@ -56,6 +56,7 @@ import opencodeRouter from "./routes/opencode.js";
 import opencodeHistoryRouter from "./routes/opencode-history.js";
 import harnessRouter from "./routes/harness.js";
 import threadsRouter from "./routes/threads.js";
+import prefsRouter from "./routes/prefs.js";
 
 const LOCAL_USER_ID = "local-user";
 
@@ -113,6 +114,7 @@ app.use("/api/voice", voiceRouter);
 app.use("/api/opencode", opencodeHistoryRouter);
 app.use("/api/opencode", opencodeRouter);
 app.use("/api/harness", harnessRouter);
+app.use("/api/prefs", prefsRouter);
 app.use("/api", threadsRouter);
 
 // ---------------- Docker Manager API ----------------
