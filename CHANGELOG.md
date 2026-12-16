@@ -1,5 +1,45 @@
 # Changelog
 
+## [1.20.0](https://github.com/reymooy27/infinite/compare/infinite-v1.19.0...infinite-v1.20.0) (2026-12-16)
+
+
+### Features
+
+* **agent:** defer harness switch to next message ([aff5772](https://github.com/reymooy27/infinite/commit/aff577283248aa0affb03063e5e14f9d523927ab))
+* **agent:** enable file attachments for claude/codex ([2a5c86b](https://github.com/reymooy27/infinite/commit/2a5c86b708fcb94ce174533e4376e9a097fc1c26))
+* **agent:** persist selected harness across reloads ([7fd132b](https://github.com/reymooy27/infinite/commit/7fd132b442484950ecfc44287ff329500ac88709))
+* **agent:** unify harness UI, import claude/codex sessions ([319b6cd](https://github.com/reymooy27/infinite/commit/319b6cdd1900db881e39cafa28171f252c1f060e))
+* **claude:** manual compaction via /compact ([3adfa8c](https://github.com/reymooy27/infinite/commit/3adfa8c58ab41fdb3587f3641f099bab604b6c0f))
+* **claude:** native permission prompts via stream-json ([8266c45](https://github.com/reymooy27/infinite/commit/8266c451d12ecb1dafe511c99352dd6623171b3a))
+* keep chat usable while opencode is stopped ([74fa737](https://github.com/reymooy27/infinite/commit/74fa737126edbd488cff5182ddd0512069e2c828))
+* **mobile:** harness chat parity with web ([051e689](https://github.com/reymooy27/infinite/commit/051e689a97259e8727151488635059b686fb97aa))
+* **mobile:** parity with web harness chat ([a97744b](https://github.com/reymooy27/infinite/commit/a97744bc29de74116b1b3125994e17352743b064))
+* **mobile:** wire session history search ([3c4ef3c](https://github.com/reymooy27/infinite/commit/3c4ef3c52be4d261599cd3c5a8d19a29884f0517))
+* **prefs:** persist UI state in database for cross-device sync ([6331238](https://github.com/reymooy27/infinite/commit/6331238cf5e92f4997b96a21e1cadbe7b8d39142))
+* **prefs:** sync UI state across devices via database ([cbabb5d](https://github.com/reymooy27/infinite/commit/cbabb5d6c911d9f23e2c348ffff945585b55fb16))
+* unify agent threads across harnesses ([b9bd285](https://github.com/reymooy27/infinite/commit/b9bd285f2990b70ba8e6b69c5077d4ba8e4cb7ac))
+* unify agent threads across harnesses ([85e9ef8](https://github.com/reymooy27/infinite/commit/85e9ef86ce97059ea735139bf0a44080acbe7917))
+
+
+### Bug Fixes
+
+* **chat:** always follow new output on web ([f7b0285](https://github.com/reymooy27/infinite/commit/f7b028515bfb4d694aa14724aa33707ce32806f2))
+* **claude:** keep SSE stream live with heartbeat ([cdf0d8d](https://github.com/reymooy27/infinite/commit/cdf0d8d8d1b166e3738c55070ac01d72e84ebb83))
+* **codex:** use resume subcommand and --sandbox flag ([545a4ec](https://github.com/reymooy27/infinite/commit/545a4ec5d032f3b63a6c0c825c862522073aa800))
+* resume last session when opencode is stopped ([b0155ce](https://github.com/reymooy27/infinite/commit/b0155cedd3e181b035de4a0ec00f167aa9c447b8))
+* **threads:** serialize runs and seq allocation ([949ddc9](https://github.com/reymooy27/infinite/commit/949ddc98ff8704b0e7e08bd686fd9b819c5e0510))
+
+
+### Performance Improvements
+
+* cache session summaries and throttle thread import ([5e542d1](https://github.com/reymooy27/infinite/commit/5e542d19b1246cc0e193e28c1d98c231b891f7ba))
+* **sidebar:** cache project icons and sessions, parallelize fetches ([66f24af](https://github.com/reymooy27/infinite/commit/66f24af44e890f6013589161b70ca8c62d1d7527))
+
+
+### Reverts
+
+* drop redundant Start OpenCode button ([963cff1](https://github.com/reymooy27/infinite/commit/963cff1ea39896c832b976d69927b37692dfceed))
+
 ## [1.19.0](https://github.com/reymooy27/infinite/compare/infinite-v1.18.0...infinite-v1.19.0) (2026-12-12)
 
 
