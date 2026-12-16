@@ -1,11 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getPref, setPref } from "../lib/prefs";
-import type { OcModel } from "./opencode";
+import type { OcCommand, OcModel } from "./opencode";
 
 const STORAGE_KEY = "model-prefs";
 const CATALOG_KEY = "infinite-pref:model-catalog";
+const COMMANDS_KEY = "infinite-pref:command-catalog";
 const MAX_LAST_USED = 100;
 const MAX_CACHED_MODELS = 500;
+const MAX_CACHED_COMMANDS = 500;
 
 interface SelectedModel {
   label: string;
@@ -61,6 +63,29 @@ export async function setCachedCatalog(models: OcModel[]): Promise<void> {
   catalogCache = models.slice(0, MAX_CACHED_MODELS);
   try {
     await AsyncStorage.setItem(CATALOG_KEY, JSON.stringify(catalogCache));
+  } catch {}
+}
+
+// Last known slash-command / skill list, kept locally so the `/` menu still
+// lists skills while the serve is stopped (refreshed on every live load).
+let commandsCache: OcCommand[] | null = null;
+
+export async function getCachedCommands(): Promise<OcCommand[]> {
+  if (commandsCache) return commandsCache;
+  try {
+    const raw = await AsyncStorage.getItem(COMMANDS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    commandsCache = Array.isArray(parsed) ? (parsed as OcCommand[]) : [];
+    return commandsCache;
+  } catch {
+    return [];
+  }
+}
+
+export async function setCachedCommands(commands: OcCommand[]): Promise<void> {
+  commandsCache = commands.slice(0, MAX_CACHED_COMMANDS);
+  try {
+    await AsyncStorage.setItem(COMMANDS_KEY, JSON.stringify(commandsCache));
   } catch {}
 }
 

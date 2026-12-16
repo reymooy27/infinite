@@ -26,8 +26,10 @@ import {
 } from "./opencode";
 import {
   getCachedCatalog,
+  getCachedCommands,
   getSelectedModel as getSavedModel,
   setCachedCatalog,
+  setCachedCommands,
   setSelectedModel as persistModel,
 } from "./modelPrefs";
 import { clearAttention } from "./attention";
@@ -616,11 +618,13 @@ export function useAgent(projectId: string | null) {
   // picker falls back to the last cached catalog so it stays usable.
   useEffect(() => {
     if (!projectId || !running) {
-      setCommands([]);
       setModelsLoading(false);
       let live = true;
       void getCachedCatalog().then((m) => {
         if (live) setModels(m);
+      });
+      void getCachedCommands().then((c) => {
+        if (live) setCommands(c);
       });
       return () => {
         live = false;
@@ -648,10 +652,17 @@ export function useAgent(projectId: string | null) {
     opencodeApi
       .commands(projectId)
       .then((c) => {
-        if (live) setCommands(Array.isArray(c) ? c : []);
+        if (!live) return;
+        const list = Array.isArray(c) ? c : [];
+        setCommands(list);
+        if (list.length > 0)
+          void setCachedCommands(list.map((cm) => ({ name: cm.name, description: cm.description })));
       })
       .catch(() => {
-        if (live) setCommands([]);
+        if (!live) return;
+        void getCachedCommands().then((c) => {
+          if (live) setCommands(c);
+        });
       });
     return () => {
       live = false;

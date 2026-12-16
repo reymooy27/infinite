@@ -6,8 +6,10 @@ import { getPref, setPref } from "@/lib/prefs";
 // bookmarks, and recency follow the user across devices.
 const STORAGE_KEY = "model-prefs";
 const CATALOG_KEY = "model-catalog";
+const COMMANDS_KEY = "command-catalog";
 const MAX_LAST_USED = 100;
 const MAX_CACHED_MODELS = 500;
+const MAX_CACHED_COMMANDS = 500;
 
 interface SelectedModel {
   label: string;
@@ -56,6 +58,23 @@ export function getCachedCatalog(): HarnessModel[] {
 
 export function setCachedCatalog(models: HarnessModel[]) {
   setPref(CATALOG_KEY, models.slice(0, MAX_CACHED_MODELS));
+}
+
+// Last known OpenCode slash-command / skill list, persisted so the `/` menu
+// still lists skills while the serve is stopped or a non-opencode harness is
+// selected (refreshed whenever a live command list loads).
+export interface CachedCommand {
+  name: string;
+  description?: string;
+}
+
+export function getCachedCommands(): CachedCommand[] {
+  const parsed = getPref<CachedCommand[] | null>(COMMANDS_KEY, null);
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+export function setCachedCommands(commands: CachedCommand[]) {
+  setPref(COMMANDS_KEY, commands.slice(0, MAX_CACHED_COMMANDS));
 }
 
 export function getBookmarks(): string[] {

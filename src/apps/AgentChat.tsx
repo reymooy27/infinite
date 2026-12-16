@@ -80,6 +80,8 @@ import {
   setHarnessModel,
   getCachedCatalog,
   setCachedCatalog,
+  getCachedCommands,
+  setCachedCommands,
 } from "@/lib/modelPrefs";
 import type { Project } from "@/types";
 
@@ -276,7 +278,7 @@ export default function AgentChat({
   const [question, setQuestion] = useState<OcQuestion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
-  const [commands, setCommands] = useState<OcCommand[]>([]);
+  const [commands, setCommands] = useState<OcCommand[]>(() => getCachedCommands());
   const [models, setModels] = useState<OcModel[]>([]);
   const [selectedModel, setSelectedModel] = useState<OcModel | null>(null);
   const [selectedVariant, setSelectedVariant] = useState<string | undefined>();
@@ -713,8 +715,13 @@ export default function AgentChat({
         void ocReq<OcCommand[]>(`/api/opencode/${encodeURIComponent(pid)}/proxy/command`, {
           signal: ctrl.signal,
         })
-          .then((d) => setCommands(Array.isArray(d) ? d : []))
-          .catch(() => setCommands([]))
+          .then((d) => {
+            const list = Array.isArray(d) ? d : [];
+            setCommands(list);
+            if (list.length > 0)
+              setCachedCommands(list.map((c) => ({ name: c.name, description: c.description })));
+          })
+          .catch(() => setCommands(getCachedCommands()))
           .finally(() => controllersRef.current.delete(ctrl));
         const [catalog, cfg] = await Promise.all([
           ocReq<ProviderCatalog>(`/api/opencode/${encodeURIComponent(pid)}/proxy/provider`, {
@@ -750,7 +757,7 @@ export default function AgentChat({
   // down the picker falls back to the last cached catalog so it stays usable.
   useEffect(() => {
     if (!projectId || !running || !isOpencode) {
-      setCommands([]);
+      setCommands(getCachedCommands());
       if (isOpencode) setModels(getCachedCatalog());
       if (isOpencode) setConfigDefault(null);
       if (isOpencode) setModelsLoading(false);
