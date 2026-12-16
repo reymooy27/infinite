@@ -4,7 +4,7 @@ import { Linking, ScrollView, StyleSheet, View } from "react-native";
 import { CopyButton } from "@/components/CopyButton";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
-import { parseInline, parseMarkdown, type InlineNode } from "./markdown";
+import { parseInline, parseMarkdown, softWrap, type InlineNode } from "./markdown";
 import { FILE_PATH_RE } from "./opencode";
 
 const BASE_FONT = 15;
@@ -20,19 +20,19 @@ function renderInline(
       case "bold":
         return (
           <Text key={i} style={[styles.strong, { color }]}>
-            {n.text}
+            {softWrap(n.text)}
           </Text>
         );
       case "italic":
         return (
           <Text key={i} style={[styles.em, { color }]}>
-            {n.text}
+            {softWrap(n.text)}
           </Text>
         );
       case "strike":
         return (
           <Text key={i} style={[styles.strike, { color }]}>
-            {n.text}
+            {softWrap(n.text)}
           </Text>
         );
       case "code":
@@ -43,13 +43,13 @@ function renderInline(
               style={[styles.fileLink, { fontSize: scale(13) }]}
               onPress={() => onOpenFile(n.text)}
             >
-              {n.text}
+              {softWrap(n.text, 12)}
             </Text>
           );
         }
         return (
           <Text key={i} style={[styles.inlineCode, { fontSize: scale(13) }]}>
-            {n.text}
+            {softWrap(n.text, 12)}
           </Text>
         );
       case "link":
@@ -61,11 +61,11 @@ function renderInline(
               Linking.openURL(n.url).catch(() => {});
             }}
           >
-            {n.text}
+            {softWrap(n.text)}
           </Text>
         );
       default:
-        return n.text;
+        return softWrap(n.text);
     }
   });
 }
@@ -96,7 +96,11 @@ export function Markdown({
                 <Text style={styles.codeLang}>{b.lang || "code"}</Text>
                 <CopyButton text={b.text} />
               </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.scrollX}
+              >
                 <Text
                   style={[
                     styles.codeText,
@@ -171,7 +175,11 @@ export function Markdown({
           };
           return (
             <View key={i} style={styles.table}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.scrollX}
+              >
                 <View>
                   <View style={[styles.tr, styles.thead]}>
                     {b.header.map((c, j) => (
@@ -226,6 +234,7 @@ export function Markdown({
 
 const styles = StyleSheet.create({
   root: { gap: 7 },
+  scrollX: { maxWidth: "100%", flexShrink: 1 },
   body: { fontSize: 15, lineHeight: 22 },
   heading: { fontWeight: "700", marginTop: 2 },
   strong: { fontWeight: "700" },

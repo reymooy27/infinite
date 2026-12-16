@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { CopyButton } from "@/components/CopyButton";
 import { theme } from "@/theme";
 import { Markdown } from "./Markdown";
+import { softWrap } from "./markdown";
 import {
   ocErrorMessage,
   relTime,
@@ -47,16 +48,16 @@ function ToolRow({ part }: { part: OcPart }) {
       {open ? (
         <View style={styles.toolBody}>
           <Text style={styles.toolJson} selectable>
-            {JSON.stringify(st?.input ?? {}, null, 2)}
+            {softWrap(JSON.stringify(st?.input ?? {}, null, 2))}
           </Text>
           {st?.status === "completed" && st.output ? (
             <Text style={styles.toolJson} selectable>
-              {st.output}
+              {softWrap(st.output)}
             </Text>
           ) : null}
           {st?.status === "error" && st.error ? (
             <Text style={[styles.toolJson, { color: theme.danger }]} selectable>
-              {st.error}
+              {softWrap(st.error)}
             </Text>
           ) : null}
         </View>
@@ -71,7 +72,7 @@ function ReasoningRow({ part }: { part: OcPart }) {
     <View style={styles.reasoning}>
       <Text style={styles.reasoningLabel}>reasoning</Text>
       <Text style={styles.reasoningText} selectable>
-        {part.text}
+        {softWrap(part.text)}
       </Text>
     </View>
   );
@@ -240,7 +241,7 @@ export const ChatMessage = memo(function ChatMessage({
           <View style={styles.errorBox}>
             <Ionicons name="alert-circle" size={13} color={theme.danger} />
             <Text style={styles.errorText} selectable>
-              {ocErrorMessage(error) ?? "Model error"}
+              {softWrap(ocErrorMessage(error) ?? "Model error")}
             </Text>
           </View>
         ) : null}
