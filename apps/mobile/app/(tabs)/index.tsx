@@ -661,7 +661,7 @@ export default function AgentScreen() {
           }}
           findFiles={isOpencode ? agent.findFiles : async () => []}
           directory={project?.directory ?? null}
-          commands={isOpencode ? agent.commands : []}
+          commands={agent.commands}
           snack={snack}
           attachments={attachments}
           onPickAttachments={() => void pickFiles()}
