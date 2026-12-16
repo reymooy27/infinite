@@ -1,38 +1,28 @@
 import { create } from "zustand";
 import { api } from "@/lib/api";
 import { markProjectSwitch } from "@/lib/switchFocusGuard";
+import { getPref, setPref } from "@/lib/prefs";
 import type { Project } from "@/types";
 
-const RECENT_PROJECTS_KEY = "infinite-recent-projects";
-const PREVIOUS_PROJECT_KEY = "infinite-previous-project";
+const RECENT_PROJECTS_KEY = "recent-projects";
+const ACTIVE_PROJECT_KEY = "active-project";
+const PREVIOUS_PROJECT_KEY = "previous-project";
 
 export function readRecentProjectIds(): string[] {
-  if (typeof window === "undefined") return [];
-
-  try {
-    const stored = localStorage.getItem(RECENT_PROJECTS_KEY);
-    if (!stored) return [];
-    const parsed = JSON.parse(stored);
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
+  const parsed = getPref<unknown>(RECENT_PROJECTS_KEY, []);
+  return Array.isArray(parsed)
+    ? parsed.filter((id): id is string => typeof id === "string")
+    : [];
 }
 
 function markProjectOpened(projectId: string) {
-  if (typeof window === "undefined") return;
-
   const nextIds = [projectId, ...readRecentProjectIds().filter((id) => id !== projectId)];
-  localStorage.setItem(RECENT_PROJECTS_KEY, JSON.stringify(nextIds.slice(0, 100)));
+  setPref(RECENT_PROJECTS_KEY, nextIds.slice(0, 100));
 }
 
 function readPreviousProjectId(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return localStorage.getItem(PREVIOUS_PROJECT_KEY);
-  } catch {
-    return null;
-  }
+  const value = getPref<string | null>(PREVIOUS_PROJECT_KEY, null);
+  return typeof value === "string" ? value : null;
 }
 
 interface ProjectState {
@@ -80,10 +70,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         return;
       }
 
-      const storedId =
-        typeof window !== "undefined"
-          ? localStorage.getItem("infinite-active-project")
-          : null;
+      const storedId = getPref<string | null>(ACTIVE_PROJECT_KEY, null);
       const active =
         projects.find((p) => p.id === storedId) ??
         projects.find((p) => p.isDefault) ??
@@ -91,6 +78,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
       set({ projects, activeProjectId: active.id, loading: false });
       markProjectOpened(active.id);
+      set({ previousProjectId: readPreviousProjectId() });
 
       const { useWindowStore } = await import("@/stores/useWindowStore");
       await useWindowStore.getState().loadProjectCanvas(active.id);
@@ -127,9 +115,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       if (activeProjectId === id) {
         const next = remaining[0];
         set({ activeProjectId: next.id });
-        if (typeof window !== "undefined") {
-          localStorage.setItem("infinite-active-project", next.id);
-        }
+        setPref(ACTIVE_PROJECT_KEY, next.id);
         const { useWindowStore } = await import("@/stores/useWindowStore");
         await useWindowStore.getState().loadProjectCanvas(next.id);
       }
@@ -180,11 +166,9 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     }
 
     set({ activeProjectId: id, previousProjectId: activeProjectId });
-    if (typeof window !== "undefined") {
-      localStorage.setItem("infinite-active-project", id);
-      if (activeProjectId) {
-        localStorage.setItem(PREVIOUS_PROJECT_KEY, activeProjectId);
-      }
+    setPref(ACTIVE_PROJECT_KEY, id);
+    if (activeProjectId) {
+      setPref(PREVIOUS_PROJECT_KEY, activeProjectId);
     }
     markProjectOpened(id);
     await useWindowStore.getState().loadProjectCanvas(id);

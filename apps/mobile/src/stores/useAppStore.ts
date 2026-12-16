@@ -1,21 +1,16 @@
 import type { CreateProjectInput, Project, SSHConnection } from "@infinite/shared";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 import { connectionsApi, projectsApi } from "../api/endpoints";
+import { getPref, setPref } from "../lib/prefs";
 
-const ACTIVE_PROJECT_KEY = "infinite.activeProjectId";
-const RECENT_PROJECTS_KEY = "infinite-recent-projects";
+const ACTIVE_PROJECT_KEY = "active-project";
+const RECENT_PROJECTS_KEY = "recent-projects";
 
 async function readRecentProjects(): Promise<string[]> {
-  try {
-    const stored = await AsyncStorage.getItem(RECENT_PROJECTS_KEY);
-    const parsed = stored ? JSON.parse(stored) : [];
-    return Array.isArray(parsed)
-      ? parsed.filter((id): id is string => typeof id === "string")
-      : [];
-  } catch {
-    return [];
-  }
+  const parsed = await getPref<unknown>(RECENT_PROJECTS_KEY, []);
+  return Array.isArray(parsed)
+    ? parsed.filter((id): id is string => typeof id === "string")
+    : [];
 }
 
 function withRecent(list: string[], id: string): string[] {
@@ -71,7 +66,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const projects = await projectsApi.list();
       const [stored, recentProjectIds] = await Promise.all([
-        AsyncStorage.getItem(ACTIVE_PROJECT_KEY),
+        getPref<string | null>(ACTIVE_PROJECT_KEY, null),
         readRecentProjects(),
       ]);
       const current = get().activeProjectId ?? stored;
@@ -98,8 +93,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       const project = await projectsApi.create(input);
       const recentProjectIds = withRecent(get().recentProjectIds, project.id);
       await Promise.all([
-        AsyncStorage.setItem(ACTIVE_PROJECT_KEY, project.id),
-        AsyncStorage.setItem(RECENT_PROJECTS_KEY, JSON.stringify(recentProjectIds)),
+        setPref(ACTIVE_PROJECT_KEY, project.id),
+        setPref(RECENT_PROJECTS_KEY, recentProjectIds),
       ]);
       set((state) => ({
         projects: [...state.projects, project],
@@ -117,11 +112,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   setActiveProject: (id) => {
     const recentProjectIds = withRecent(get().recentProjectIds, id);
     set({ activeProjectId: id, recentProjectIds });
-    void AsyncStorage.setItem(ACTIVE_PROJECT_KEY, id);
-    void AsyncStorage.setItem(
-      RECENT_PROJECTS_KEY,
-      JSON.stringify(recentProjectIds),
-    );
+    void setPref(ACTIVE_PROJECT_KEY, id);
+    void setPref(RECENT_PROJECTS_KEY, recentProjectIds);
   },
   setActiveConnection: (id) => set({ activeConnectionId: id }),
   requestSession: (id) => set({ requestedSessionId: id }),
