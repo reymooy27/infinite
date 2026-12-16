@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import {
+  HARNESS_CAPABILITIES,
   HARNESS_LABELS,
   HARNESS_STATIC_MODELS,
   type HarnessId,
@@ -11,6 +12,12 @@ import { Text } from "@/components/Text";
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { ChatMessage } from "@/agent/ChatMessage";
 import { Composer } from "@/agent/Composer";
+import {
+  attachmentParts,
+  MAX_ATTACH,
+  pickAttachments,
+  type DraftAttachment,
+} from "@/agent/attachments";
 import { FilePreviewSheet } from "@/agent/FilePreviewSheet";
 import { ModelSheet } from "@/agent/ModelSheet";
 import { getHarnessModel, markModelUsed, setHarnessModel } from "@/agent/modelPrefs";
@@ -34,6 +41,7 @@ import { Screen } from "@/components/Screen";
 import { ProjectAvatar } from "@/components/ProjectAvatar";
 import { Spinner } from "@/components/Spinner";
 import { useAppStore } from "@/stores/useAppStore";
+import { getPref, setPref } from "@/lib/prefs";
 import { theme } from "@/theme";
 
 function PlanBar({ todos }: { todos: OcTodo[] }) {
@@ -86,6 +94,7 @@ export default function AgentScreen() {
   const [draftHarness, setDraftHarness] = useState<HarnessId>("opencode");
   const [draftModel, setDraftModel] = useState<HarnessModel | null>(null);
   const [headerHeight, setHeaderHeight] = useState(0);
+  const harnessReadyRef = useRef(false);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const project = useAppStore(
     (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
@@ -100,8 +109,29 @@ export default function AgentScreen() {
     void fetchProjects();
   }, [fetchProjects]);
 
+  useEffect(() => {
+    let live = true;
+    void getPref<HarnessId>("agent-harness", "opencode").then((saved) => {
+      if (!live) return;
+      harnessReadyRef.current = true;
+      if (saved === "opencode" || saved === "claude" || saved === "codex") {
+        setHarness(saved);
+        setDraftHarness(saved);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!harnessReadyRef.current) return;
+    void setPref("agent-harness", harness);
+  }, [harness]);
+
   const agent = useAgent(activeProjectId);
   const isOpencode = harness === "opencode";
+  const caps = HARNESS_CAPABILITIES[harness];
   const [harnessModel, setHarnessModelState] = useState<HarnessModel | null>(null);
   const threadsState = useThreads(activeProjectId);
 
@@ -142,15 +172,22 @@ export default function AgentScreen() {
   const [diffOpen, setDiffOpen] = useState(false);
   const [filePath, setFilePath] = useState<string | null>(null);
   const [snack, setSnack] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [atBottom, setAtBottom] = useState(true);
   const listRef = useRef<FlatList<OcMessageEntry>>(null);
   const atBottomRef = useRef(true);
   const snackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingSendRef = useRef<{ text: string; parts: OcFilePart[] } | null>(null);
+  const pendingSendRef = useRef<{
+    text: string;
+    parts: OcFilePart[];
+    attachments: DraftAttachment[];
+  } | null>(null);
   const activeThread = threadsState.threads.find((t) => t.id === threadsState.activeId) ?? null;
   const shownMessages = isOpencode ? agent.messages : threadsState.messages;
   const shownBusy = isOpencode ? agent.activeBusy : threadsState.busy;
   const shownError = isOpencode ? agent.error : threadsState.error;
+  const shownPermission = isOpencode ? agent.permission : threadsState.permission;
+  const activeQuestion = isOpencode ? agent.question : threadsState.question;
   const shownModelLabel =
     draftHarness !== harness
       ? `${HARNESS_LABELS[draftHarness]} →`
@@ -289,10 +326,14 @@ export default function AgentScreen() {
         ? harnessModel
         : null;
 
-  const deliver = (text: string, parts: OcFilePart[]) => {
+  const deliver = (
+    text: string,
+    parts: OcFilePart[],
+    files: DraftAttachment[] = [],
+  ) => {
     scrollToLatest();
     if (isOpencode) {
-      void agent.send(text, parts);
+      void agent.send(text, [...parts, ...attachmentParts(files)]);
       return;
     }
     void (async () => {
@@ -301,18 +342,31 @@ export default function AgentScreen() {
           ? activeThread
           : await threadsState.create(harness, resolvedHarnessModel?.label ?? null);
       if (thread) {
-        threadsState.run(thread.id, text, resolvedHarnessModel?.modelID ?? null);
+        threadsState.run(thread.id, text, {
+          model: resolvedHarnessModel?.modelID ?? null,
+          mode: agent.mode,
+          attachments: files,
+        });
       }
     })();
   };
 
-  const send = (text: string, parts: OcFilePart[]) => {
+  const send = (text: string, parts: OcFilePart[], files: DraftAttachment[] = []) => {
+    setAttachments([]);
     if (draftHarness !== harness) {
-      pendingSendRef.current = { text, parts };
+      pendingSendRef.current = { text, parts, attachments: files };
       setHarness(draftHarness);
       return;
     }
-    deliver(text, parts);
+    deliver(text, parts, files);
+  };
+
+  const pickFiles = async () => {
+    const { files, error } = await pickAttachments(
+      MAX_ATTACH - attachments.length,
+    );
+    if (error) flash(error);
+    if (files.length > 0) setAttachments((prev) => [...prev, ...files]);
   };
 
   useEffect(() => {
@@ -320,7 +374,7 @@ export default function AgentScreen() {
     if (!isOpencode && !resolvedHarnessModel) return;
     const pending = pendingSendRef.current;
     pendingSendRef.current = null;
-    deliver(pending.text, pending.parts);
+    deliver(pending.text, pending.parts, pending.attachments);
   }, [harness, draftHarness, isOpencode, resolvedHarnessModel]);
 
   const newThread = async () => {
@@ -533,12 +587,18 @@ export default function AgentScreen() {
           </View>
         )}
 
-        {isOpencode && agent.question ? (
+        {activeQuestion ? (
           <QuestionBar
-            key={agent.question.requestID}
-            question={agent.question}
-            onAnswer={(answers) => void agent.replyQuestion(answers)}
-            onClose={agent.dismissQuestion}
+            key={activeQuestion.requestID}
+            question={activeQuestion}
+            onAnswer={(answers) =>
+              isOpencode
+                ? void agent.replyQuestion(answers)
+                : void threadsState.replyQuestion(answers)
+            }
+            onClose={
+              isOpencode ? agent.dismissQuestion : threadsState.dismissQuestion
+            }
           />
         ) : null}
 
@@ -561,10 +621,14 @@ export default function AgentScreen() {
           </View>
         ) : null}
 
-        {isOpencode && agent.permission ? (
+        {shownPermission ? (
           <PermissionBar
-            permission={agent.permission}
-            onReply={(reply) => void agent.replyPermission(reply)}
+            permission={shownPermission}
+            onReply={(reply) =>
+              isOpencode
+                ? void agent.replyPermission(reply)
+                : void threadsState.replyPermission(reply)
+            }
           />
         ) : null}
 
@@ -578,9 +642,12 @@ export default function AgentScreen() {
           busy={shownBusy}
           sending={isOpencode ? agent.sending : shownBusy}
           aborting={isOpencode ? agent.aborting : false}
-          compacting={isOpencode ? agent.activeCompacting : false}
+          compacting={isOpencode ? agent.activeCompacting : threadsState.compacting}
           context={isOpencode ? agent.context : null}
-          onCompact={() => void agent.compact()}
+          onCompact={() => {
+            if (isOpencode) void agent.compact();
+            else void threadsState.compact();
+          }}
           onSend={(text, parts) => send(text, parts)}
           onStop={() => {
             if (isOpencode) void agent.stop();
@@ -590,8 +657,14 @@ export default function AgentScreen() {
           directory={project?.directory ?? null}
           commands={isOpencode ? agent.commands : []}
           snack={snack}
-          hideMode={!isOpencode}
-          hideCompact={!isOpencode}
+          attachments={attachments}
+          onPickAttachments={() => void pickFiles()}
+          onRemoveAttachment={(i) =>
+            setAttachments((prev) => prev.filter((_, idx) => idx !== i))
+          }
+          canAttach={caps.attachments}
+          hideMode={!caps.planMode}
+          hideCompact={!caps.compact}
         />
       </KeyboardAvoidingView>
 

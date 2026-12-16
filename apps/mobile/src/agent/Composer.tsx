@@ -36,6 +36,10 @@ export interface ComposerProps {
   directory: string | null;
   commands: OcCommand[];
   snack: string | null;
+  attachments: { name: string; mime: string }[];
+  onPickAttachments: () => void;
+  onRemoveAttachment: (index: number) => void;
+  canAttach: boolean;
   hideMode?: boolean;
   hideCompact?: boolean;
 }
@@ -59,6 +63,10 @@ export const Composer = ({
   directory,
   commands,
   snack,
+  attachments,
+  onPickAttachments,
+  onRemoveAttachment,
+  canAttach,
   hideMode,
   hideCompact,
 }: ComposerProps) => {
@@ -113,7 +121,7 @@ export const Composer = ({
 
   const submit = () => {
     const text = input.trim();
-    if ((!text && mentions.length === 0) || busy) return;
+    if ((!text && mentions.length === 0 && attachments.length === 0) || busy) return;
     const parts = buildMentionParts(input, mentions, directory);
     setInput("");
     setMentions([]);
@@ -153,6 +161,36 @@ export const Composer = ({
         <View style={styles.snack}>
           <Text style={styles.snackText}>{snack}</Text>
         </View>
+      ) : null}
+
+      {attachments.length > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.attachRow}
+          keyboardShouldPersistTaps="always"
+        >
+          {attachments.map((f, i) => (
+            <View key={`${f.name}-${i}`} style={styles.attachChip}>
+              <Ionicons
+                name={f.mime.startsWith("image/") ? "image-outline" : "document-outline"}
+                size={13}
+                color={theme.fgDim}
+              />
+              <Text style={styles.attachName} numberOfLines={1}>
+                {f.name}
+              </Text>
+              <Pressable
+                onPress={() => onRemoveAttachment(i)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${f.name}`}
+              >
+                <Ionicons name="close" size={13} color={theme.fgDim} />
+              </Pressable>
+            </View>
+          ))}
+        </ScrollView>
       ) : null}
 
       {running && !hideCompact ? (
@@ -205,6 +243,19 @@ export const Composer = ({
       ) : null}
 
       <View style={styles.composer}>
+        <Pressable
+          style={styles.attachBtn}
+          onPress={onPickAttachments}
+          disabled={!canAttach || busy}
+          accessibilityRole="button"
+          accessibilityLabel="Attach files"
+        >
+          <Ionicons
+            name="add"
+            size={19}
+            color={!canAttach || busy ? theme.fgDim : theme.fg}
+          />
+        </Pressable>
         {hideMode ? null : (
           <Pressable
             style={[styles.modeBtn, mode === "plan" && styles.modeBtnPlan]}
@@ -260,9 +311,12 @@ export const Composer = ({
           </Pressable>
         ) : (
           <Pressable
-            style={[styles.sendBtn, !input.trim() && styles.sendBtnDisabled]}
+            style={[
+              styles.sendBtn,
+              !input.trim() && attachments.length === 0 && styles.sendBtnDisabled,
+            ]}
             onPress={submit}
-            disabled={!input.trim() && mentions.length === 0}
+            disabled={!input.trim() && mentions.length === 0 && attachments.length === 0}
             accessibilityRole="button"
             accessibilityLabel="Send"
           >
@@ -310,6 +364,27 @@ const styles = StyleSheet.create({
     borderColor: theme.border,
   },
   snackText: { color: theme.fg, fontSize: 12 },
+  attachRow: { gap: 6, paddingBottom: 6 },
+  attachChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    maxWidth: 180,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: theme.bgAlt,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+  },
+  attachName: { color: theme.fg, fontSize: 11, flexShrink: 1 },
+  attachBtn: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+  },
   statusRow: {
     flexDirection: "row",
     justifyContent: "flex-end",
