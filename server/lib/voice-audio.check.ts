@@ -33,8 +33,15 @@ test("encodeWav writes a mono 16 kHz PCM16 header and payload", () => {
   assert.equal(wav.readUInt32LE(24), TARGET_SAMPLE_RATE);
   assert.equal(wav.readUInt16LE(34), 16);
   assert.equal(wav.readUInt32LE(40), samples.length * 2);
-  assert.equal(wav.length, 44 + samples.length * 2);
-  assert.equal(wav.readInt16LE(44), 16384);
+assert.equal(wav.length, 44 + samples.length * 2);
+assert.equal(wav.readInt16LE(44), 16384);
+
+const pcm = Buffer.alloc(4);
+pcm.writeInt16LE(16472, 0);
+pcm.writeInt16LE(-12345, 2);
+const roundTrip = encodeWav(pcm16ToFloat32(pcm));
+assert.equal(roundTrip.readInt16LE(44), 16472);
+assert.equal(roundTrip.readInt16LE(46), -12345);
 });
 
 test("cleanTranscript strips whisper non-speech markers", () => {

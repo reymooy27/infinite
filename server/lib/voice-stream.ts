@@ -9,7 +9,7 @@ import {
   rms,
   TARGET_SAMPLE_RATE,
 } from "./voice-audio.js";
-import { ensureWhisperServer, transcribeWav } from "./whisper.js";
+import { currentWhisperModel, ensureWhisperServer, transcribeWav } from "./whisper.js";
 
 const MAX_SESSION_SAMPLES = 5 * 60 * TARGET_SAMPLE_RATE;
 const MAX_FRAME_BYTES = 64_000;
@@ -249,7 +249,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
         if (closed) return;
         started = true;
         starting = false;
-        safeSend({ type: "ready", language, model: "base-q8_0" });
+        safeSend({ type: "ready", language, model: currentWhisperModel() });
       } catch (error) {
         starting = false;
         if (!closed) {

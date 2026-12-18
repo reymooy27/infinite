@@ -6,7 +6,7 @@ import path from "node:path";
 import { cleanTranscript } from "./voice-audio.js";
 import { logger } from "./logger.js";
 
-const DEFAULT_MODEL = "ggml-base-q8_0.bin";
+const DEFAULT_MODEL = "ggml-small-q5_1.bin";
 const DEFAULT_VAD_MODEL = "ggml-silero-v6.2.0.bin";
 const STARTUP_TIMEOUT_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 45_000;
@@ -366,6 +366,14 @@ export async function transcribeWav(
     target.busy -= 1;
     target.lastUsedAt = Date.now();
     scheduleIdleUnload(target);
+  }
+}
+
+export function currentWhisperModel(): string {
+  try {
+    return path.basename(resolvePaths().model).replace(/^ggml-/, "").replace(/\.bin$/, "");
+  } catch {
+    return DEFAULT_MODEL.replace(/^ggml-/, "").replace(/\.bin$/, "");
   }
 }
 

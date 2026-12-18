@@ -9,7 +9,7 @@
 - `npm run lint` — ESLint
 - `npx patch-package` — Reapply patches (auto-runs on npm install via postinstall)
 - `npm run setup:opencode` — One-time host setup (scripts/install-opencode-hostd.mjs): renders + enables systemd user daemon (127.0.0.1:7890, token auth) so the Docker backend spawns opencode serve on the host; needs `docker compose up -d --force-recreate server` after. Fails with install hint if `opencode` binary missing.
-- `npm run setup:whisper` — Build vendored `whisper.cpp` into `.whisper-build/bin/whisper-server` and download pinned `ggml-base-q8_0.bin` + Silero VAD into `server/models/`. Docker builds/bakes these automatically.
+- `npm run setup:whisper` — Build vendored `whisper.cpp` into `.whisper-build/bin/whisper-server` and download pinned `ggml-small-q5_1.bin` + Silero VAD into `server/models/`. Docker builds/bakes these automatically.
 
 ### Git
 

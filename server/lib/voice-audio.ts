@@ -10,11 +10,14 @@ export function pcm16ToFloat32(bytes: Uint8Array): Float32Array {
   return samples;
 }
 
+function toPcm16(value: number): number {
+  return Math.max(-32768, Math.min(32767, Math.round(value * 32768)));
+}
+
 export function float32ToPcm16(samples: Float32Array): Buffer {
   const buffer = Buffer.alloc(samples.length * 2);
   for (let i = 0; i < samples.length; i++) {
-    const clamped = Math.max(-1, Math.min(1, samples[i] ?? 0));
-    buffer.writeInt16LE(Math.round(clamped < 0 ? clamped * 32768 : clamped * 32767), i * 2);
+    buffer.writeInt16LE(toPcm16(samples[i] ?? 0), i * 2);
   }
   return buffer;
 }
@@ -36,11 +39,7 @@ export function encodeWav(samples: Float32Array, sampleRate = TARGET_SAMPLE_RATE
   buffer.write("data", 36, "ascii");
   buffer.writeUInt32LE(dataSize, 40);
   for (let i = 0; i < samples.length; i++) {
-    const clamped = Math.max(-1, Math.min(1, samples[i] ?? 0));
-    buffer.writeInt16LE(
-      Math.round(clamped < 0 ? clamped * 32768 : clamped * 32767),
-      44 + i * 2,
-    );
+    buffer.writeInt16LE(toPcm16(samples[i] ?? 0), 44 + i * 2);
   }
   return buffer;
 }
