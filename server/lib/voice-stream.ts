@@ -123,13 +123,14 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
     safeSend({ type: "update", revision, text: { committed, tentative } });
   };
 
-  const transcribeChunk = async (samples: Float32Array): Promise<string> => {
+  const transcribeChunk = async (samples: Float32Array, fresh = false): Promise<string> => {
     if (samples.length === 0 || rms(samples) < SILENCE_RMS) return "";
     const wav = encodeWav(samples, TARGET_SAMPLE_RATE);
     return transcribeWav(wav, {
       language,
       prompt: committed ? committed.slice(-200) : undefined,
       signal: abort.signal,
+      fresh,
     });
   };
 
@@ -147,7 +148,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
                 : samples.length;
             const chunk = samples.subarray(0, cut);
             replaceSegment(samples.subarray(cut));
-            const text = await transcribeChunk(chunk);
+            const text = await transcribeChunk(chunk, true);
             if (closed) return;
             if (text) committed = appendTranscript(committed, text);
             tentative = "";
@@ -176,7 +177,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
           const cut = findQuietCut(samples, MAX_SEGMENT_SAMPLES, TARGET_SAMPLE_RATE);
           const chunk = samples.subarray(0, cut);
           replaceSegment(samples.subarray(cut));
-          const text = await transcribeChunk(chunk);
+          const text = await transcribeChunk(chunk, true);
           if (closed) return;
           if (text) committed = appendTranscript(committed, text);
           tentative = "";

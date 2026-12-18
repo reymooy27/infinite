@@ -24,6 +24,17 @@ export function normalizePcm16(
   }
   const ratio = inputRate / VOICE_SAMPLE_RATE;
   const output = new Int16Array(Math.floor(samples.length / ratio));
+  if (inputRate > VOICE_SAMPLE_RATE) {
+    for (let i = 0; i < output.length; i++) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(samples.length, Math.floor((i + 1) * ratio));
+      const count = Math.max(1, end - start);
+      let sum = 0;
+      for (let j = start; j < start + count; j++) sum += samples[j] ?? 0;
+      output[i] = Math.round(sum / count);
+    }
+    return output.buffer;
+  }
   for (let i = 0; i < output.length; i++) {
     const position = i * ratio;
     const index = Math.floor(position);

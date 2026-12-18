@@ -8,14 +8,19 @@ declare function registerProcessor(name: string, processor: typeof AudioWorkletP
 const CHUNK_SAMPLES = 1600;
 const LEVEL_WINDOW = 800;
 
-class LinearResampler {
+class PcmResampler {
   private readonly step: number;
+  private readonly downsample: boolean;
   private base = 0;
   private next = 0;
   private previous = 0;
+  private bucket = -1;
+  private sum = 0;
+  private count = 0;
 
   constructor(inputRate: number, outputRate = 16000) {
     this.step = inputRate / outputRate;
+    this.downsample = this.step > 1;
   }
 
   push(input: Float32Array, onSample: (sample: number) => void) {
@@ -24,6 +29,22 @@ class LinearResampler {
     const end = start + input.length;
     if (this.step === 1) {
       for (let i = 0; i < input.length; i++) onSample(input[i]!);
+      this.previous = input[input.length - 1]!;
+      this.base = end;
+      return;
+    }
+    if (this.downsample) {
+      for (let i = 0; i < input.length; i++) {
+        const current = Math.floor((start + i) / this.step);
+        if (current !== this.bucket) {
+          if (this.count > 0) onSample(this.sum / this.count);
+          this.bucket = current;
+          this.sum = 0;
+          this.count = 0;
+        }
+        this.sum += input[i]!;
+        this.count += 1;
+      }
       this.previous = input[input.length - 1]!;
       this.base = end;
       return;
@@ -40,10 +61,19 @@ class LinearResampler {
     this.previous = input[input.length - 1]!;
     this.base = end;
   }
+
+  flush(onSample: (sample: number) => void) {
+    if (this.downsample && this.count > 0) {
+      onSample(this.sum / this.count);
+      this.bucket = -1;
+      this.sum = 0;
+      this.count = 0;
+    }
+  }
 }
 
 class CaptureProcessor extends AudioWorkletProcessor {
-  private readonly resampler = new LinearResampler(sampleRate);
+  private readonly resampler = new PcmResampler(sampleRate);
   private readonly chunk = new Float32Array(CHUNK_SAMPLES);
   private length = 0;
   private recording = false;
@@ -60,6 +90,7 @@ class CaptureProcessor extends AudioWorkletProcessor {
       }
       if (data === "stop") {
         this.recording = false;
+        this.resampler.flush((sample) => this.append(sample));
         if (this.length > 0) this.publish();
         this.port.postMessage({ type: "stopped" });
       }
