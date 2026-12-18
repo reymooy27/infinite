@@ -72,10 +72,12 @@ export function SidebarContent({ navigation }: DrawerContentComponentProps) {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const fetchProjects = useAppStore((s) => s.fetchProjects);
+  const fetchConnections = useAppStore((s) => s.fetchConnections);
 
   useEffect(() => {
     void fetchProjects();
-  }, [fetchProjects]);
+    void fetchConnections();
+  }, [fetchProjects, fetchConnections]);
 
   const isActive = (path: string) =>
     path === "/" ? pathname === "/" : pathname.startsWith(path);
@@ -144,6 +146,7 @@ function ProjectsSection({
   onManage: () => void;
 }) {
   const projects = useAppStore((s) => s.projects);
+  const connections = useAppStore((s) => s.connections);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const recentProjectIds = useAppStore((s) => s.recentProjectIds);
   const setActiveProject = useAppStore((s) => s.setActiveProject);
@@ -164,6 +167,24 @@ function ProjectsSection({
       );
     return active ? [active, ...rest] : rest;
   }, [projects, activeProjectId, recentProjectIds]);
+
+  const groups = useMemo(() => {
+    const byConnection = new Map<
+      string,
+      { connectionId: number | null; projects: typeof ordered }
+    >();
+    for (const project of ordered) {
+      const connectionId = project.connectionId ?? null;
+      const key = connectionId === null ? "none" : String(connectionId);
+      let group = byConnection.get(key);
+      if (!group) {
+        group = { connectionId, projects: [] };
+        byConnection.set(key, group);
+      }
+      group.projects.push(project);
+    }
+    return Array.from(byConnection.values());
+  }, [ordered]);
 
   const openProject = (id: string) => {
     if (id !== activeProjectId) setActiveProject(id);
@@ -194,16 +215,48 @@ function ProjectsSection({
       {ordered.length === 0 ? (
         <Text style={styles.emptyProjects}>No projects yet</Text>
       ) : (
-        <View style={[styles.sectionItems, styles.projectList]}>
-          {ordered.map((p) => (
-            <ProjectRow
-              key={p.id}
-              project={p}
-              active={p.id === activeProjectId}
-              onOpenProject={() => openProject(p.id)}
-              onOpenSession={(sessionId) => openSession(p.id, sessionId)}
-            />
-          ))}
+        <View style={styles.projectGroups}>
+          {groups.map((group) => {
+            const conn =
+              group.connectionId === null
+                ? null
+                : connections.find((c) => c.id === group.connectionId) ?? null;
+            const label =
+              group.connectionId === null
+                ? "No machine"
+                : conn
+                  ? conn.name
+                  : `Connection #${group.connectionId}`;
+            return (
+              <View
+                key={`machine-${group.connectionId ?? "none"}`}
+                style={styles.machineGroup}
+              >
+                <View style={styles.machineHeader}>
+                  <Ionicons name="server-outline" size={11} color={theme.fgDim} />
+                  <Text style={styles.machineName} numberOfLines={1}>
+                    {label}
+                  </Text>
+                  {conn ? (
+                    <Text style={styles.machineHost} numberOfLines={1}>
+                      {conn.username}@{conn.host}
+                    </Text>
+                  ) : null}
+                </View>
+                <View style={[styles.sectionItems, styles.projectList]}>
+                  {group.projects.map((p) => (
+                    <ProjectRow
+                      key={p.id}
+                      project={p}
+                      active={p.id === activeProjectId}
+                      onOpenProject={() => openProject(p.id)}
+                      onOpenSession={(sessionId) => openSession(p.id, sessionId)}
+                    />
+                  ))}
+                </View>
+              </View>
+            );
+          })}
         </View>
       )}
     </View>
@@ -519,6 +572,30 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
     backgroundColor: theme.accent,
+  },
+  projectGroups: { gap: 10 },
+  machineGroup: { gap: 4 },
+  machineHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 4,
+    paddingTop: 2,
+  },
+  machineName: {
+    color: theme.fgDim,
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+    flexShrink: 1,
+  },
+  machineHost: {
+    color: theme.fgDim,
+    fontSize: 10,
+    fontFamily: theme.mono,
+    marginLeft: "auto",
+    flexShrink: 1,
   },
   projectList: { gap: 6 },
   projCard: {
