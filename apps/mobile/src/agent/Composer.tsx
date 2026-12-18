@@ -9,6 +9,9 @@ import {
   type OcCommand,
   type OcFilePart,
 } from "@/agent/opencode";
+import { VoiceInputSheet } from "@/agent/VoiceInputSheet";
+import { appendDraft } from "@/voice/protocol";
+import { useVoiceInput } from "@/voice/useVoiceInput";
 import { theme } from "@/theme";
 
 export interface ComposerContext {
@@ -75,6 +78,26 @@ export const Composer = ({
   const [mentions, setMentions] = useState<string[]>([]);
   const [fileHits, setFileHits] = useState<string[]>([]);
   const [mentionDismissed, setMentionDismissed] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+
+  const voice = useVoiceInput({
+    lang: "id",
+    onFinal: (text) => {
+      setInput((prev) => appendDraft(prev, text));
+      setVoiceOpen(false);
+    },
+  });
+
+  const openVoice = () => {
+    if (busy) return;
+    setVoiceOpen(true);
+    voice.start();
+  };
+
+  const closeVoice = () => {
+    voice.cancel();
+    setVoiceOpen(false);
+  };
 
   const atQuery = /(?:^|\s)@([\w./@+-]*)$/.exec(input)?.[1];
   const slashQuery = /^\/(\S*)$/.exec(input)?.[1];
@@ -309,20 +332,47 @@ export const Composer = ({
             )}
           </Pressable>
         ) : (
-          <Pressable
-            style={[
-              styles.sendBtn,
-              !input.trim() && attachments.length === 0 && styles.sendBtnDisabled,
-            ]}
-            onPress={submit}
-            disabled={!input.trim() && mentions.length === 0 && attachments.length === 0}
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-          >
-            <Ionicons name="arrow-up" size={18} color={theme.bg} />
-          </Pressable>
+          <>
+            <Pressable
+              style={[styles.micBtn, voiceOpen && styles.micBtnActive]}
+              onPress={openVoice}
+              accessibilityRole="button"
+              accessibilityLabel="Voice input"
+            >
+              <Ionicons
+                name={voiceOpen ? "mic" : "mic-outline"}
+                size={18}
+                color={voiceOpen ? theme.accent : theme.fgDim}
+              />
+            </Pressable>
+            <Pressable
+              style={[
+                styles.sendBtn,
+                (!input.trim() || voiceOpen) && styles.sendBtnDisabled,
+              ]}
+              onPress={submit}
+              disabled={voiceOpen || (!input.trim() && mentions.length === 0 && attachments.length === 0)}
+              accessibilityRole="button"
+              accessibilityLabel="Send"
+            >
+              <Ionicons name="arrow-up" size={18} color={theme.bg} />
+            </Pressable>
+          </>
         )}
       </View>
+
+      <VoiceInputSheet
+        visible={voiceOpen}
+        status={voice.status}
+        committed={voice.committed}
+        tentative={voice.tentative}
+        level={voice.level}
+        elapsed={voice.elapsed}
+        error={voice.error}
+        onStop={voice.stop}
+        onRetry={() => voice.start()}
+        onClose={closeVoice}
+      />
     </View>
   );
 };
@@ -460,6 +510,15 @@ const styles = StyleSheet.create({
     backgroundColor: theme.fg,
   },
   sendBtnDisabled: { opacity: 0.35 },
+  micBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.bg,
+  },
+  micBtnActive: { backgroundColor: `${theme.accent}1f` },
   stopBtn: {
     width: 40,
     height: 40,

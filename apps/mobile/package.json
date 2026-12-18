@@ -21,6 +21,7 @@
     "@react-native-async-storage/async-storage": "2.2.0",
     "codemirror": "^6.0.2",
     "expo": "~58.1.1",
+    "expo-audio": "~58.0.12",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
     "expo-dev-client": "~58.0.22",
