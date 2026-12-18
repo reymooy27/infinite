@@ -33,6 +33,7 @@ import {
   unpauseContainer,
 } from "./lib/docker.js";
 import { getSysStats, killProcess } from "./lib/sysmon.js";
+import { detectRemoteOs } from "./lib/remote.js";
 import { scanDiskCleanup, runDiskCleanup, isCleanupTarget, type CleanupTarget } from "./lib/diskcleanup.js";
 import {
   listProfiles,
@@ -418,8 +419,11 @@ app.get("/api/sysmon/:connectionId/disk-cleanup", async (req, res) => {
     return;
   }
   try {
-    const targets = await withConnection(req, connectionId, (connection) => scanDiskCleanup(connection));
-    res.json({ targets });
+    const result = await withConnection(req, connectionId, async (connection) => {
+      if ((await detectRemoteOs(connection)) === "windows") return { targets: [], os: "windows" };
+      return { targets: await scanDiskCleanup(connection), os: "posix" };
+    });
+    res.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to scan disk cleanup";
     logger.error("[DiskCleanup] scan failed", { connectionId, error: message });
@@ -443,7 +447,12 @@ app.post("/api/sysmon/:connectionId/disk-cleanup", async (req, res) => {
     return;
   }
   try {
-    const result = await withConnection(req, connectionId, (connection) => runDiskCleanup(connection, targets));
+    const result = await withConnection(req, connectionId, async (connection) => {
+      if ((await detectRemoteOs(connection)) === "windows") {
+        throw new Error("Disk cleanup is not supported on Windows hosts");
+      }
+      return runDiskCleanup(connection, targets);
+    });
     res.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to run disk cleanup";

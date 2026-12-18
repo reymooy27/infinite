@@ -15,6 +15,7 @@ import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useActivityStore, anyTerminalBusy } from "@/stores/useActivityStore";
 import { useDockerStore } from "@/stores/useDockerStore";
 import { useSysMonStore } from "@/stores/useSysMonStore";
+import { useSSHStore } from "@/stores/useSSHStore";
 import type { Project } from "@/types";
 
 interface ProjectSwitcherProps {
@@ -152,6 +153,8 @@ export default function ProjectSwitcher({
   const projects = useProjectStore((s) => s.projects);
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
   const switchProject = useProjectStore((s) => s.switchProject);
+  const connections = useSSHStore((s) => s.connections);
+  const fetchConnections = useSSHStore((s) => s.fetchConnections);
   const routerUsageBaseUrl = useSettingsStore((s) => s.routerUsageBaseUrl);
   const terminals = useActivityStore((s) => s.terminals);
   const activeProjectName =
@@ -208,6 +211,10 @@ export default function ProjectSwitcher({
       }
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen && connections.length === 0) fetchConnections();
+  }, [isOpen, connections.length, fetchConnections]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -381,6 +388,21 @@ export default function ProjectSwitcher({
   }, [isOpen, projects]);
 
   const nonActiveProjects = sortProjectsByRecentOpen(projects, activeProjectId);
+  const projectGroups: Array<{ connectionId: number | null; projects: Project[] }> = [];
+  {
+    const map = new Map<number | null, Project[]>();
+    for (const project of nonActiveProjects) {
+      const key = project.connectionId ?? null;
+      let list = map.get(key);
+      if (!list) {
+        list = [];
+        map.set(key, list);
+        projectGroups.push({ connectionId: key, projects: list });
+      }
+      list.push(project);
+    }
+  }
+  const orderedProjects = projectGroups.flatMap((group) => group.projects);
   const recentRequests = (usageStats?.recentRequests ?? []).slice(0, 3);
   const terminalBusy = anyTerminalBusy(terminals);
 
@@ -407,7 +429,7 @@ export default function ProjectSwitcher({
 
   const handleDropdownKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      const items = nonActiveProjects;
+      const items = orderedProjects;
       const totalItems = items.length + SIDEBAR_SECTIONS.length + 1;
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -429,7 +451,7 @@ export default function ProjectSwitcher({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [focusedIdx, handleOpenSection, handleSwitch, nonActiveProjects],
+    [focusedIdx, handleOpenSection, handleSwitch, orderedProjects],
   );
 
   const handleButtonClick = () => {
@@ -605,9 +627,50 @@ export default function ProjectSwitcher({
               return renderProject(active, -1, true);
             })()}
 
-            {nonActiveProjects.map((project, index) =>
-              renderProject(project, index, false),
-            )}
+            {(() => {
+              let idx = 0;
+              return projectGroups.map((group) => {
+                const conn =
+                  group.connectionId === null
+                    ? null
+                    : connections.find((c) => c.id === group.connectionId) ?? null;
+                const label =
+                  group.connectionId === null
+                    ? "No machine"
+                    : conn
+                      ? conn.name
+                      : `Connection #${group.connectionId}`;
+                return (
+                  <div key={`machine-${group.connectionId ?? "none"}`}>
+                    <div className="flex items-center gap-1.5 px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
+                      <svg
+                        width="11"
+                        height="11"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="shrink-0"
+                      >
+                        <rect x="2" y="3" width="20" height="14" rx="2" />
+                        <path d="M8 21h8M12 17v4" />
+                      </svg>
+                      <span className="min-w-0 truncate">{label}</span>
+                      {conn && (
+                        <span className="ml-auto shrink-0 normal-case font-normal text-neutral-600">
+                          {conn.username}@{conn.host}
+                        </span>
+                      )}
+                    </div>
+                    {group.projects.map((project) =>
+                      renderProject(project, idx++, false),
+                    )}
+                  </div>
+                );
+              });
+            })()}
           </div>
 
           <div className="shrink-0 border-t border-neutral-800">

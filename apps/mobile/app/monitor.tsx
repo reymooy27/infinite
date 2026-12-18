@@ -729,8 +729,10 @@ export default function MonitorScreen() {
               title="CPU"
               right={
                 <Text style={styles.rightText}>
-                  {stats.cpu.total.toFixed(0)}% · load{" "}
-                  {stats.load.map((n) => n.toFixed(2)).join(" ")}
+                  {stats.cpu.total.toFixed(0)}%
+                  {stats.os === "windows"
+                    ? ""
+                    : ` · load ${stats.load.map((n) => n.toFixed(2)).join(" ")}`}
                 </Text>
               }
             >
@@ -788,6 +790,7 @@ export default function MonitorScreen() {
                   </Text>
                 </View>
               </View>
+              {stats.os === "windows" ? null : (
               <View style={styles.vpnRow}>
                 <Ionicons
                   name="shield-outline"
@@ -812,6 +815,7 @@ export default function MonitorScreen() {
                   <Text style={styles.link}>Manage</Text>
                 </Pressable>
               </View>
+              )}
             </Card>
 
             {stats.disks.length > 0 ? (
@@ -832,7 +836,9 @@ export default function MonitorScreen() {
               </Card>
             ) : null}
 
-            <DiskCleanupCard connectionId={connection.id} onCleaned={() => void load()} />
+            {stats.os === "windows" ? null : (
+              <DiskCleanupCard connectionId={connection.id} onCleaned={() => void load()} />
+            )}
 
             <Card
               title="Top processes"
@@ -909,7 +915,7 @@ export default function MonitorScreen() {
         )}
       </ScrollView>
 
-      {stats && connectionId ? (
+      {stats && connectionId && stats.os !== "windows" ? (
         <VpnSheet
           visible={vpnOpen}
           onClose={() => setVpnOpen(false)}

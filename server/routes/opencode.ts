@@ -5,6 +5,7 @@ import http from "http";
 import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
 import { HOSTD_URL, HOSTD_HOST, HOSTD_UNREACHABLE, hostdCall } from "../lib/hostd.js";
+import { agentPreflight, missingBinaryMessage } from "../lib/agent-preflight.js";
 
 const LOCAL_USER_ID = "local-user";
 const PORT_RANGE_START = 4791;
@@ -173,7 +174,7 @@ setInterval(() => void reapIdle(), IDLE_REAP_INTERVAL_MS).unref();
 async function getProjectWithDirectory(
   req: Request,
   res: Response,
-): Promise<{ id: string; directory: string } | null> {
+): Promise<{ id: string; directory: string; connectionId: number | null } | null> {
   const projectId = String(req.params.projectId);
   const project = await prisma.project.findFirst({
     where: { id: projectId, userId: LOCAL_USER_ID },
@@ -182,7 +183,7 @@ async function getProjectWithDirectory(
     res.status(400).json({ error: "Project not found or has no directory" });
     return null;
   }
-  return { id: project.id, directory: project.directory };
+  return { id: project.id, directory: project.directory, connectionId: project.connectionId };
 }
 
 const router = Router();
@@ -199,6 +200,12 @@ router.post("/:projectId/start", async (req, res) => {
 
     const project = await getProjectWithDirectory(req, res);
     if (!project) return;
+
+    const problem = agentPreflight(project, "opencode", { checkLocalDirectory: !HOSTD_URL });
+    if (problem) {
+      res.status(400).json({ error: problem });
+      return;
+    }
 
     if (HOSTD_URL) {
       try {
@@ -238,7 +245,7 @@ router.post("/:projectId/start", async (req, res) => {
     proc.stdout?.on("data", absorb);
     proc.stderr?.on("data", absorb);
     proc.on("error", (err) => {
-      spawnError = err.message;
+      spawnError = err.message.includes("ENOENT") ? missingBinaryMessage("opencode") : err.message;
     });
     // Guard on identity: a stale proc from a prior failed start must not evict
     // the entry that replaced it.

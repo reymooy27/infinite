@@ -3,6 +3,7 @@ import net from "net";
 import type { AddressInfo } from "net";
 import path from "path";
 import { logger } from "./logger.js";
+import { fromSftpPath } from "./win-path.js";
 
 const ERR_UNHANDLED = "ERR_UNHANDLED_ERROR";
 
@@ -118,6 +119,36 @@ function buildCwdTrackingBootstrap(
   return `${commands.join("\n")}\r`;
 }
 
+const shellOsCache = new Map<number, boolean>();
+
+function detectPosixShell(conn: Client, connectionId: number): Promise<boolean> {
+  const cached = shellOsCache.get(connectionId);
+  if (cached !== undefined) return Promise.resolve(cached);
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (isPosix: boolean) => {
+      if (settled) return;
+      settled = true;
+      shellOsCache.set(connectionId, isPosix);
+      resolve(isPosix);
+    };
+    conn.exec("uname -s", (err, stream) => {
+      if (err || !stream) {
+        done(true);
+        return;
+      }
+      let out = "";
+      stream.on("data", (d: Buffer) => {
+        out += d.toString("utf8");
+      });
+      stream.on("close", (code: number) => {
+        done(code === 0 && /(linux|darwin|bsd|solaris|aix|gnu)/i.test(out));
+      });
+      stream.on("error", () => done(true));
+    });
+  });
+}
+
 interface ActiveSession {
   conn: Client;
   stream: ClientChannel;
@@ -130,6 +161,7 @@ interface ActiveSession {
   recentOutput: Buffer[];
   recentOutputBytes: number;
   tmuxSessionName?: string;
+  posix?: boolean;
   // Output gate: withhold PTY bytes from the browser until the bootstrap sentinel
   // is seen, so injected bootstrap commands never render. Undefined once the gate is open.
   gateBuffer?: Buffer;
@@ -858,75 +890,99 @@ function streamDirectoryArchive(
   const parentDir = path.posix.dirname(normalizedPath);
   const baseName = path.posix.basename(normalizedPath);
   const archiveName = `${baseName || "download"}.tar.gz`;
-  const command = `tar -C ${quoteShellArg(parentDir)} -czf - -- ${quoteShellArg(baseName)}`;
 
-  conn.exec(command, (err, stream) => {
-    if (err) {
-      ws.send(JSON.stringify({ type: "download_error", downloadId, message: err.message }));
-      return;
-    }
+  const posixCommand = `tar -C ${quoteShellArg(parentDir)} -czf - -- ${quoteShellArg(baseName)}`;
+  // Windows 10+ ships bsdtar as `tar.exe`. Drive paths are C:/ (no leading
+  // slash) and double quotes work under both cmd.exe and PowerShell.
+  const windowsCommand = `tar -C "${fromSftpPath(parentDir)}" -czf - -- "${baseName}"`;
 
-    let bytesSent = 0;
-    let finished = false;
-
-    ws.send(JSON.stringify({
-      type: "download_start",
-      downloadId,
-      fileName: archiveName,
-      fileSize: 0,
-      isArchive: true,
-    }));
-
-    activeDownloads.set(downloadId, {
-      fileName: archiveName,
-      fileSize: 0,
-      cleanup: () => {
-        if (!stream.destroyed) {
-          stream.close();
-        }
-      },
-    });
-
-    stream.on("data", (chunk: Buffer) => {
-      bytesSent += chunk.length;
-      ws.send(JSON.stringify({
-        type: "download_chunk",
-        downloadId,
-        data: chunk.toString("base64"),
-        offset: bytesSent - chunk.length,
-        total: 0,
-      }));
-    });
-
-    stream.stderr.on("data", (chunk: Buffer) => {
-      logger.warn("[SFTP] Archive stderr", {
-        downloadId,
-        remotePath,
-        message: chunk.toString("utf8"),
-      });
-    });
-
-    stream.on("close", (code?: number) => {
-      if (finished) return;
-      finished = true;
-      cleanupDownload(downloadId);
-      if (code && code !== 0) {
-        ws.send(JSON.stringify({
-          type: "download_error",
-          downloadId,
-          message: `Failed to archive folder (exit ${code})`,
-        }));
+  const start = (command: string) => {
+    conn.exec(command, (err, stream) => {
+      if (err) {
+        ws.send(JSON.stringify({ type: "download_error", downloadId, message: err.message }));
         return;
       }
-      ws.send(JSON.stringify({ type: "download_complete", downloadId }));
-    });
 
-    stream.on("error", (streamErr: Error) => {
-      if (finished) return;
-      finished = true;
-      cleanupDownload(downloadId);
-      ws.send(JSON.stringify({ type: "download_error", downloadId, message: streamErr.message }));
+      let bytesSent = 0;
+      let finished = false;
+
+      ws.send(JSON.stringify({
+        type: "download_start",
+        downloadId,
+        fileName: archiveName,
+        fileSize: 0,
+        isArchive: true,
+      }));
+
+      activeDownloads.set(downloadId, {
+        fileName: archiveName,
+        fileSize: 0,
+        cleanup: () => {
+          if (!stream.destroyed) {
+            stream.close();
+          }
+        },
+      });
+
+      stream.on("data", (chunk: Buffer) => {
+        bytesSent += chunk.length;
+        ws.send(JSON.stringify({
+          type: "download_chunk",
+          downloadId,
+          data: chunk.toString("base64"),
+          offset: bytesSent - chunk.length,
+          total: 0,
+        }));
+      });
+
+      stream.stderr.on("data", (chunk: Buffer) => {
+        logger.warn("[SFTP] Archive stderr", {
+          downloadId,
+          remotePath,
+          message: chunk.toString("utf8"),
+        });
+      });
+
+      stream.on("close", (code?: number) => {
+        if (finished) return;
+        finished = true;
+        cleanupDownload(downloadId);
+        if (code && code !== 0) {
+          ws.send(JSON.stringify({
+            type: "download_error",
+            downloadId,
+            message: `Failed to archive folder (exit ${code})`,
+          }));
+          return;
+        }
+        ws.send(JSON.stringify({ type: "download_complete", downloadId }));
+      });
+
+      stream.on("error", (streamErr: Error) => {
+        if (finished) return;
+        finished = true;
+        cleanupDownload(downloadId);
+        ws.send(JSON.stringify({ type: "download_error", downloadId, message: streamErr.message }));
+      });
     });
+  };
+
+  conn.exec("uname -s", (probeErr, probe) => {
+    if (probeErr || !probe) {
+      start(posixCommand);
+      return;
+    }
+    let out = "";
+    let settled = false;
+    const decide = (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      const isPosix = code === 0 && /(linux|darwin|bsd|solaris|aix|gnu)/i.test(out);
+      start(isPosix ? posixCommand : windowsCommand);
+    };
+    probe.on("data", (d: Buffer) => { out += d.toString("utf8"); });
+    probe.on("close", (code: number) => decide(code));
+    probe.on("error", () => decide(null));
   });
 }
 
@@ -1052,7 +1108,7 @@ export function createSSHSocket(
     }
 
     // Ensure tmuxSessionName is set for re-attached sessions
-    if (!session.tmuxSessionName && useTmux) {
+    if (!session.tmuxSessionName && useTmux && session.posix) {
       session.tmuxSessionName = `inf-${connection.id}${projectId ? `-${projectId}` : ""}${tabId ? `-${tabId}` : ""}`;
     }
 
@@ -1122,10 +1178,7 @@ export function createSSHSocket(
     attachPendingSessionSocket(windowId, pendingStart, ws);
   }
 
-  conn.on("ready", () => {
-    if (pendingStart?.cancelled) return;
-    logger.info(`[SSH] Shell ready for connection ${connection.id}`);
-    safeSocketSend(pendingStart?.ws ?? ws, JSON.stringify({ type: "connected" }));
+  const openShell = (isPosix: boolean) => {
     const shellOptions = {
       term: "xterm-256color",
       cols: initialCols,
@@ -1155,7 +1208,7 @@ export function createSSHSocket(
         return;
       }
 
-      const tmuxSessionName = useTmux
+      const tmuxSessionName = isPosix && useTmux
         ? `inf-${connection.id}${projectId ? `-${projectId}` : ""}${tabId ? `-${tabId}` : ""}`
         : undefined;
 
@@ -1166,7 +1219,8 @@ export function createSSHSocket(
         recentOutput: [],
         recentOutputBytes: 0,
         tmuxSessionName,
-        gateBuffer: Buffer.alloc(0),
+        posix: isPosix,
+        gateBuffer: isPosix ? Buffer.alloc(0) : undefined,
       };
       const currentSession = session;
       if (windowId && pendingSessionStarts.get(windowId) === pendingStart) {
@@ -1176,10 +1230,12 @@ export function createSSHSocket(
 
       logger.info(`[SSH] Shell stream opened for connection ${connection.id}`);
 
-      // Fallback: never leave the terminal blank if the sentinel is missed.
-      currentSession.gateTimer = setTimeout(() => openGate(currentSession), BOOTSTRAP_GATE_TIMEOUT_MS);
-
-      stream.write(buildCwdTrackingBootstrap(initialDirectory, { useTmux, connectionId: connection.id, projectId, tabId }));
+      if (isPosix) {
+        currentSession.gateTimer = setTimeout(() => openGate(currentSession), BOOTSTRAP_GATE_TIMEOUT_MS);
+        stream.write(buildCwdTrackingBootstrap(initialDirectory, { useTmux, connectionId: connection.id, projectId, tabId }));
+      } else {
+        logger.info(`[SSH] Non-POSIX shell for connection ${connection.id}; skipping POSIX bootstrap`);
+      }
 
       stream.on("data", (data: Buffer) => {
         const out = gateOutput(currentSession, data);
@@ -1235,6 +1291,16 @@ export function createSSHSocket(
         if (windowId) sessions.delete(windowId);
         conn.end();
       });
+    });
+  };
+
+  conn.on("ready", () => {
+    if (pendingStart?.cancelled) return;
+    logger.info(`[SSH] Shell ready for connection ${connection.id}`);
+    safeSocketSend(pendingStart?.ws ?? ws, JSON.stringify({ type: "connected" }));
+    detectPosixShell(conn, connection.id).then((isPosix) => {
+      if (pendingStart?.cancelled) return;
+      openShell(isPosix);
     });
   });
 

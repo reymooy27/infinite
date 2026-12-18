@@ -23,15 +23,18 @@ const storageKey = (connectionId: number) =>
   `infinite.terminalTabs.${connectionId}`;
 
 export default function TerminalScreen() {
-  const connection = useAppStore(
-    (s) =>
-      s.connections.find((c) => c.id === s.activeConnectionId) ??
-      s.connections[0] ??
-      null,
-  );
   const project = useAppStore(
     (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
   );
+  const connections = useAppStore((s) => s.connections);
+  const activeConnectionId = useAppStore((s) => s.activeConnectionId);
+  const connection =
+    (project?.connectionId != null
+      ? connections.find((c) => c.id === project.connectionId)
+      : undefined) ??
+    connections.find((c) => c.id === activeConnectionId) ??
+    connections[0] ??
+    null;
   const fetchConnections = useAppStore((s) => s.fetchConnections);
   const fetchProjects = useAppStore((s) => s.fetchProjects);
   const autoTmux = useSettingsStore((s) => s.autoTmux);

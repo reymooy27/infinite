@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
 import { hostdConfigured, hostdExec, HOSTD_UNREACHABLE } from "../lib/hostd.js";
 import { resolveHarnessBin } from "../lib/harness-bin.js";
+import { agentPreflight, missingBinaryMessage } from "../lib/agent-preflight.js";
 
 const LOCAL_USER_ID = "local-user";
 const PERMISSION_MODES = new Set(["default", "acceptEdits", "bypassPermissions", "plan"]);
@@ -139,6 +140,12 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
   }
   const directory = project.directory;
 
+  const problem = agentPreflight(project, "claude", { checkLocalDirectory: !hostdConfigured });
+  if (problem) {
+    res.status(400).json({ error: problem });
+    return;
+  }
+
   const body = (req.body ?? {}) as {
     prompt?: unknown;
     sessionId?: unknown;
@@ -248,7 +255,7 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
 
   proc.on("error", (err) => {
     const message = err.message.includes("ENOENT")
-      ? 'claude CLI not found on PATH — install Claude Code and run "claude /login"'
+      ? missingBinaryMessage("claude")
       : err.message;
     logger.error("[Claude] spawn error", { projectId, error: message });
     send({ type: "error", message });

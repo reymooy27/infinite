@@ -84,6 +84,10 @@ export default function ProjectsPanel() {
     fetchConnections();
   }, [browserOpen, connections.length, connectionsLoading, fetchConnections]);
 
+  useEffect(() => {
+    if (connections.length === 0 && !connectionsLoading) fetchConnections();
+  }, [connections.length, connectionsLoading, fetchConnections]);
+
   const resolvedBrowserConnectionId = browserConnectionId ?? connections[0]?.id ?? null;
 
   const browserWsUrl = useMemo(() => {
@@ -255,6 +259,24 @@ export default function ProjectsPanel() {
 
   const availableDirectories = browserEntries.filter((entry) => entry.isDirectory);
   const hasConnections = connections.length > 0;
+
+  const rows = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Array<
+      | { kind: "header"; key: string; connectionId: number | null }
+      | { kind: "project"; key: string; project: (typeof projects)[number] }
+    > = [];
+    for (const project of projects) {
+      const connectionId = project.connectionId ?? null;
+      const groupKey = connectionId === null ? "none" : String(connectionId);
+      if (!seen.has(groupKey)) {
+        seen.add(groupKey);
+        out.push({ kind: "header", key: `h-${groupKey}`, connectionId });
+      }
+      out.push({ kind: "project", key: project.id, project });
+    }
+    return out;
+  }, [projects]);
 
   return (
     <div className="p-2.5 flex flex-col gap-2">
@@ -497,7 +519,48 @@ export default function ProjectsPanel() {
         {loading && projects.length === 0 && (
           <p className="px-1 py-2 text-[12px] text-neutral-500">Loading…</p>
         )}
-        {projects.map((project) => {
+        {rows.map((row) => {
+          if (row.kind === "header") {
+            const conn =
+              row.connectionId === null
+                ? null
+                : connections.find((c) => c.id === row.connectionId) ?? null;
+            const label =
+              row.connectionId === null
+                ? "No machine"
+                : conn
+                  ? conn.name
+                  : `Connection #${row.connectionId}`;
+            return (
+              <div
+                key={row.key}
+                className="mt-1 flex items-center gap-1.5 px-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-500"
+              >
+                <svg
+                  width="11"
+                  height="11"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="shrink-0"
+                >
+                  <rect x="2" y="3" width="20" height="14" rx="2" />
+                  <path d="M8 21h8M12 17v4" />
+                </svg>
+                <span className="min-w-0 flex-1 truncate">{label}</span>
+                {conn && (
+                  <span className="shrink-0 normal-case font-normal text-neutral-600">
+                    {conn.username}@{conn.host}
+                  </span>
+                )}
+              </div>
+            );
+          }
+
+          const project = row.project;
           const isActive = project.id === activeProjectId;
           const isEditing = editingId === project.id;
           const isDeleting = deletingId === project.id;

@@ -428,7 +428,15 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/start") {
       const body = await readJson(req);
       const dir = startDir(body?.dir);
-      if (!dir) return send(400, { error: "dir must be an existing absolute directory" });
+      if (!dir) {
+        const raw = body?.dir;
+        return send(400, {
+          error:
+            typeof raw === "string" && path.isAbsolute(raw)
+              ? `directory is not an existing folder on the host: ${raw}`
+              : "dir must be an existing absolute directory",
+        });
+      }
       let job = pending.get(dir);
       if (!job || job.cancel.hit) {
         const cancel = { hit: false };

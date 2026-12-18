@@ -132,8 +132,9 @@ export default function Sidebar({
     if (!isOpen) return;
 
     const handlePointerDownOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (sheetRef.current && !sheetRef.current.contains(target)) {
+      const target = e.target as Element | null;
+      if (target?.closest?.("[data-overlay-layer]")) return;
+      if (sheetRef.current && !sheetRef.current.contains(target as Node)) {
         handleClose();
       }
     };

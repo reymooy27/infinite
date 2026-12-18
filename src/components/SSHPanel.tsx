@@ -1,9 +1,9 @@
 // @ts-nocheck
 import { api } from "@/lib/api";
-import { buildTerminalWindow } from "@/lib/terminalLaunch";
 import { useState, useEffect } from "react";
 import { useSSHStore } from "@/stores/useSSHStore";
-import { useWindowStore } from "@/stores/useWindowStore";
+import { useProjectStore } from "@/stores/useProjectStore";
+import ProjectSetupModal from "@/components/ProjectSetupModal";
 import type { AuthType, SSHConnection } from "@/types";
 
 export default function SSHPanel() {
@@ -24,6 +24,7 @@ export default function SSHPanel() {
   const [formError, setFormError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editingConnection, setEditingConnection] = useState<SSHConnection | null>(null);
+  const [startConnection, setStartConnection] = useState<SSHConnection | null>(null);
 
   useEffect(() => {
     fetchConnections();
@@ -112,9 +113,31 @@ export default function SSHPanel() {
     await deleteConnection(id);
   };
 
-  const handleConnect = (conn: { id: number; name: string }) => {
-    const { metadata } = buildTerminalWindow(conn);
-    useWindowStore.getState().openApp("ssh", undefined, undefined, metadata);
+  const handleConnect = (conn: SSHConnection) => {
+    setStartConnection(conn);
+  };
+
+  const enterProject = async (projectId: string) => {
+    setStartConnection(null);
+    if (projectId !== useProjectStore.getState().activeProjectId) {
+      await useProjectStore.getState().switchProject(projectId);
+    }
+  };
+
+  const createProjectIn = async (directory: string, name: string) => {
+    const conn = startConnection;
+    if (!conn) return;
+    setStartConnection(null);
+    const store = useProjectStore.getState();
+    const existing = store.projects.find(
+      (p) => p.connectionId === conn.id && p.directory === directory,
+    );
+    if (existing) {
+      await enterProject(existing.id);
+      return;
+    }
+    const created = await store.createProject(name, directory, conn.id);
+    if (created) await enterProject(created.id);
   };
 
   const isEditing = editingConnection !== null;
@@ -322,6 +345,15 @@ export default function SSHPanel() {
             + Add Connection
           </button>
         </div>
+      )}
+
+      {startConnection && (
+        <ProjectSetupModal
+          connection={startConnection}
+          onClose={() => setStartConnection(null)}
+          onEnter={enterProject}
+          onCreate={createProjectIn}
+        />
       )}
     </div>
   );

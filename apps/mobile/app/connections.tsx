@@ -4,8 +4,13 @@ import { type ComponentProps, useEffect, useState } from "react";
 import { Text, TextInput } from "@/components/Text";
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { connectionsApi } from "@/api/endpoints";
+import { DirectoryPickerSheet } from "@/components/DirectoryPickerSheet";
 import { useAppStore } from "@/stores/useAppStore";
 import { theme } from "@/theme";
+
+function nameFromPath(value: string): string {
+  return value.replace(/\/+$/, "").split("/").filter(Boolean).pop() ?? "";
+}
 
 export default function ConnectionsScreen() {
   const router = useRouter();
@@ -14,17 +19,41 @@ export default function ConnectionsScreen() {
   const loading = useAppStore((s) => s.loading);
   const error = useAppStore((s) => s.error);
   const fetchConnections = useAppStore((s) => s.fetchConnections);
+  const fetchProjects = useAppStore((s) => s.fetchProjects);
   const setActiveConnection = useAppStore((s) => s.setActiveConnection);
+  const setActiveProject = useAppStore((s) => s.setActiveProject);
 
   const [showForm, setShowForm] = useState(false);
+  const [connectingId, setConnectingId] = useState<number | null>(null);
 
   useEffect(() => {
     void fetchConnections();
-  }, [fetchConnections]);
+    void fetchProjects();
+  }, [fetchConnections, fetchProjects]);
 
   const connect = (id: number) => {
+    setConnectingId(id);
+  };
+
+  const setupProject = async (path: string) => {
+    const id = connectingId;
+    if (id == null) return;
+    setConnectingId(null);
     setActiveConnection(id);
-    router.navigate("/terminal");
+    const store = useAppStore.getState();
+    const match = store.projects.find(
+      (p) => p.connectionId === id && p.directory === path,
+    );
+    if (match) {
+      setActiveProject(match.id);
+    } else {
+      await store.createProject({
+        name: nameFromPath(path) || `conn-${id}`,
+        directory: path,
+        connectionId: id,
+      });
+    }
+    router.navigate("/");
   };
 
   const remove = (id: number, name: string) => {
@@ -94,7 +123,7 @@ export default function ConnectionsScreen() {
             </Text>
             <View style={styles.actions}>
               <Btn
-                label={active ? "Open terminal" : "Connect"}
+                label={active ? "Open project" : "Connect"}
                 primary
                 onPress={() => connect(c.id)}
               />
@@ -113,6 +142,14 @@ export default function ConnectionsScreen() {
           No connections yet. Add one to start a terminal session.
         </Text>
       ) : null}
+
+      <DirectoryPickerSheet
+        visible={connectingId != null}
+        onClose={() => setConnectingId(null)}
+        initialPath=""
+        connectionId={connectingId}
+        onPick={(path) => void setupProject(path)}
+      />
     </ScrollView>
   );
 }
