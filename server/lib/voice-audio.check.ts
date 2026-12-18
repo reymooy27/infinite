@@ -1,0 +1,68 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  appendTranscript,
+  cleanTranscript,
+  encodeWav,
+  findQuietCut,
+  float32ToPcm16,
+  pcm16ToFloat32,
+  rms,
+  TARGET_SAMPLE_RATE,
+} from "./voice-audio.js";
+
+test("pcm16 and float32 round-trip", () => {
+  const input = new Float32Array([0, 0.5, -0.5, 1, -1]);
+  const bytes = float32ToPcm16(input);
+  const output = pcm16ToFloat32(bytes);
+  assert.equal(output.length, input.length);
+  assert.ok(Math.abs(output[1]! - 0.5) < 0.001);
+  assert.ok(Math.abs(output[2]! + 0.5) < 0.001);
+  assert.ok(Math.abs(output[3]! - 1) < 0.001);
+  assert.ok(Math.abs(output[4]! + 1) < 0.001);
+});
+
+test("encodeWav writes a mono 16 kHz PCM16 header and payload", () => {
+  const samples = new Float32Array(1600);
+  samples[0] = 0.5;
+  const wav = encodeWav(samples);
+  assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+  assert.equal(wav.toString("ascii", 8, 12), "WAVE");
+  assert.equal(wav.readUInt16LE(20), 1);
+  assert.equal(wav.readUInt16LE(22), 1);
+  assert.equal(wav.readUInt32LE(24), TARGET_SAMPLE_RATE);
+  assert.equal(wav.readUInt16LE(34), 16);
+  assert.equal(wav.readUInt32LE(40), samples.length * 2);
+  assert.equal(wav.length, 44 + samples.length * 2);
+  assert.equal(wav.readInt16LE(44), 16384);
+});
+
+test("cleanTranscript strips whisper non-speech markers", () => {
+  assert.equal(cleanTranscript(" [BLANK_AUDIO] halo (music) dunia \n"), "halo dunia");
+  assert.equal(cleanTranscript(""), "");
+});
+
+test("appendTranscript joins without duplicating spaces", () => {
+  assert.equal(appendTranscript("", " halo "), "halo");
+  assert.equal(appendTranscript("halo", " dunia "), "halo dunia");
+  assert.equal(appendTranscript("halo", "   "), "halo");
+});
+
+test("findQuietCut lands on the quietest frame before the limit", () => {
+  const rate = TARGET_SAMPLE_RATE;
+  const total = 5 * rate;
+  const samples = new Float32Array(total);
+  for (let i = 0; i < 4 * rate; i++) samples[i] = Math.sin(i / 10) * 0.4;
+  for (let i = Math.round(3.5 * rate); i < Math.round(3.8 * rate); i++) samples[i] = 0;
+  const max = 4 * rate;
+  const cut = findQuietCut(samples, max, rate);
+  assert.equal(cut % 320, 0);
+  assert.ok(cut >= Math.round(3.5 * rate) - 320);
+  assert.ok(cut < Math.round(3.8 * rate));
+  assert.ok(rms(samples.subarray(cut, cut + 320)) < 0.001);
+});
+
+test("findQuietCut returns full length when already short enough", () => {
+  const samples = new Float32Array(10);
+  assert.equal(findQuietCut(samples, 100, TARGET_SAMPLE_RATE), 10);
+});

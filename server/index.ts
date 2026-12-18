@@ -58,6 +58,8 @@ import opencodeHistoryRouter from "./routes/opencode-history.js";
 import harnessRouter from "./routes/harness.js";
 import threadsRouter from "./routes/threads.js";
 import prefsRouter from "./routes/prefs.js";
+import { handleVoiceSocket } from "./lib/voice-stream.js";
+import { shutdownWhisperServer } from "./lib/whisper.js";
 
 const LOCAL_USER_ID = "local-user";
 
@@ -713,7 +715,7 @@ async function loadConnection(connId: number, userId: string) {
 server.on("upgrade", (req: IncomingMessage, socket, head) => {
   const pathname = req.url ? new URL(req.url, "http://localhost").pathname : "";
 
-  if (pathname === "/ws/ssh" || pathname === "/ws/sftp") {
+  if (pathname === "/ws/ssh" || pathname === "/ws/sftp" || pathname === "/ws/voice") {
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit("connection", ws, req);
     });
@@ -726,6 +728,11 @@ wss.on("connection", async (ws, req) => {
   const rawUrl = req.url || "";
   const u = new URL(rawUrl, "http://localhost");
   const pathname = u.pathname;
+
+  if (pathname === "/ws/voice") {
+    handleVoiceSocket(ws, req);
+    return;
+  }
 
   // SFTP endpoint — file transfer only, no shell
   if (pathname === "/ws/sftp") {
@@ -814,6 +821,7 @@ server.listen(PORT, () => {
 // Graceful shutdown
 function shutdown(signal: string) {
   logger.info(`${signal} received, shutting down...`);
+  shutdownWhisperServer();
   wss.clients.forEach((ws) => ws.close(1001, "Server shutting down"));
   server.close(() => {
     logger.info("Server closed");

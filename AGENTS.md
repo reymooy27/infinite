@@ -9,6 +9,7 @@
 - `npm run lint` — ESLint
 - `npx patch-package` — Reapply patches (auto-runs on npm install via postinstall)
 - `npm run setup:opencode` — One-time host setup (scripts/install-opencode-hostd.mjs): renders + enables systemd user daemon (127.0.0.1:7890, token auth) so the Docker backend spawns opencode serve on the host; needs `docker compose up -d --force-recreate server` after. Fails with install hint if `opencode` binary missing.
+- `npm run setup:whisper` — Build vendored `whisper.cpp` into `.whisper-build/bin/whisper-server` and download pinned `ggml-base-q8_0.bin` + Silero VAD into `server/models/`. Docker builds/bakes these automatically.
 
 ### Git
 
@@ -30,6 +31,8 @@
 - `src/components/WindowFrame.jsx` — Draggable/resizable window
 - `src/apps/registry.tsx` — SSHTerminal component with xterm.js init, touch-to-mouse forwarding, Copy button, tmux shortcuts
 - `server/lib/ssh.ts` — SSH server with shell options (TERM type), WebSocket streaming
+- `src/hooks/useVoiceToText.ts` — AudioWorklet 16 kHz capture + `/ws/voice` client; `src/components/VoiceInputOverlay.tsx` — voice modal with live committed/tentative transcript
+- `server/lib/whisper.ts` — manages the local `whisper-server` process; `server/lib/voice-stream.ts` — `/ws/voice` streaming session; `vendor/whisper.cpp/` — vendored engine source; `scripts/setup-whisper.mjs` — build + pinned model download
 - `src/stores/useWindowStore.js` — Zustand z-index store
 - `vite.config.js` — Vite config with React + Tailwind plugins
 - `hostd/opencode-hostd.mjs` — Loopback daemon (127.0.0.1:7890, token auth) that spawns opencode serve on the host for the containerized backend

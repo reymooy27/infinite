@@ -6,6 +6,9 @@ dist
 .env.*
 server/.env
 server/data
+.whisper-build
+server/models
+vendor/whisper.cpp/build
 *.db
 *.log
 .vscode
