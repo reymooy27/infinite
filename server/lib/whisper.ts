@@ -300,6 +300,7 @@ export interface TranscribeOptions {
   prompt?: string;
   signal?: AbortSignal;
   fresh?: boolean;
+  beamSize?: number;
 }
 
 async function reloadWhisperModel(target: WhisperEngine, signal?: AbortSignal): Promise<void> {
@@ -337,6 +338,7 @@ export async function transcribeWav(
     form.set("no_timestamps", "true");
     form.set("suppress_non_speech", "true");
     form.set("temperature", "0");
+    if (options.beamSize) form.set("beam_size", String(options.beamSize));
     if (options.prompt) form.set("prompt", options.prompt.slice(-200));
 
     const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);

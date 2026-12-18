@@ -19,6 +19,14 @@ const PARTIAL_INTERVAL_MS = 2_500;
 const SILENCE_RMS = 0.0015;
 const MAX_START_BYTES = 4_096;
 
+function envInt(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+}
+
+const FINAL_BEAM_SIZE = envInt("WHISPER_BEAM_SIZE", 5);
+const TENTATIVE_BEAM_SIZE = envInt("WHISPER_TENTATIVE_BEAM_SIZE", 1);
+
 type AudioEncoding = "pcm16" | "float32";
 
 interface StartCommand {
@@ -64,6 +72,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
   let revision = 0;
   let lastPartialAt = 0;
   const abort = new AbortController();
+  let tentativeAbort: AbortController | null = null;
 
   const safeSend = (payload: unknown) => {
     if (closed || ws.readyState !== WebSocket.OPEN) return;
@@ -123,15 +132,38 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
     safeSend({ type: "update", revision, text: { committed, tentative } });
   };
 
-  const transcribeChunk = async (samples: Float32Array, fresh = false): Promise<string> => {
+  const transcribeChunk = async (
+    samples: Float32Array,
+    options: { fresh?: boolean; beamSize?: number; signal?: AbortSignal } = {},
+  ): Promise<string> => {
     if (samples.length === 0 || rms(samples) < SILENCE_RMS) return "";
     const wav = encodeWav(samples, TARGET_SAMPLE_RATE);
+    const signal = options.signal
+      ? AbortSignal.any([abort.signal, options.signal])
+      : abort.signal;
     return transcribeWav(wav, {
       language,
       prompt: committed ? committed.slice(-200) : undefined,
-      signal: abort.signal,
-      fresh,
+      signal,
+      fresh: options.fresh,
+      beamSize: options.beamSize,
     });
+  };
+
+  const transcribeTentative = async (samples: Float32Array): Promise<string> => {
+    const controller = new AbortController();
+    tentativeAbort = controller;
+    try {
+      return await transcribeChunk(samples, {
+        beamSize: TENTATIVE_BEAM_SIZE,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted || finishing || closed) return "";
+      throw error;
+    } finally {
+      if (tentativeAbort === controller) tentativeAbort = null;
+    }
   };
 
   const pump = async () => {
@@ -148,7 +180,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
                 : samples.length;
             const chunk = samples.subarray(0, cut);
             replaceSegment(samples.subarray(cut));
-            const text = await transcribeChunk(chunk, true);
+            const text = await transcribeChunk(chunk, { fresh: true, beamSize: FINAL_BEAM_SIZE });
             if (closed) return;
             if (text) committed = appendTranscript(committed, text);
             tentative = "";
@@ -177,7 +209,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
           const cut = findQuietCut(samples, MAX_SEGMENT_SAMPLES, TARGET_SAMPLE_RATE);
           const chunk = samples.subarray(0, cut);
           replaceSegment(samples.subarray(cut));
-          const text = await transcribeChunk(chunk, true);
+          const text = await transcribeChunk(chunk, { fresh: true, beamSize: FINAL_BEAM_SIZE });
           if (closed) return;
           if (text) committed = appendTranscript(committed, text);
           tentative = "";
@@ -193,7 +225,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
           lastPartialAt = Date.now();
           const snapshot = allSamples();
           if (rms(snapshot) >= SILENCE_RMS) {
-            const text = await transcribeChunk(snapshot);
+            const text = await transcribeTentative(snapshot);
             if (closed) return;
             if (text !== tentative) {
               tentative = text;
@@ -288,6 +320,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
       }
       if (finishing) return;
       finishing = true;
+      tentativeAbort?.abort();
       dirty = true;
       void pump();
       return;
