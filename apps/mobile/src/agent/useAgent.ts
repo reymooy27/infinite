@@ -103,6 +103,9 @@ export function useAgent(projectId: string | null) {
   const questionRef = useRef<OcQuestion | null>(null);
   questionRef.current = question;
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const messagesRef = useRef<OcMessageEntry[]>([]);
+  messagesRef.current = messages;
+  const pendingBaseRef = useRef<Set<string>>(new Set());
 
   const markBusy = useCallback((sid: string, busy: boolean) => {
     setSessionBusy((prev) => {
@@ -157,23 +160,39 @@ export function useAgent(projectId: string | null) {
     }
   }, []);
 
+  const noteEcho = useCallback((data: OcMessageEntry[]) => {
+    if (
+      data.some(
+        (m) =>
+          m.info.role === "user" &&
+          !m.info.id.startsWith("optimistic-") &&
+          !pendingBaseRef.current.has(m.info.id),
+      )
+    )
+      setPending(null);
+  }, []);
+
   const fetchMessages = useCallback(async (pid: string, sid: string) => {
     try {
       const data = await opencodeApi.messages(pid, sid);
       if (projectRef.current !== pid || activeRef.current !== sid) return;
-      setMessages(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      noteEcho(list);
+      setMessages(list);
     } catch {
       try {
         const data = await opencodeApi.historyMessages(pid, sid);
         if (projectRef.current !== pid || activeRef.current !== sid) return;
-        setMessages(Array.isArray(data) ? data : []);
+        const list = Array.isArray(data) ? data : [];
+        noteEcho(list);
+        setMessages(list);
       } catch (e) {
         if (projectRef.current === pid && activeRef.current === sid) {
           setError(ocErrorText(e));
         }
       }
     }
-  }, []);
+  }, [noteEcho]);
 
   const searchSessions = useCallback(async (q: string) => {
     const pid = projectRef.current;
@@ -365,6 +384,9 @@ export function useAgent(projectId: string | null) {
       };
       // Paint the user's turn right away; the serve boot / session create
       // happens behind it instead of blocking the thread with a spinner.
+      pendingBaseRef.current = new Set(
+        messagesRef.current.filter((m) => m.info.role === "user").map((m) => m.info.id),
+      );
       setPending(optimistic);
       setError(null);
 
@@ -746,7 +768,10 @@ export function useAgent(projectId: string | null) {
         }
       } else if (type === "message.updated" && isActive) {
         const info = props.info as OcMessageEntry["info"] | undefined;
-        if (info?.id) setMessages((prev) => upsertInfoIn(prev, info));
+        if (info?.id) {
+          if (info.role === "user" && !info.id.startsWith("optimistic-")) setPending(null);
+          setMessages((prev) => upsertInfoIn(prev, info));
+        }
       } else if (type === "session.status") {
         if (sid) {
           const st = props.status as { type?: string } | undefined;

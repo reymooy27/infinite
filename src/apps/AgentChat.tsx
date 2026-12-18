@@ -320,6 +320,7 @@ export default function AgentChat({
   const harnessAbortRef = useRef<AbortController | null>(null);
   const openingThreadRef = useRef(false);
   const pendingSendRef = useRef(false);
+  const pendingBaseRef = useRef<Set<string>>(new Set());
   const sendRef = useRef<(() => void) | null>(null);
   const draftModelRef = useRef<OcModel | null>(null);
   draftModelRef.current = draftModel;
@@ -595,6 +596,18 @@ export default function AgentChat({
     [],
   );
 
+  const noteEcho = useCallback((data: OcMessageEntry[]) => {
+    if (
+      data.some(
+        (m) =>
+          m.info.role === "user" &&
+          !m.info.id.startsWith("optimistic-") &&
+          !pendingBaseRef.current.has(m.info.id),
+      )
+    )
+      setPending(null);
+  }, []);
+
   const fetchMessages = useCallback(
     async (pid: string, sid: string): Promise<OcMessageEntry[]> => {
       const ctrl = track(new AbortController());
@@ -604,6 +617,7 @@ export default function AgentChat({
           { signal: ctrl.signal },
         );
         if (projectIdRef.current !== pid || activeSessionIdRef.current !== sid) return data;
+        noteEcho(data);
         setMessages(data);
         return data;
       } catch (err) {
@@ -611,7 +625,10 @@ export default function AgentChat({
           const data = await ocReq<OcMessageEntry[]>(
             `/api/opencode/${encodeURIComponent(pid)}/history/sessions/${encodeURIComponent(sid)}`,
           );
-          if (projectIdRef.current === pid && activeSessionIdRef.current === sid) setMessages(data);
+          if (projectIdRef.current === pid && activeSessionIdRef.current === sid) {
+            noteEcho(data);
+            setMessages(data);
+          }
           return data;
         } catch {
           reportFetchError(err);
@@ -621,7 +638,7 @@ export default function AgentChat({
         controllersRef.current.delete(ctrl);
       }
     },
-    [track, reportFetchError],
+    [track, reportFetchError, noteEcho],
   );
 
   // Project list + default selection (active project from the store).
@@ -1000,7 +1017,10 @@ export default function AgentChat({
           }
         } else if (type === "message.updated" && isActive) {
           const info = data.properties?.info as OcMessageEntry["info"] | undefined;
-          if (info?.id) setMessages((prev) => upsertInfoIn(prev, info));
+          if (info?.id) {
+            if (info.role === "user" && !info.id.startsWith("optimistic-")) setPending(null);
+            setMessages((prev) => upsertInfoIn(prev, info));
+          }
         } else if (type === "session.status") {
           if (sid) {
             const st = data.properties?.status as { type?: string } | undefined;
@@ -1674,6 +1694,9 @@ export default function AgentChat({
     };
     // Paint the user's turn right away; booting the serve / creating the
     // session happens behind it instead of blocking the thread on a spinner.
+    pendingBaseRef.current = new Set(
+      messages.filter((m) => m.info.role === "user").map((m) => m.info.id),
+    );
     setPending(optimistic);
     setInput("");
     setError(null);
