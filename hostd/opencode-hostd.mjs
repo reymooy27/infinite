@@ -138,10 +138,13 @@ function streamExec(req, res, name, args, dir) {
   execs.set(execId, proc);
   proc.stdin.on("error", () => {});
   frame({ t: "start", id: execId });
+  const heartbeat = setInterval(() => frame({ t: "ping" }), 15_000);
+  heartbeat.unref?.();
   let settled = false;
   const done = (code, message) => {
     if (settled) return;
     settled = true;
+    clearInterval(heartbeat);
     execs.delete(execId);
     if (message) frame({ t: "error", message });
     frame({ t: "exit", code });
@@ -152,6 +155,7 @@ function streamExec(req, res, name, args, dir) {
   proc.on("error", (err) => done(-1, err.message));
   proc.on("close", (code) => done(code ?? -1));
   const kill = () => {
+    clearInterval(heartbeat);
     if (proc.exitCode === null) proc.kill("SIGTERM");
   };
   req.on("close", kill);

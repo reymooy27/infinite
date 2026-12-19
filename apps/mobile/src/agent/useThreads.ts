@@ -98,7 +98,15 @@ export function useThreads(projectId: string | null) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [permission, setPermission] = useState<OcPermission | null>(null);
+  const [permissionQueue, setPermissionQueue] = useState<OcPermission[]>([]);
+  const permission = permissionQueue[0] ?? null;
+  const pushPermission = (p: OcPermission) => {
+    setPermissionQueue((prev) => {
+      const i = prev.findIndex((x) => x.requestID === p.requestID);
+      if (i === -1) return [...prev, p];
+      return prev.map((x, j) => (j === i ? p : x));
+    });
+  };
   const [question, setQuestion] = useState<OcQuestion | null>(null);
   const [compacting, setCompacting] = useState(false);
   const esRef = useRef<EventSource | null>(null);
@@ -124,7 +132,7 @@ export function useThreads(projectId: string | null) {
     setBusy(false);
     setError(null);
     setThreads([]);
-    setPermission(null);
+    setPermissionQueue([]);
     setQuestion(null);
     if (projectId) void refresh();
   }, [projectId, refresh]);
@@ -136,7 +144,7 @@ export function useThreads(projectId: string | null) {
     setMessages([]);
     setBusy(false);
     setError(null);
-    setPermission(null);
+    setPermissionQueue([]);
     setQuestion(null);
   }, []);
 
@@ -153,7 +161,7 @@ export function useThreads(projectId: string | null) {
     setActiveId(threadId);
     setBusy(false);
     setError(null);
-    setPermission(null);
+    setPermissionQueue([]);
     setQuestion(null);
     setMessages([]);
     try {
@@ -244,7 +252,7 @@ export function useThreads(projectId: string | null) {
           return;
         }
         if (event.type === "permission") {
-          setPermission({
+          pushPermission({
             requestID: event.requestID,
             sessionID: event.sessionId,
             label: event.label,
@@ -296,7 +304,7 @@ export function useThreads(projectId: string | null) {
     async (reply: PermissionReply) => {
       const req = permission;
       if (!activeId || !req) return;
-      setPermission(null);
+      setPermissionQueue((prev) => prev.filter((x) => x.requestID !== req.requestID));
       try {
         await threadsApi.replyPermission(activeId, req.requestID, reply);
       } catch (err) {

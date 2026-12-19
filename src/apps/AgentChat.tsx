@@ -309,7 +309,15 @@ export default function AgentChat({
   const [sendingFor, setSendingFor] = useState<string | null>(null);
   const [aborting, setAborting] = useState(false);
   const [mode, setMode] = useState<"plan" | "build">("build");
-  const [permission, setPermission] = useState<OcPermission | null>(null);
+  const [permissionQueue, setPermissionQueue] = useState<OcPermission[]>([]);
+  const permission = permissionQueue[0] ?? null;
+  const pushPermission = (p: OcPermission) => {
+    setPermissionQueue((prev) => {
+      const i = prev.findIndex((x) => x.requestID === p.requestID);
+      if (i === -1) return [...prev, p];
+      return prev.map((x, j) => (j === i ? p : x));
+    });
+  };
   const [question, setQuestion] = useState<OcQuestion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
@@ -830,7 +838,7 @@ export default function AgentChat({
     }
     setError(null);
     setNotice(null);
-    setPermission(null);
+    setPermissionQueue([]);
     setQuestion(null);
     setShowDiff(false);
     if (isOpencode) {
@@ -960,7 +968,7 @@ export default function AgentChat({
     setMessages([]);
     setSessions([]);
     setSessionBusy({});
-    setPermission(null);
+    setPermissionQueue([]);
     setQuestion(null);
   }, [fixedProjectId]);
 
@@ -1109,7 +1117,7 @@ export default function AgentChat({
               Array.isArray(x) ? x.map(String) : [],
             );
             const label = String(p.permission ?? p.action ?? "permission");
-            setPermission({
+            pushPermission({
               requestID: String(p.id),
               sessionID: String(p.sessionID ?? ""),
               label,
@@ -1123,7 +1131,7 @@ export default function AgentChat({
             );
           }
         } else if (type === "permission.replied" || type === "permission.v2.replied") {
-          setPermission(null);
+          setPermissionQueue([]);
           setAttentionFor(String(data.properties?.sessionID ?? ""), null);
         } else if (type === "question.asked" || type === "question.v2.asked") {
           const q = toQuestion(data.properties as { id?: string; sessionID?: string; questions?: unknown });
@@ -1532,7 +1540,7 @@ export default function AgentChat({
               detail: event.detail ?? "",
             };
             harnessPermissionRef.current = p;
-            setPermission(p);
+            pushPermission(p);
             continue;
           }
           const seq = harnessSeqRef.current++;
@@ -1560,7 +1568,7 @@ export default function AgentChat({
     setNotice(null);
     setTodos([]);
     setShowDiff(false);
-    setPermission(null);
+    setPermissionQueue([]);
     setQuestion(null);
     setHarnessBusy(false);
     if (thread.harnessId !== harness) openingThreadRef.current = true;
@@ -1888,7 +1896,7 @@ export default function AgentChat({
   const replyPermission = async (reply: PermissionReply) => {
     if (!projectId || !permission) return;
     const req = permission;
-    setPermission(null);
+    setPermissionQueue((prev) => prev.filter((x) => x.requestID !== req.requestID));
     setAttentionFor(req.sessionID, null);
     if (!isOpencode) {
       harnessPermissionRef.current = null;

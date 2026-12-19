@@ -76,7 +76,7 @@ export async function hostdCall(
 // One streamed frame from POST /exec: stdout/stderr chunks, the exit code, or a
 // spawn/setup error the daemon reports before exiting.
 export interface ExecFrame {
-  t: "start" | "out" | "err" | "exit" | "error";
+  t: "start" | "ping" | "out" | "err" | "exit" | "error";
   id?: string;
   d?: string;
   code?: number;

@@ -13,6 +13,7 @@ fs.writeFileSync(
 const readline = require("readline");
 const rl = readline.createInterface({ input: process.stdin });
 let step = 0;
+const answered = new Map();
 rl.on("line", (line) => {
   const frame = JSON.parse(line);
   if (step === 0 && frame.type === "user") {
@@ -22,10 +23,17 @@ rl.on("line", (line) => {
       request_id: "req-1",
       request: { subtype: "can_use_tool", tool_name: "Bash", tool_use_id: "tu-1", input: { command: "echo hi" } },
     }) + "\\n");
+    process.stdout.write(JSON.stringify({
+      type: "control_request",
+      request_id: "req-2",
+      request: { subtype: "can_use_tool", tool_name: "Edit", tool_use_id: "tu-2", input: { file_path: "/x/a.ts" } },
+    }) + "\\n");
     return;
   }
   if (frame.type === "control_response") {
-    const behavior = frame.response?.response?.behavior;
+    answered.set(frame.response?.request_id, frame.response?.response?.behavior);
+    if (answered.size < 2) return;
+    const behavior = [...answered.keys()].sort().map((k) => answered.get(k)).join(",");
     process.stdout.write(JSON.stringify({
       type: "assistant",
       session_id: "sess-1",
@@ -87,10 +95,10 @@ const result = await runHarnessStream({
 process.env.PATH = originalPath;
 fs.rmSync(dir, { recursive: true, force: true });
 
-assert.equal(perms.length, 1, "one permission request surfaced");
-assert.equal(perms[0].label, "Bash");
-assert.equal(perms[0].detail, "echo hi");
-assert.deepEqual(events, ["behavior=allow"], "allow response replayed to CLI");
+assert.equal(perms.length, 2, "both concurrent permission requests surfaced");
+assert.deepEqual(perms.map((p) => p.label), ["Bash", "Edit"]);
+assert.deepEqual(perms.map((p) => p.detail), ["echo hi", "/x/a.ts"]);
+assert.deepEqual(events, ["behavior=allow,allow"], "both allow responses replayed to CLI");
 assert.equal(result.exitCode, 0, "stdin closed after result so the one-shot CLI exits");
 
 console.log("claude-permission.check: ok");
