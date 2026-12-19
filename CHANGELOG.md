@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.22.0](https://github.com/reymooy27/infinite/compare/infinite-v1.21.0...infinite-v1.22.0) (2026-12-19)
+
+
+### Features
+
+* **sidebar:** add session and project search ([3f43d66](https://github.com/reymooy27/infinite/commit/3f43d661c337ab793b36e3daa3bfb991d8609b70))
+* **sidebar:** add session and project search ([872badc](https://github.com/reymooy27/infinite/commit/872badc4dffdb964769a98fc53ad82d21565b86e))
+
 ## [1.21.0](https://github.com/reymooy27/infinite/compare/infinite-v1.20.0...infinite-v1.21.0) (2026-12-19)
 
 
