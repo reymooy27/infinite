@@ -402,7 +402,7 @@ export default function AgentScreen() {
       agent.newSession();
       return;
     }
-    await threadsState.create(harness, harnessModel?.label ?? null);
+    threadsState.clear();
   };
 
   const deleteThread = async (id: string) => {

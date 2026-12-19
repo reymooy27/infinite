@@ -1681,27 +1681,22 @@ export default function AgentChat({
       newSession();
       return;
     }
-    try {
-      const created = await threadsApi.create(projectId, {
-        harnessId: harness,
-        modelLabel: selectedModel?.label ?? null,
-      });
-      setThreads((prev) => [created, ...prev]);
-      activeSessionIdRef.current = null;
-      setActiveSessionId(null);
-      setActiveThreadId(created.id);
-      setMessages([]);
-      setTodos([]);
-      setFiles([]);
-      setMentions([]);
-      setShowDiff(false);
-      setError(null);
-      setNotice(null);
-      setLoadingHistory(false);
-      stickRef.current = true;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create session");
-    }
+    activeSessionIdRef.current = null;
+    activeThreadIdRef.current = null;
+    setActiveSessionId(null);
+    setActiveThreadId(null);
+    setMessages([]);
+    setTodos([]);
+    setFiles([]);
+    setMentions([]);
+    setShowDiff(false);
+    setError(null);
+    setNotice(null);
+    setPermissionQueue([]);
+    setQuestion(null);
+    setHarnessBusy(false);
+    setLoadingHistory(false);
+    stickRef.current = true;
   };
 
   const deleteThreadRow = async (id: string) => {

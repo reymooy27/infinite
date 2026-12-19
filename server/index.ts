@@ -812,14 +812,17 @@ wss.on("error", (err) => {
 });
 
 const PORT = process.env.WS_PORT || 7891;
+const bootTime = new Date();
 server.listen(PORT, () => {
   logger.info(`Server started`, {
     port: PORT,
     env: process.env.NODE_ENV || "development",
   });
-  void recoverStaleThreads()
-    .then((count) => {
-      if (count > 0) logger.info("[Threads] marked stale running threads as error", { count });
+  void recoverStaleThreads(bootTime)
+    .then(({ stale, empty }) => {
+      if (stale > 0 || empty > 0) {
+        logger.info("[Threads] startup recovery", { stale, empty });
+      }
     })
     .catch((err) =>
       logger.error("[Threads] recovery failed", {
