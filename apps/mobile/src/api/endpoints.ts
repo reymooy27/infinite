@@ -485,6 +485,11 @@ export const threadsApi = {
       `/api/threads/${enc(threadId)}/permission/${enc(requestId)}`,
       { reply },
     ),
+  replyQuestion: (threadId: string, requestId: string, answers: string[][]) =>
+    api.post<{ ok: boolean }>(
+      `/api/threads/${enc(threadId)}/question/${enc(requestId)}`,
+      { answers },
+    ),
   compact: (threadId: string) =>
     api.post<{ ok: boolean; messages: OcMessageEntry[] }>(
       `/api/threads/${enc(threadId)}/compact`,

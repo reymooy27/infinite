@@ -8,6 +8,7 @@ import { agentPreflight } from "../lib/agent-preflight.js";
 import { prisma } from "../lib/prisma.js";
 import {
   addPendingPermission,
+  addPendingQuestion,
   broadcast,
   createRun,
   finishRun,
@@ -15,7 +16,10 @@ import {
   interruptRun,
   onRunEnd,
   pendingPermissions,
+  pendingQuestions,
   replyPermission,
+  replyQuestion,
+  setQuestionResolver,
   setRunResolver,
   subscribeRun,
 } from "../lib/thread-runs.js";
@@ -146,6 +150,25 @@ router.post("/threads/:id/permission/:requestId", (req: Request, res: Response) 
   res.json({ ok: true });
 });
 
+router.post("/threads/:id/question/:requestId", (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const requestId = String(req.params.requestId);
+  const answers = Array.isArray(req.body?.answers)
+    ? (req.body.answers as unknown[]).map((group) =>
+        Array.isArray(group) ? group.map(String) : [String(group ?? "")],
+      )
+    : null;
+  if (!answers) {
+    res.status(400).json({ error: "answers must be an array of arrays" });
+    return;
+  }
+  if (!replyQuestion(id, requestId, answers)) {
+    res.status(409).json({ error: "Question request is not pending" });
+    return;
+  }
+  res.json({ ok: true });
+});
+
 router.get("/threads/:id/events", async (req: Request, res: Response) => {
   const id = String(req.params.id);
   const thread = await getThread(id);
@@ -180,6 +203,9 @@ router.get("/threads/:id/events", async (req: Request, res: Response) => {
       label: p.label,
       detail: p.detail,
     });
+  }
+  for (const q of pendingQuestions(id)) {
+    write({ type: "question", sessionId: q.sessionID, question: q });
   }
   const heartbeat = setInterval(() => {
     if (!res.writableEnded) res.write(": ping\n\n");
@@ -363,6 +389,9 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
           track(() => setProviderSession(thread.id, sessionId, model ?? thread.modelLabel));
         }
       }
+      if (event.type === "question") {
+        addPendingQuestion(thread.id, event.question);
+      }
       if (event.type === "message") {
         const role = event.role;
         const parts = partsFromHarness(event.parts, partId());
@@ -397,6 +426,7 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
         send({ type: "permission", ...entry });
       },
       onResolveReady: (resolve) => setRunResolver(thread.id, resolve),
+      onQuestionResolveReady: (resolve) => setQuestionResolver(thread.id, resolve),
     });
   } catch (err) {
     hadError = true;
@@ -407,6 +437,7 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
     if (heartbeat) clearInterval(heartbeat);
     removeSubscriber?.();
     setRunResolver(thread.id, null);
+    setQuestionResolver(thread.id, null);
     cleanupAttachments(attachments.dir);
     await persist;
     await updateThread(thread.id, { status: hadError ? "error" : "idle" }).catch(() => {});

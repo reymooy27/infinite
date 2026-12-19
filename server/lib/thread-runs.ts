@@ -1,4 +1,4 @@
-import type { HarnessEvent } from "../routes/claude.js";
+import type { HarnessEvent, HarnessQuestion } from "../routes/claude.js";
 
 export type PermissionReply = "once" | "always" | "reject";
 
@@ -18,7 +18,9 @@ export interface ThreadRun {
   subscribers: Set<Subscriber>;
   endSubscribers: Set<() => void>;
   pendingPermissions: Map<string, PendingPermissionEntry>;
+  pendingQuestions: Map<string, HarnessQuestion>;
   resolver: Resolver | null;
+  questionResolver: ((requestId: string, answers: string[][]) => void) | null;
 }
 
 const runs = new Map<string, ThreadRun>();
@@ -35,7 +37,9 @@ export function createRun(threadId: string): ThreadRun | null {
     subscribers: new Set(),
     endSubscribers: new Set(),
     pendingPermissions: new Map(),
+    pendingQuestions: new Map(),
     resolver: null,
+    questionResolver: null,
   };
   runs.set(threadId, run);
   return run;
@@ -53,6 +57,7 @@ export function finishRun(threadId: string, run: ThreadRun): void {
   run.subscribers.clear();
   run.endSubscribers.clear();
   run.pendingPermissions.clear();
+  run.pendingQuestions.clear();
 }
 
 export function broadcast(threadId: string, event: HarnessEvent): void {
@@ -93,6 +98,36 @@ export function addPendingPermission(threadId: string, entry: PendingPermissionE
 export function pendingPermissions(threadId: string): PendingPermissionEntry[] {
   const run = runs.get(threadId);
   return run ? [...run.pendingPermissions.values()] : [];
+}
+
+export function addPendingQuestion(threadId: string, question: HarnessQuestion): void {
+  runs.get(threadId)?.pendingQuestions.set(question.requestID, question);
+}
+
+export function pendingQuestions(threadId: string): HarnessQuestion[] {
+  const run = runs.get(threadId);
+  return run ? [...run.pendingQuestions.values()] : [];
+}
+
+export function setQuestionResolver(
+  threadId: string,
+  resolver: ((requestId: string, answers: string[][]) => void) | null,
+): void {
+  const run = runs.get(threadId);
+  if (run) run.questionResolver = resolver;
+}
+
+export function replyQuestion(
+  threadId: string,
+  requestId: string,
+  answers: string[][],
+): boolean {
+  const run = runs.get(threadId);
+  if (!run?.questionResolver) return false;
+  if (!run.pendingQuestions.has(requestId)) return false;
+  run.pendingQuestions.delete(requestId);
+  run.questionResolver(requestId, answers);
+  return true;
 }
 
 export function replyPermission(

@@ -399,15 +399,13 @@ export function useThreads(projectId: string | null) {
       const req = question;
       if (!activeId || !req) return;
       setQuestion(null);
-      const text = answers
-        .map((group, i) => {
-          const q = req.questions[i]?.question ?? `Q${i + 1}`;
-          return `${q}: ${group.join(", ")}`;
-        })
-        .join("\n");
-      if (text) run(activeId, text);
+      try {
+        await threadsApi.replyQuestion(activeId, req.requestID, answers);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to answer");
+      }
     },
-    [activeId, question, run],
+    [activeId, question],
   );
 
   const compact = useCallback(async () => {

@@ -1,4 +1,8 @@
-import { normalizeClaudeEvent } from "../../routes/claude.js";
+import {
+  normalizeClaudeEvent,
+  questionsFromInput,
+  type HarnessQuestionInfo,
+} from "../../routes/claude.js";
 import type {
   HarnessAdapter,
   RunHarnessOptions,
@@ -10,6 +14,13 @@ interface PendingPrompt {
   requestId: string;
   toolUseID?: string;
   input: unknown;
+}
+
+interface PendingQuestion {
+  requestId: string;
+  toolUseID?: string;
+  input: unknown;
+  questions: HarnessQuestionInfo[];
 }
 
 function permissionDetail(input: unknown): string {
@@ -65,6 +76,8 @@ async function runBatch(opts: RunHarnessOptions): Promise<RunHarnessResult> {
 
 async function runStreaming(opts: RunHarnessOptions): Promise<RunHarnessResult> {
   const pending = new Map<string, PendingPrompt>();
+  const pendingQuestions = new Map<string, PendingQuestion>();
+  let sessionId = "";
   let handle: ExecHandle | null = null;
   let inputClosed = false;
 
@@ -93,6 +106,29 @@ async function runStreaming(opts: RunHarnessOptions): Promise<RunHarnessResult> 
   };
   opts.onResolveReady?.(answer);
 
+  const answerQuestion = (requestId: string, answers: string[][]) => {
+    const req = pendingQuestions.get(requestId);
+    if (!req) return;
+    pendingQuestions.delete(requestId);
+    const answersMap = Object.fromEntries(
+      req.questions.map((q, i) => [q.question, (answers[i] ?? []).join(", ")]),
+    );
+    const rawQuestions = (req.input as { questions?: unknown } | undefined)?.questions;
+    writeFrame({
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: requestId,
+        response: {
+          behavior: "allow",
+          updatedInput: { questions: rawQuestions, answers: answersMap },
+          toolUseID: req.toolUseID,
+        },
+      },
+    });
+  };
+  opts.onQuestionResolveReady?.(answerQuestion);
+
   const feed = (line: string) => {
     let raw: Record<string, unknown>;
     try {
@@ -104,17 +140,31 @@ async function runStreaming(opts: RunHarnessOptions): Promise<RunHarnessResult> 
       const requestId = String(raw.request_id ?? "");
       const req = (raw.request ?? {}) as Record<string, unknown>;
       if (!requestId || req.subtype !== "can_use_tool") return;
-      const label = String(req.tool_name ?? "tool");
       const toolUseID = typeof req.tool_use_id === "string" ? req.tool_use_id : undefined;
+      if (req.tool_name === "AskUserQuestion") {
+        const questions = questionsFromInput(req.input);
+        if (questions.length === 0) return;
+        pendingQuestions.set(requestId, { requestId, toolUseID, input: req.input, questions });
+        opts.onEvent({
+          type: "question",
+          sessionId,
+          question: { requestID: requestId, sessionID: sessionId, questions },
+        });
+        return;
+      }
+      const label = String(req.tool_name ?? "tool");
       pending.set(requestId, { requestId, toolUseID, input: req.input });
       opts.onPermission?.({ requestID: requestId, label, detail: permissionDetail(req.input) });
       return;
     }
     if (raw.type === "control_cancel_request") {
-      pending.delete(String(raw.request_id ?? ""));
+      const id = String(raw.request_id ?? "");
+      pending.delete(id);
+      pendingQuestions.delete(id);
       return;
     }
     const event = normalizeClaudeEvent(raw);
+    if (event?.type === "session") sessionId = event.sessionId;
     if (event) opts.onEvent(event);
     if (event?.type === "result") closeInput();
   };

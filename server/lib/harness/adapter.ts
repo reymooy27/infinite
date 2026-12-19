@@ -21,6 +21,7 @@ export interface RunHarnessOptions {
   onEvent: (event: HarnessEvent) => void;
   onPermission?: (req: PendingPermission) => void;
   onResolveReady?: (resolve: (requestId: string, reply: "once" | "always" | "reject") => void) => void;
+  onQuestionResolveReady?: (resolve: (requestId: string, answers: string[][]) => void) => void;
 }
 
 export interface RunHarnessResult {

@@ -2001,13 +2001,16 @@ export default function AgentChat({
     setAttentionFor(req.sessionID, null);
     if (!isOpencode) {
       harnessQuestionRef.current = null;
-      const answerText = answers
-        .map((group, i) => {
-          const q = req.questions[i]?.question ?? `Q${i + 1}`;
-          return `${q}: ${group.join(", ")}`;
-        })
-        .join("\n");
-      await sendHarness(answerText);
+      const threadId = activeThreadId;
+      if (!threadId) {
+        setNotice("Tidak ada sesi aktif.");
+        return;
+      }
+      try {
+        await threadsApi.replyQuestion(threadId, req.requestID, answers);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to answer");
+      }
       return;
     }
     const ctrl = track(new AbortController());
