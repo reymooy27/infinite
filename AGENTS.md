@@ -14,7 +14,7 @@
 ### Git
 
 - Commit after EVERY change, no exceptions. No partial or staged commits — commit all changes in one shot.
-- Always create feature branch for feature made and push
+- Always create feature branch for feature made, push it, and open a PR to `master` (`gh pr create --base master`). Never leave a pushed branch without a PR.
 - Commit message: conventional commits format, subject ≤50 chars. PR title must also follow conventional commits (enforced by `.github/workflows/conventional-commits.yml`).
 
 ### Release
