@@ -3,6 +3,9 @@ import { logger } from "../lib/logger.js";
 import { runHarnessStream } from "../lib/harness-run.js";
 import { materializeAttachments, cleanupAttachments } from "../lib/attachments.js";
 import type { HarnessEvent } from "./claude.js";
+import { hostdConfigured } from "../lib/hostd.js";
+import { agentPreflight } from "../lib/agent-preflight.js";
+import { prisma } from "../lib/prisma.js";
 import {
   appendThreadEvent,
   createThread,
@@ -32,6 +35,14 @@ function asHarness(value: unknown): "opencode" | "claude" | "codex" | null {
 
 function partId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function projectConnectionId(projectId: string): Promise<number | null> {
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, userId: "local-user" },
+    select: { connectionId: true },
+  });
+  return project?.connectionId ?? null;
 }
 
 const router = Router();
@@ -161,6 +172,15 @@ router.post("/threads/:id/compact", async (req: Request, res: Response) => {
     res.status(400).json({ error: "Project has no directory" });
     return;
   }
+  const compactProblem = agentPreflight(
+    { directory, connectionId: await projectConnectionId(thread.projectId) },
+    "claude",
+    { checkLocalDirectory: !hostdConfigured },
+  );
+  if (compactProblem) {
+    res.status(400).json({ error: compactProblem });
+    return;
+  }
 
   const controller = new AbortController();
   activeRuns.set(thread.id, controller);
@@ -253,11 +273,28 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
       res.status(400).json({ error: "Project has no directory" });
       return;
     }
+    const runProblem = agentPreflight(
+      { directory, connectionId: await projectConnectionId(thread.projectId) },
+      thread.harnessId,
+      { checkLocalDirectory: !hostdConfigured },
+    );
 
     res.setHeader("content-type", "text/event-stream");
     res.setHeader("cache-control", "no-cache, no-transform");
     res.setHeader("x-accel-buffering", "no");
     res.flushHeaders();
+
+    // The client streams this endpoint with EventSource, which surfaces a
+    // non-2xx body as a generic "Connection error". Emit the reason as a normal
+    // event instead so the user sees the real cause.
+    if (runProblem) {
+      send({ type: "error", message: runProblem });
+      if (!res.writableEnded) {
+        res.write("data: [DONE]\n\n");
+        res.end();
+      }
+      return;
+    }
 
     if (!thread.title || thread.title === "New task") {
       await updateThread(thread.id, { title: prompt.trim().slice(0, 60) });

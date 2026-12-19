@@ -80,6 +80,8 @@ import {
   setHarnessModel,
   getCachedCatalog,
   setCachedCatalog,
+  getCachedCommands,
+  setCachedCommands,
 } from "@/lib/modelPrefs";
 import type { Project } from "@/types";
 
@@ -268,6 +270,7 @@ export default function AgentChat({
   const [attention, setAttention] = useState<Record<string, "question" | "permission">>({});
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<OcMessageEntry[]>([]);
+  const [pending, setPending] = useState<OcMessageEntry | null>(null);
   const [sendingFor, setSendingFor] = useState<string | null>(null);
   const [aborting, setAborting] = useState(false);
   const [mode, setMode] = useState<"plan" | "build">("build");
@@ -275,7 +278,7 @@ export default function AgentChat({
   const [question, setQuestion] = useState<OcQuestion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
-  const [commands, setCommands] = useState<OcCommand[]>([]);
+  const [commands, setCommands] = useState<OcCommand[]>(() => getCachedCommands());
   const [models, setModels] = useState<OcModel[]>([]);
   const [selectedModel, setSelectedModel] = useState<OcModel | null>(null);
   const [selectedVariant, setSelectedVariant] = useState<string | undefined>();
@@ -317,6 +320,7 @@ export default function AgentChat({
   const harnessAbortRef = useRef<AbortController | null>(null);
   const openingThreadRef = useRef(false);
   const pendingSendRef = useRef(false);
+  const pendingBaseRef = useRef<Set<string>>(new Set());
   const sendRef = useRef<(() => void) | null>(null);
   const draftModelRef = useRef<OcModel | null>(null);
   draftModelRef.current = draftModel;
@@ -358,17 +362,18 @@ export default function AgentChat({
   // assistant without time.completed) stuck forever on aborted turns, and a
   // global sending flag leaked across session switches.
   const activeBusy = isOpencode
-    ? sending || (activeSessionId !== null && !!sessionBusy[activeSessionId])
+    ? sending || pending !== null || (activeSessionId !== null && !!sessionBusy[activeSessionId])
     : harnessBusy;
-  const threadReady = isOpencode ? !!activeSessionId : true;
+  const threadReady = isOpencode ? !!activeSessionId || pending !== null : true;
+  const shownMessages = pending ? [...messages, pending] : messages;
 
   const turnStartMs = useMemo(
-    () => (activeBusy ? turnStart(messages) : undefined),
-    [activeBusy, messages],
+    () => (activeBusy ? turnStart(shownMessages) : undefined),
+    [activeBusy, shownMessages],
   );
   const lastDuration = useMemo(
-    () => (activeBusy ? undefined : lastTurnDuration(messages)),
-    [activeBusy, messages],
+    () => (activeBusy ? undefined : lastTurnDuration(shownMessages)),
+    [activeBusy, shownMessages],
   );
 
   const ctxUsage = useMemo(() => {
@@ -591,6 +596,18 @@ export default function AgentChat({
     [],
   );
 
+  const noteEcho = useCallback((data: OcMessageEntry[]) => {
+    if (
+      data.some(
+        (m) =>
+          m.info.role === "user" &&
+          !m.info.id.startsWith("optimistic-") &&
+          !pendingBaseRef.current.has(m.info.id),
+      )
+    )
+      setPending(null);
+  }, []);
+
   const fetchMessages = useCallback(
     async (pid: string, sid: string): Promise<OcMessageEntry[]> => {
       const ctrl = track(new AbortController());
@@ -600,6 +617,7 @@ export default function AgentChat({
           { signal: ctrl.signal },
         );
         if (projectIdRef.current !== pid || activeSessionIdRef.current !== sid) return data;
+        noteEcho(data);
         setMessages(data);
         return data;
       } catch (err) {
@@ -607,7 +625,10 @@ export default function AgentChat({
           const data = await ocReq<OcMessageEntry[]>(
             `/api/opencode/${encodeURIComponent(pid)}/history/sessions/${encodeURIComponent(sid)}`,
           );
-          if (projectIdRef.current === pid && activeSessionIdRef.current === sid) setMessages(data);
+          if (projectIdRef.current === pid && activeSessionIdRef.current === sid) {
+            noteEcho(data);
+            setMessages(data);
+          }
           return data;
         } catch {
           reportFetchError(err);
@@ -617,7 +638,7 @@ export default function AgentChat({
         controllersRef.current.delete(ctrl);
       }
     },
-    [track, reportFetchError],
+    [track, reportFetchError, noteEcho],
   );
 
   // Project list + default selection (active project from the store).
@@ -648,6 +669,7 @@ export default function AgentChat({
     setStatusLoading(true);
     setLoadingHistory(false);
     setSendingFor(null);
+    setPending(null);
     setSessionBusy({});
     setAttention({});
     setError(null);
@@ -710,8 +732,13 @@ export default function AgentChat({
         void ocReq<OcCommand[]>(`/api/opencode/${encodeURIComponent(pid)}/proxy/command`, {
           signal: ctrl.signal,
         })
-          .then((d) => setCommands(Array.isArray(d) ? d : []))
-          .catch(() => setCommands([]))
+          .then((d) => {
+            const list = Array.isArray(d) ? d : [];
+            setCommands(list);
+            if (list.length > 0)
+              setCachedCommands(list.map((c) => ({ name: c.name, description: c.description })));
+          })
+          .catch(() => setCommands(getCachedCommands()))
           .finally(() => controllersRef.current.delete(ctrl));
         const [catalog, cfg] = await Promise.all([
           ocReq<ProviderCatalog>(`/api/opencode/${encodeURIComponent(pid)}/proxy/provider`, {
@@ -747,7 +774,7 @@ export default function AgentChat({
   // down the picker falls back to the last cached catalog so it stays usable.
   useEffect(() => {
     if (!projectId || !running || !isOpencode) {
-      setCommands([]);
+      setCommands(getCachedCommands());
       if (isOpencode) setModels(getCachedCatalog());
       if (isOpencode) setConfigDefault(null);
       if (isOpencode) setModelsLoading(false);
@@ -990,7 +1017,10 @@ export default function AgentChat({
           }
         } else if (type === "message.updated" && isActive) {
           const info = data.properties?.info as OcMessageEntry["info"] | undefined;
-          if (info?.id) setMessages((prev) => upsertInfoIn(prev, info));
+          if (info?.id) {
+            if (info.role === "user" && !info.id.startsWith("optimistic-")) setPending(null);
+            setMessages((prev) => upsertInfoIn(prev, info));
+          }
         } else if (type === "session.status") {
           if (sid) {
             const st = data.properties?.status as { type?: string } | undefined;
@@ -1014,6 +1044,7 @@ export default function AgentChat({
             const wasSending = sendingForRef.current === sid;
             setSendingFor((prev) => (prev === sid ? null : prev));
             repairRef.current = false;
+            setPending(null);
             refetchHistory();
             if (projectId) void fetchSessions(projectId);
             if (wasSending) notifyOc("selesai", "Turn selesai, siap input lagi", "opencode-done");
@@ -1026,6 +1057,7 @@ export default function AgentChat({
           }
           if (isActive) {
             setSendingFor((prev) => (prev === sid ? null : prev));
+            setPending(null);
             const msg = ocErrorMessage(data.properties?.error);
             if (msg) {
               setError(msg);
@@ -1195,6 +1227,7 @@ export default function AgentChat({
     repairRef.current = false;
     setActiveSessionId(id);
     activeSessionIdRef.current = id;
+    setPending(null);
     stickRef.current = true;
     setTodos([]);
     const sessionModel = sess?.model;
@@ -1279,6 +1312,7 @@ export default function AgentChat({
     activeSessionIdRef.current = null;
     setActiveSessionId(null);
     setMessages([]);
+    setPending(null);
     setTodos([]);
     setFiles([]);
     setMentions([]);
@@ -1641,24 +1675,6 @@ export default function AgentChat({
       await sendHarness(text);
       return;
     }
-    let sid = activeSessionIdRef.current;
-    if (!sid) {
-      sid = await createSession();
-    }
-    if (!sid || sendingFor === sid) return;
-    const slash = /^\/([A-Za-z0-9][\w.:-]*)(?:\s+([\s\S]*))?$/.exec(text);
-    const cmd = slash ? commands.find((c) => c.name === slash[1]) : undefined;
-    if (text) {
-      const rec = (historyRef.current[sid] ??= { items: [], cursor: 0, draft: "" });
-      if (rec.items[rec.items.length - 1] !== text) rec.items.push(text);
-      rec.cursor = rec.items.length;
-      rec.draft = "";
-    }
-    setInput("");
-    setError(null);
-    setNotice(null);
-    setSendingFor(sid);
-    stickRef.current = true;
     const root = projects.find((p) => p.id === projectId)?.directory?.replace(/\/+$/, "") ?? "";
     const mentionParts = buildMentionParts(text, mentions, root);
     const optimisticId = `optimistic-${Date.now()}`;
@@ -1676,7 +1692,42 @@ export default function AgentChat({
         ...(text ? [{ id: `${optimisticId}-p`, type: "text", text }] : []),
       ],
     };
-    setMessages((prev) => [...prev, optimistic]);
+    // Paint the user's turn right away; booting the serve / creating the
+    // session happens behind it instead of blocking the thread on a spinner.
+    pendingBaseRef.current = new Set(
+      messages.filter((m) => m.info.role === "user").map((m) => m.info.id),
+    );
+    setPending(optimistic);
+    setInput("");
+    setError(null);
+    setNotice(null);
+    stickRef.current = true;
+
+    if (!running && !(await startServer())) {
+      setPending(null);
+      return;
+    }
+    let sid = activeSessionIdRef.current;
+    if (!sid) {
+      sid = await createSession();
+      if (!sid) {
+        setPending(null);
+        return;
+      }
+    }
+    if (sendingFor === sid) {
+      setPending(null);
+      return;
+    }
+    const slash = /^\/([A-Za-z0-9][\w.:-]*)(?:\s+([\s\S]*))?$/.exec(text);
+    const cmd = slash ? commands.find((c) => c.name === slash[1]) : undefined;
+    if (text) {
+      const rec = (historyRef.current[sid] ??= { items: [], cursor: 0, draft: "" });
+      if (rec.items[rec.items.length - 1] !== text) rec.items.push(text);
+      rec.cursor = rec.items.length;
+      rec.draft = "";
+    }
+    setSendingFor(sid);
     markBusy(sid, true);
     const ctrl = track(new AbortController());
     const sameSession = () =>
@@ -1696,6 +1747,7 @@ export default function AgentChat({
             signal: ctrl.signal,
           },
         );
+        if (sameSession()) setPending(null);
         setFiles([]);
         return;
       }
@@ -1718,14 +1770,17 @@ export default function AgentChat({
           signal: ctrl.signal,
         },
       );
-      if (sameSession()) setMessages((prev) => [...prev.filter((m) => m.info.id !== optimisticId), res]);
+      if (sameSession()) {
+        setMessages((prev) => [...prev.filter((m) => m.info.id !== res.info.id), res]);
+        setPending(null);
+      }
       setFiles([]);
       setMentions([]);
     };
     try {
       await withRestart(deliver);
     } catch (err) {
-      if (sameSession()) setMessages((prev) => prev.filter((m) => m.info.id !== optimisticId));
+      if (sameSession()) setPending(null);
       markBusy(sid, false);
       setError(err instanceof Error ? err.message : "Failed to send");
     } finally {
@@ -2156,7 +2211,7 @@ export default function AgentChat({
             onScroll={handleScroll}
             className="min-h-0 flex-1 select-text touch-auto space-y-3 overflow-y-auto overflow-x-hidden px-3 py-2.5"
           >
-            {statusLoading && !running ? (
+            {statusLoading && !running && !pending ? (
               <div className="flex h-full items-center justify-center gap-2 text-sm text-neutral-500">
                 <Loader2 size={14} className="animate-spin" /> Checking server…
               </div>
@@ -2171,18 +2226,18 @@ export default function AgentChat({
                 diffs={sessionDiffs}
                 root={projects.find((p) => p.id === projectId)?.directory}
               />
-            ) : loadingHistory ? (
+            ) : loadingHistory && shownMessages.length === 0 ? (
               <div className="flex h-full items-center justify-center gap-2 text-sm text-neutral-500">
                 <Loader2 size={14} className="animate-spin" /> Loading conversation…
               </div>
-            ) : messages.length === 0 ? (
+            ) : shownMessages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-2.5 text-neutral-600">
                 <MessageSquarePlus size={30} strokeWidth={1.5} />
                 <p className="text-sm">New session — type a message below to start.</p>
               </div>
             ) : (
               <>
-                {messages.map((m) => (
+                {shownMessages.map((m) => (
                   <MessageRow key={m.info.id} entry={m} />
                 ))}
                 {activeBusy ? (

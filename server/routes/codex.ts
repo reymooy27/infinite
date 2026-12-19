@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
 import { hostdConfigured, hostdExec, HOSTD_UNREACHABLE } from "../lib/hostd.js";
 import { resolveHarnessBin } from "../lib/harness-bin.js";
+import { agentPreflight, missingBinaryMessage } from "../lib/agent-preflight.js";
 
 const LOCAL_USER_ID = "local-user";
 
@@ -77,6 +78,12 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
     return;
   }
   const directory = project.directory;
+
+  const problem = agentPreflight(project, "codex", { checkLocalDirectory: !hostdConfigured });
+  if (problem) {
+    res.status(400).json({ error: problem });
+    return;
+  }
 
   const body = (req.body ?? {}) as { prompt?: unknown; model?: unknown };
   const prompt = typeof body.prompt === "string" ? body.prompt : "";
@@ -175,7 +182,7 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
 
   proc.on("error", (err) => {
     const message = err.message.includes("ENOENT")
-      ? 'codex CLI not found on PATH — install it with "npm install -g @openai/codex" and run "codex login"'
+      ? missingBinaryMessage("codex")
       : err.message;
     logger.error("[Codex] spawn error", { projectId, error: message });
     send({ type: "error", message });

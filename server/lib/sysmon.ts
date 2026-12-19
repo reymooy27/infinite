@@ -1,10 +1,12 @@
 import { runSSHCommand, type SSHConnection } from "./ssh.js";
+import { detectRemoteOs, runPowerShell } from "./remote.js";
 
 // btop-style stats gathered in ONE ssh round-trip. We read /proc twice around a
 // short sleep so CPU% and net rates are real deltas (like btop), not cumulative
 // counters. Everything is parsed on the server into a flat JSON the UI renders.
 
 export interface SysStats {
+  os: "posix" | "windows";
   cpu: { total: number; cores: number[] };
   load: [number, number, number];
   uptimeSec: number;
@@ -132,6 +134,15 @@ export async function getSysStats(
   connection: SSHConnection,
   opts: { sort?: "cpu" | "mem" } = {},
 ): Promise<SysStats> {
+  const os = await detectRemoteOs(connection);
+  const base = os === "windows" ? await getWindowsStats(connection, opts) : await getPosixStats(connection, opts);
+  return { ...base, os };
+}
+
+async function getPosixStats(
+  connection: SSHConnection,
+  opts: { sort?: "cpu" | "mem" } = {},
+): Promise<Omit<SysStats, "os">> {
   const { stdout, code } = await runSSHCommand(connection, buildScript(opts.sort ?? "cpu"), { timeoutMs: 15000 });
   if (code !== 0 && !stdout.includes("@@STAT2")) {
     throw new Error("Failed to read system stats (is this a Linux host?)");
@@ -273,20 +284,162 @@ function parseVpn(s: Record<string, string[]>): SysStats["vpn"] {
   };
 }
 
-// Kill a process by PID. signal defaults to TERM (graceful); pass "KILL" for -9.
+function buildWindowsScript(sortKey: "cpu" | "mem"): string {
+  const order = sortKey === "mem" ? "WorkingSet" : "PercentProcessorTime";
+  const ps = [
+    "$ErrorActionPreference='SilentlyContinue'",
+    "Write-Output '@@CPU'",
+    "Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor | ForEach-Object { Write-Output ($_.Name + '|' + $_.PercentProcessorTime) }",
+    "Write-Output '@@MEM'",
+    "$os = Get-CimInstance Win32_OperatingSystem",
+    "Write-Output ('Total|' + $os.TotalVisibleMemorySize)",
+    "Write-Output ('Free|' + $os.FreePhysicalMemory)",
+    "$pf = Get-CimInstance Win32_PageFileUsage",
+    "$alloc = [int](($pf | Measure-Object AllocatedBaseSize -Sum).Sum)",
+    "$used = [int](($pf | Measure-Object CurrentUsage -Sum).Sum)",
+    "Write-Output ('PageAlloc|' + $alloc)",
+    "Write-Output ('PageUsed|' + $used)",
+    "Write-Output ('Uptime|' + [int]((Get-Date) - $os.LastBootUpTime).TotalSeconds)",
+    "Write-Output '@@DISK'",
+    "Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { Write-Output ($_.DeviceID + '|' + $_.Size + '|' + $_.FreeSpace) }",
+    "Write-Output '@@PROC'",
+    `Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.Name -ne '_Total' -and $_.Name -ne 'Idle' } | Sort-Object ${order} -Descending | Select-Object -First 20 | ForEach-Object { Write-Output ($_.IDProcess.ToString() + '|' + $_.Name + '|' + $_.PercentProcessorTime + '|' + $_.WorkingSet) }`,
+    "Write-Output '@@PORTS'",
+    "Get-NetTCPConnection -State Listen | ForEach-Object { Write-Output ('tcp|' + $_.LocalAddress + '|' + $_.LocalPort + '|' + $_.OwningProcess) }",
+    "Get-NetUDPEndpoint | ForEach-Object { Write-Output ('udp|' + $_.LocalAddress + '|' + $_.LocalPort + '|' + $_.OwningProcess) }",
+    "Write-Output '@@NET'",
+    "Get-CimInstance Win32_PerfFormattedData_Tcpip_NetworkInterface | Where-Object { $_.Name -notmatch 'Loopback' } | ForEach-Object { Write-Output ($_.BytesReceivedPersec.ToString() + '|' + $_.BytesSentPersec.ToString()) }",
+  ].join("; ");
+  return ps;
+}
+
+async function getWindowsStats(
+  connection: SSHConnection,
+  opts: { sort?: "cpu" | "mem" } = {},
+): Promise<Omit<SysStats, "os">> {
+  const { stdout } = await runPowerShell(connection, buildWindowsScript(opts.sort ?? "cpu"), { timeoutMs: 30000 });
+  if (!stdout.includes("@@CPU")) {
+    throw new Error("Failed to read Windows system stats");
+  }
+  return parseWindowsStats(stdout);
+}
+
+function parseWindowsStats(raw: string): Omit<SysStats, "os"> {
+  const s = splitSections(raw);
+
+  const corePairs: Array<{ idx: number; value: number }> = [];
+  let cpuTotal = 0;
+  for (const line of s.CPU ?? []) {
+    const [name, value] = line.split("|");
+    const v = Number(value) || 0;
+    if (name === "_Total") cpuTotal = v;
+    else if (/^\d+$/.test(name)) corePairs.push({ idx: Number(name), value: v });
+  }
+  corePairs.sort((a, b) => a.idx - b.idx);
+  const cores = corePairs.map((c) => c.value);
+
+  const memMap: Record<string, number> = {};
+  for (const line of s.MEM ?? []) {
+    const [k, v] = line.split("|");
+    if (k) memMap[k] = Number(v) || 0;
+  }
+  const totalKb = memMap.Total || 0;
+  const availableKb = memMap.Free || 0;
+  const mem = {
+    totalKb,
+    availableKb,
+    usedKb: Math.max(0, totalKb - availableKb),
+    swapTotalKb: (memMap.PageAlloc || 0) * 1024,
+    swapUsedKb: (memMap.PageUsed || 0) * 1024,
+  };
+
+  const disks = (s.DISK ?? [])
+    .map((line) => line.split("|"))
+    .filter((c) => c.length >= 3 && Number(c[1]) > 0)
+    .map((c) => {
+      const size = Number(c[1]);
+      const free = Number(c[2]);
+      return {
+        fs: c[0],
+        sizeKb: Math.round(size / 1024),
+        usedKb: Math.round((size - free) / 1024),
+        usePct: size > 0 ? Math.round(((size - free) / size) * 100) : 0,
+        mount: c[0],
+      };
+    });
+
+  const procs = (s.PROC ?? [])
+    .map((line) => line.split("|"))
+    .filter((c) => c.length >= 4 && /^\d+$/.test(c[0]))
+    .map((c) => {
+      const rssKb = Math.round((Number(c[3]) || 0) / 1024);
+      return {
+        pid: Number(c[0]),
+        command: c[1],
+        cpu: Number(c[2]) || 0,
+        mem: totalKb > 0 ? (rssKb / totalKb) * 100 : 0,
+        rssKb,
+      };
+    });
+
+  const pidNames = new Map(procs.map((p) => [p.pid, p.command]));
+  const seen = new Set<string>();
+  const ports: SysStats["ports"] = [];
+  for (const line of s.PORTS ?? []) {
+    const [proto, address, port, pid] = line.split("|");
+    const numericPort = Number(port);
+    if (!numericPort) continue;
+    const numericPid = pid ? Number(pid) : null;
+    const key = `${proto}:${address}:${numericPort}:${numericPid}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ports.push({
+      proto: proto === "udp" ? "udp" : "tcp",
+      port: numericPort,
+      address: address || "*",
+      pid: numericPid,
+      process: numericPid ? pidNames.get(numericPid) ?? "" : "",
+    });
+  }
+  ports.sort((a, b) => a.port - b.port);
+
+  let rx = 0;
+  let tx = 0;
+  for (const line of s.NET ?? []) {
+    const [r, t] = line.split("|");
+    rx += Number(r) || 0;
+    tx += Number(t) || 0;
+  }
+
+  return {
+    cpu: { total: cpuTotal, cores },
+    load: [0, 0, 0],
+    uptimeSec: memMap.Uptime || 0,
+    mem,
+    net: { rxBytesPerSec: rx, txBytesPerSec: tx },
+    disks,
+    procs,
+    ports,
+    vpn: { installed: false, running: false, tunName: null, tunIp: null, connectedSec: 0, profile: null },
+  };
+}
+
 export async function killProcess(
   connection: SSHConnection,
   pid: number,
   signal: "TERM" | "KILL" = "TERM",
 ): Promise<{ ok: boolean; message: string }> {
   if (!Number.isInteger(pid) || pid <= 1) {
-    // Guard: pid must be a real, non-init process. Blocks 0/1 and NaN before
-    // it ever reaches the remote shell.
     return { ok: false, message: "Invalid PID" };
   }
-  const { stderr, code } = await runSSHCommand(connection, `kill -${signal} ${pid}`);
+  const os = await detectRemoteOs(connection);
+  const command = os === "windows"
+    ? `taskkill ${signal === "KILL" ? "/F " : ""}/PID ${pid}`
+    : `kill -${signal} ${pid}`;
+  const { stdout, stderr, code } = await runSSHCommand(connection, command);
   if (code !== 0) {
-    return { ok: false, message: stderr.trim() || `Failed to kill ${pid}` };
+    const detail = (stderr || stdout).trim();
+    return { ok: false, message: detail || `Failed to kill ${pid}` };
   }
-  return { ok: true, message: `Sent SIG${signal} to ${pid}` };
+  return { ok: true, message: `Sent ${signal} to ${pid}` };
 }

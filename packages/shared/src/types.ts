@@ -64,6 +64,7 @@ export interface FileListResponse {
 // ── System monitor (server/lib/sysmon.ts) ──────────────────────────────────
 
 export interface SysStats {
+  os?: "posix" | "windows";
   cpu: { total: number; cores: number[] };
   load: [number, number, number];
   uptimeSec: number;

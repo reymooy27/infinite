@@ -183,8 +183,18 @@ export default function AgentScreen() {
     attachments: DraftAttachment[];
   } | null>(null);
   const activeThread = threadsState.threads.find((t) => t.id === threadsState.activeId) ?? null;
-  const shownMessages = isOpencode ? agent.messages : threadsState.messages;
-  const shownBusy = isOpencode ? agent.activeBusy : threadsState.busy;
+  const shownMessages = useMemo(
+    () =>
+      isOpencode
+        ? agent.pending
+          ? [...agent.messages, agent.pending]
+          : agent.messages
+        : threadsState.messages,
+    [isOpencode, agent.messages, agent.pending, threadsState.messages],
+  );
+  const shownBusy = isOpencode
+    ? agent.activeBusy || agent.pending !== null
+    : threadsState.busy;
   const shownError = isOpencode ? agent.error : threadsState.error;
   const shownPermission = isOpencode ? agent.permission : threadsState.permission;
   const activeQuestion = isOpencode ? agent.question : threadsState.question;
@@ -211,21 +221,21 @@ export default function AgentScreen() {
   }, []);
 
   const activeTurnStart = useMemo(
-    () => (agent.activeBusy ? turnStart(agent.messages) : undefined),
-    [agent.activeBusy, agent.messages],
+    () => (shownBusy ? turnStart(shownMessages) : undefined),
+    [shownBusy, shownMessages],
   );
 
   const lastDuration = useMemo(
-    () => (agent.activeBusy ? undefined : lastTurnDuration(agent.messages)),
-    [agent.activeBusy, agent.messages],
+    () => (shownBusy ? undefined : lastTurnDuration(agent.messages)),
+    [shownBusy, agent.messages],
   );
 
   useEffect(() => {
     const sid = agent.activeSessionId;
     if (!sid) return;
-    if (agent.activeBusy) markBusySince(sid, activeTurnStart);
+    if (shownBusy) markBusySince(sid, activeTurnStart);
     else clearBusySince(sid);
-  }, [agent.activeSessionId, agent.activeBusy, activeTurnStart]);
+  }, [agent.activeSessionId, shownBusy, activeTurnStart]);
 
   useEffect(() => {
     if (!requestedSessionId || !agent.running) return;
@@ -244,11 +254,11 @@ export default function AgentScreen() {
   ]);
 
   useEffect(() => {
-    if (!agent.activeBusy) return;
+    if (!shownBusy) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [agent.activeBusy]);
+  }, [shownBusy]);
 
   const since = agent.activeSessionId ? busySince[agent.activeSessionId] : undefined;
   const busyElapsed = now && since ? Math.max(0, now - since) : 0;
@@ -451,14 +461,9 @@ export default function AgentScreen() {
       <Pressable
         onPress={() => void newThread()}
         hitSlop={10}
-        disabled={isOpencode && !agent.running}
         accessibilityLabel="New session"
       >
-        <Ionicons
-          name="add"
-          size={25}
-          color={isOpencode && !agent.running ? theme.fgDim : theme.fg}
-        />
+        <Ionicons name="add" size={25} color={theme.fg} />
       </Pressable>
     </View>
   );
@@ -476,7 +481,8 @@ export default function AgentScreen() {
     );
   }
 
-  const booting = (agent.statusLoading || agent.starting) && !agent.running;
+  const booting =
+    (agent.statusLoading || agent.starting) && !agent.running && !agent.pending;
 
   return (
     <Screen
@@ -504,15 +510,6 @@ export default function AgentScreen() {
           <View style={styles.center}>
             <ActivityIndicator color={theme.accent} />
             <Text style={styles.dim}>Loading…</Text>
-          </View>
-        ) : isOpencode && !agent.running && !agent.activeSessionId ? (
-          <View style={styles.center}>
-            <Text style={styles.dim}>
-              {agent.error || "OpenCode is not running."}
-            </Text>
-            <Pressable style={styles.outlineBtn} onPress={() => void agent.startServer()}>
-              <Text style={styles.outlineText}>Start server</Text>
-            </Pressable>
           </View>
         ) : (
           <View style={styles.threadWrap}>
@@ -642,7 +639,12 @@ export default function AgentScreen() {
           modelLabel={shownModelLabel}
           modelsLoading={isOpencode ? agent.modelsLoading : false}
           running={isOpencode ? agent.running : true}
-          onOpenModel={() => setModelOpen(true)}
+          onOpenModel={() => {
+            if (isOpencode && !agent.running && agent.models.length === 0) {
+              void agent.startServer();
+            }
+            setModelOpen(true);
+          }}
           busy={shownBusy}
           sending={isOpencode ? agent.sending : shownBusy}
           aborting={isOpencode ? agent.aborting : false}
@@ -659,7 +661,7 @@ export default function AgentScreen() {
           }}
           findFiles={isOpencode ? agent.findFiles : async () => []}
           directory={project?.directory ?? null}
-          commands={isOpencode ? agent.commands : []}
+          commands={agent.commands}
           snack={snack}
           attachments={attachments}
           onPickAttachments={() => void pickFiles()}

@@ -7,7 +7,7 @@ import type {
 } from "@infinite/shared";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Text, TextInput } from "@/components/Text";
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -597,35 +597,48 @@ export default function MonitorScreen() {
       s.connections[0] ??
       null,
   );
+  const connections = useAppStore((s) => s.connections);
+  const setActiveConnection = useAppStore((s) => s.setActiveConnection);
   const fetchConnections = useAppStore((s) => s.fetchConnections);
   const [stats, setStats] = useState<SysStats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [sort, setSort] = useState<"cpu" | "mem">("mem");
   const [vpnOpen, setVpnOpen] = useState(false);
-  const inFlight = useRef(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const inFlight = useRef(0);
+  const requestSeq = useRef(0);
 
   const connectionId = connection?.id;
-  const router = useRouter();
 
   useEffect(() => {
     void fetchConnections();
   }, [fetchConnections]);
 
+  useEffect(() => {
+    requestSeq.current++;
+    inFlight.current = 0;
+    setStats(null);
+    setError(null);
+  }, [connectionId]);
+
   const load = useCallback(
     async (spinner = false) => {
       if (!connectionId || inFlight.current) return;
-      inFlight.current = true;
+      const seq = ++requestSeq.current;
+      inFlight.current = seq;
       if (spinner) setLoading(true);
       try {
         const s = await sysmonApi.stats(connectionId, sort);
+        if (requestSeq.current !== seq) return;
         setStats(s);
         setError(null);
       } catch (e) {
+        if (requestSeq.current !== seq) return;
         setError(e instanceof Error ? e.message : "Failed to load stats");
       } finally {
-        inFlight.current = false;
-        if (spinner) setLoading(false);
+        if (inFlight.current === seq) inFlight.current = 0;
+        if (requestSeq.current === seq && spinner) setLoading(false);
       }
     },
     [connectionId, sort],
@@ -707,7 +720,7 @@ export default function MonitorScreen() {
       }
     >
       <ScrollView contentContainerStyle={styles.list}>
-        <Pressable onPress={() => router.push("/connections")} style={styles.serverRow}>
+        <Pressable onPress={() => setPickerOpen(true)} style={styles.serverRow}>
           <Ionicons name="server-outline" size={14} color={theme.accent} />
           <Text style={styles.serverText} numberOfLines={1}>
             {connection.name} ({connection.username}@{connection.host})
@@ -729,8 +742,10 @@ export default function MonitorScreen() {
               title="CPU"
               right={
                 <Text style={styles.rightText}>
-                  {stats.cpu.total.toFixed(0)}% · load{" "}
-                  {stats.load.map((n) => n.toFixed(2)).join(" ")}
+                  {stats.cpu.total.toFixed(0)}%
+                  {stats.os === "windows"
+                    ? ""
+                    : ` · load ${stats.load.map((n) => n.toFixed(2)).join(" ")}`}
                 </Text>
               }
             >
@@ -788,6 +803,7 @@ export default function MonitorScreen() {
                   </Text>
                 </View>
               </View>
+              {stats.os === "windows" ? null : (
               <View style={styles.vpnRow}>
                 <Ionicons
                   name="shield-outline"
@@ -812,6 +828,7 @@ export default function MonitorScreen() {
                   <Text style={styles.link}>Manage</Text>
                 </Pressable>
               </View>
+              )}
             </Card>
 
             {stats.disks.length > 0 ? (
@@ -832,7 +849,9 @@ export default function MonitorScreen() {
               </Card>
             ) : null}
 
-            <DiskCleanupCard connectionId={connection.id} onCleaned={() => void load()} />
+            {stats.os === "windows" ? null : (
+              <DiskCleanupCard connectionId={connection.id} onCleaned={() => void load()} />
+            )}
 
             <Card
               title="Top processes"
@@ -909,7 +928,49 @@ export default function MonitorScreen() {
         )}
       </ScrollView>
 
-      {stats && connectionId ? (
+      <Sheet visible={pickerOpen} onClose={() => setPickerOpen(false)} detents={[0.5, 0.9]}>
+        <View style={styles.sheet}>
+          <View style={styles.sheetHead}>
+            <Text style={styles.cardTitle}>Change server</Text>
+            <Pressable onPress={() => setPickerOpen(false)} hitSlop={10}>
+              <Ionicons name="close" size={18} color={theme.fgDim} />
+            </Pressable>
+          </View>
+          <ScrollView contentContainerStyle={styles.sheetBody}>
+            {connections.map((c) => {
+              const active = c.id === connection.id;
+              return (
+                <Pressable
+                  key={c.id}
+                  onPress={() => {
+                    setActiveConnection(c.id);
+                    setPickerOpen(false);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[styles.profileRow, active && styles.profileActive]}
+                >
+                  <Ionicons
+                    name={active ? "radio-button-on" : "radio-button-off"}
+                    size={16}
+                    color={active ? theme.accent : theme.fgDim}
+                  />
+                  <View style={styles.connText}>
+                    <Text style={styles.connName} numberOfLines={1}>
+                      {c.name}
+                    </Text>
+                    <Text style={styles.dim} numberOfLines={1}>
+                      {c.username}@{c.host}:{c.port}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      </Sheet>
+
+      {stats && connectionId && stats.os !== "windows" ? (
         <VpnSheet
           visible={vpnOpen}
           onClose={() => setVpnOpen(false)}
@@ -1093,6 +1154,8 @@ const styles = StyleSheet.create({
   },
   profileActive: { borderColor: theme.accent },
   profileName: { color: theme.fg, fontSize: 12, flex: 1, fontFamily: theme.mono },
+  connText: { flex: 1, gap: 2 },
+  connName: { color: theme.fg, fontSize: 13, fontWeight: "600" },
   btn: {
     borderWidth: 1,
     borderColor: theme.border,

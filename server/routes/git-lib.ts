@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { Client } from "ssh2";
 import { prisma } from "../lib/prisma.js";
 import { decrypt } from "../lib/crypto.js";
+import { detectRemoteOs, encodePowerShell, fromSftpPath, quotePowerShellArg } from "../lib/remote.js";
 
 const LOCAL_USER_ID = "local-user";
 const execFileAsync = promisify(execFile);
@@ -288,8 +289,21 @@ async function runLocalCommand(binary: string, directory: string, args: string[]
   }
 }
 
+function buildWindowsRemoteCommand(directory: string, binary: string, args: string[]) {
+  const script = [
+    "$ErrorActionPreference='Stop'",
+    `Set-Location -LiteralPath ${quotePowerShellArg(fromSftpPath(directory))}`,
+    `& ${quotePowerShellArg(binary)} ${args.map(quotePowerShellArg).join(" ")}`,
+    "exit $LASTEXITCODE",
+  ].join("; ");
+  return encodePowerShell(script);
+}
+
 async function runRemoteCommand(connection: SSHConnectionConfig, directory: string, binary: string, args: string[]) {
-  const command = `cd -- ${quoteShellArg(directory)} && ${binary} ${args.map(quoteShellArg).join(" ")}`;
+  const isWindows = (await detectRemoteOs(connection)) === "windows";
+  const command = isWindows
+    ? buildWindowsRemoteCommand(directory, binary, args)
+    : `cd -- ${quoteShellArg(directory)} && ${binary} ${args.map(quoteShellArg).join(" ")}`;
   const conn = new Client();
 
   return await new Promise<GitCommandResult>((resolve) => {

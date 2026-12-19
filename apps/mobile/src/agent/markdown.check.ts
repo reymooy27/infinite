@@ -1,6 +1,6 @@
 // Run: node_modules/.bin/tsx apps/mobile/src/agent/markdown.check.ts
 import assert from "node:assert/strict";
-import { parseInline, parseMarkdown } from "./markdown";
+import { parseInline, parseMarkdown, softWrap } from "./markdown";
 
 const inline = parseInline("a **b** `c` [d](https://x.y) *e*");
 assert.deepEqual(
@@ -39,5 +39,10 @@ assert.deepEqual(auto[1], {
 });
 assert.deepEqual(auto[2], { kind: "text", text: "," });
 assert.deepEqual(auto[3], { kind: "text", text: " ok" });
+
+const wrap = softWrap("a".repeat(60));
+assert.equal(wrap.includes("\u200B"), true);
+assert.equal(wrap.split("\u200B").join(""), "a".repeat(60));
+assert.equal(softWrap("short words here"), "short words here");
 
 console.log("markdown.check: ok");

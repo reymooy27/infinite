@@ -1,3 +1,18 @@
+const ZWSP = "\u200B";
+const LONG_RUN_RE = /\S{25,}/g;
+
+// Text has no overflow-wrap; long unbroken runs spill out of a bubble.
+export function softWrap(text: string, every = 24): string {
+  return text.replace(LONG_RUN_RE, (run) => {
+    let out = "";
+    for (let i = 0; i < run.length; i += every) {
+      if (i > 0) out += ZWSP;
+      out += run.slice(i, i + every);
+    }
+    return out;
+  });
+}
+
 export type InlineNode =
   | { kind: "text"; text: string }
   | { kind: "bold"; text: string }

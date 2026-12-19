@@ -185,6 +185,10 @@ export default function FocusModeLayout({
     ? connectionId
     : (activeProjectConnectionId ??
       (sshConnections.length === 1 ? sshConnections[0].id : undefined));
+  const projectConnections =
+    activeProjectConnectionId != null
+      ? sshConnections.filter((c) => c.id === activeProjectConnectionId)
+      : sshConnections;
   const getWindowLabel = (windowId: string) => {
     const win = sshWindows.find((item) => item.id === windowId);
     if (!win) return "Terminal";
@@ -232,7 +236,7 @@ export default function FocusModeLayout({
   };
 
   const handleAddTerminal = () => {
-    const launch = resolveTerminalLaunch(sshConnections);
+    const launch = resolveTerminalLaunch(projectConnections);
     switch (launch.kind) {
       case "manage":
         setTerminalPickerOpen(false);
@@ -848,7 +852,7 @@ export default function FocusModeLayout({
       </div>
       <TerminalPicker
         open={terminalPickerOpen}
-        connections={sshConnections}
+        connections={projectConnections}
         loading={sshLoading}
         onSelect={openTerminalForConnection}
         onManage={() => {

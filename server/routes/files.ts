@@ -7,7 +7,7 @@ import { Client } from "ssh2";
 import { prisma } from "../lib/prisma.js";
 import { decrypt } from "../lib/crypto.js";
 import { logger } from "../lib/logger.js";
-import { runSSHCommand } from "../lib/ssh.js";
+import { runRemote, quotePowerShellArg, fromSftpPath } from "../lib/remote.js";
 import { resolveProjectIcon, iconContentType, type IconFs, type ResolvedIcon } from "../lib/project-icon.js";
 
 const LOCAL_USER_ID = "local-user";
@@ -442,16 +442,23 @@ router.get("/:id/files/search", async (req, res) => {
 
     if (connectionId) {
       const connection = await loadConnection(connectionId);
-      // Prune heavy dirs, match names case-insensitively, emit paths relative to baseDir.
       const prune = [...SEARCH_IGNORE_DIRS]
         .map((d) => `-name ${quoteShellArg(d)}`)
         .join(" -o ");
       const cmd =
         `cd ${quoteShellArg(baseDir)} && ` +
         `find . \\( ${prune} \\) -prune -o -iname ${quoteShellArg(`*${rawQuery}*`)} -print 2>/dev/null | head -n ${SEARCH_MAX_RESULTS}`;
+      const psScript = [
+        "$ErrorActionPreference='SilentlyContinue'",
+        `Set-Location -LiteralPath ${quotePowerShellArg(fromSftpPath(baseDir))}`,
+        "$base = (Get-Location).Path",
+        `$ignore = @(${[...SEARCH_IGNORE_DIRS].map(quotePowerShellArg).join(", ")})`,
+        `$q = ${quotePowerShellArg(rawQuery)}`,
+        "Get-ChildItem -Recurse -File -Force | Where-Object { $rel = $_.FullName.Substring($base.Length + 1); $parts = $rel -split '[\\\\/]'; -not ($parts | Where-Object { $ignore -contains $_ }) } | Where-Object { $_.Name.IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | Select-Object -First " +
+          `${SEARCH_MAX_RESULTS} | ForEach-Object { $_.FullName.Substring($base.Length + 1).Replace('\\\\','/') }`,
+      ].join("; ");
 
-      const stdout = await runSSHCommand(connection, cmd, { timeoutMs: 20000 })
-        .then((r) => r.stdout);
+      const { stdout } = await remoteRun(connection, cmd, psScript);
 
       const entries: FileEntry[] = stdout
         .split("\n")
@@ -493,15 +500,20 @@ function assertSafeRelPath(relativePath: string): void {
   }
 }
 
-function remoteShell(
+function remoteRun(
   connection: SSHConnectionConfig,
-  command: string,
+  posix: string,
+  powershell?: string,
 ): Promise<{ stdout: string; stderr: string; code: number | null }> {
-  return runSSHCommand(connection, command, { timeoutMs: 20000 });
+  return runRemote(connection, { posix, powershell }, { timeoutMs: 20000 });
 }
 
-async function remoteOrThrow(connection: SSHConnectionConfig, command: string): Promise<string> {
-  const { stdout, stderr, code } = await remoteShell(connection, command);
+async function remoteOrThrow(
+  connection: SSHConnectionConfig,
+  posix: string,
+  powershell?: string,
+): Promise<string> {
+  const { stdout, stderr, code } = await remoteRun(connection, posix, powershell);
   if (code !== 0) throw new Error((stderr || stdout || `Command failed (${code})`).trim());
   return stdout;
 }
@@ -527,7 +539,12 @@ router.get("/:id/files/ignored", async (req, res) => {
     const connection = await resolveConnection(req);
     let stdout = "";
     if (connection) {
-      const r = await remoteShell(connection, `cd -- ${quoteShellArg(baseDir)} && git ${GIT_ARGS.map(quoteShellArg).join(" ")}`);
+      const gitArgs = GIT_ARGS.map(quoteShellArg).join(" ");
+      const r = await remoteRun(
+        connection,
+        `cd -- ${quoteShellArg(baseDir)} && git ${gitArgs}`,
+        `Set-Location -LiteralPath ${quotePowerShellArg(fromSftpPath(baseDir))}; & ${quotePowerShellArg("git")} ${GIT_ARGS.map(quotePowerShellArg).join(" ")}`,
+      );
       stdout = r.stdout;
     } else {
       stdout = await execFileAsync("git", GIT_ARGS, { cwd: baseDir, maxBuffer: 8 * 1024 * 1024 })
@@ -564,11 +581,20 @@ router.post("/:id/files/create", async (req, res) => {
     if (connection) {
       const target = `${baseDir}/${relativePath}`;
       const q = quoteShellArg(target);
+      const wq = quotePowerShellArg(fromSftpPath(target));
       if (isDir) {
-        await remoteOrThrow(connection, `mkdir -p -- ${q}`);
+        await remoteOrThrow(
+          connection,
+          `mkdir -p -- ${q}`,
+          `New-Item -ItemType Directory -Force -Path ${wq} | Out-Null`,
+        );
       } else {
         // 17 = already exists; report that instead of silently truncating.
-        const r = await remoteShell(connection, `test -e ${q} && exit 17; mkdir -p -- "$(dirname -- ${q})" && : > ${q}`);
+        const r = await remoteRun(
+          connection,
+          `test -e ${q} && exit 17; mkdir -p -- "$(dirname -- ${q})" && : > ${q}`,
+          `$p = ${wq}; if (Test-Path -LiteralPath $p) { exit 17 }; $d = Split-Path -Parent $p; if ($d) { New-Item -ItemType Directory -Force -Path $d | Out-Null }; New-Item -ItemType File -Path $p | Out-Null`,
+        );
         if (r.code === 17) throw new Error("Already exists");
         if (r.code !== 0) throw new Error((r.stderr || "Failed to create file").trim());
       }
@@ -616,9 +642,17 @@ router.post("/:id/files/rename", async (req, res) => {
 
     const connection = await resolveConnection(req);
     if (connection) {
-      const q = quoteShellArg(`${baseDir}/${relativePath}`);
-      const nq = quoteShellArg(`${baseDir}/${newPath.trim()}`);
-      const r = await remoteShell(connection, `test -e ${nq} && exit 17; mv -- ${q} ${nq}`);
+      const from = `${baseDir}/${relativePath}`;
+      const to = `${baseDir}/${newPath.trim()}`;
+      const q = quoteShellArg(from);
+      const nq = quoteShellArg(to);
+      const wq = quotePowerShellArg(fromSftpPath(from));
+      const wnq = quotePowerShellArg(fromSftpPath(to));
+      const r = await remoteRun(
+        connection,
+        `test -e ${nq} && exit 17; mv -- ${q} ${nq}`,
+        `$n = ${wnq}; if (Test-Path -LiteralPath $n) { exit 17 }; Move-Item -LiteralPath ${wq} -Destination $n`,
+      );
       if (r.code === 17) throw new Error("Already exists");
       if (r.code !== 0) throw new Error((r.stderr || "Failed to rename").trim());
     } else {
@@ -655,7 +689,12 @@ router.delete("/:id/files", async (req, res) => {
 
     const connection = await resolveConnection(req);
     if (connection) {
-      await remoteOrThrow(connection, `rm -rf -- ${quoteShellArg(`${baseDir}/${relativePath}`)}`);
+      const target = `${baseDir}/${relativePath}`;
+      await remoteOrThrow(
+        connection,
+        `rm -rf -- ${quoteShellArg(target)}`,
+        `Remove-Item -LiteralPath ${quotePowerShellArg(fromSftpPath(target))} -Recurse -Force`,
+      );
     } else {
       await rm(resolvePath(baseDir, relativePath), { recursive: true, force: true });
     }
