@@ -40,7 +40,7 @@ assert.deepEqual(
     message: {
       content: [
         { type: "text", text: "running" },
-        { type: "tool_use", name: "Bash", input: { command: "ls" } },
+        { type: "tool_use", id: "tu1", name: "Bash", input: { command: "ls" } },
       ],
     },
   }),
@@ -50,7 +50,7 @@ assert.deepEqual(
     role: "assistant",
     parts: [
       { kind: "text", text: "running" },
-      { kind: "tool", name: "Bash", input: { command: "ls" } },
+      { kind: "tool", id: "tu1", name: "Bash", input: { command: "ls" } },
     ],
   },
 );
@@ -59,9 +59,14 @@ assert.deepEqual(
   normalizeClaudeEvent({
     type: "user",
     session_id: "s1",
-    message: { content: [{ type: "tool_result", content: "ok" }] },
+    message: { content: [{ type: "tool_result", tool_use_id: "tu1", content: "ok" }] },
   }),
-  { type: "message", sessionId: "s1", role: "user", parts: [{ kind: "tool", name: "tool_result", output: "ok" }] },
+  {
+    type: "message",
+    sessionId: "s1",
+    role: "assistant",
+    parts: [{ kind: "tool", id: "tu1", name: "tool_result", output: "ok", isError: false }],
+  },
 );
 
 assert.deepEqual(

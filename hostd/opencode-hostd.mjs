@@ -57,6 +57,7 @@ if (!TOKEN) {
 // the state file after a daemon restart.
 const serves = new Map();
 const pending = new Map();
+const execs = new Map();
 let bin = null;
 
 function resolveBin() {
@@ -132,11 +133,16 @@ function streamExec(req, res, name, args, dir) {
     return;
   }
   const envPath = [path.dirname(binPath), nodeDir(), process.env.PATH || ""].filter(Boolean).join(path.delimiter);
-  const proc = spawn(binPath, args, { cwd: dir, env: { ...process.env, PATH: envPath }, stdio: ["ignore", "pipe", "pipe"] });
+  const proc = spawn(binPath, args, { cwd: dir, env: { ...process.env, PATH: envPath }, stdio: ["pipe", "pipe", "pipe"] });
+  const execId = crypto.randomBytes(12).toString("hex");
+  execs.set(execId, proc);
+  proc.stdin.on("error", () => {});
+  frame({ t: "start", id: execId });
   let settled = false;
   const done = (code, message) => {
     if (settled) return;
     settled = true;
+    execs.delete(execId);
     if (message) frame({ t: "error", message });
     frame({ t: "exit", code });
     if (!res.writableEnded) res.end();
@@ -486,6 +492,19 @@ const server = http.createServer(async (req, res) => {
         return send(400, { error: "args must be an array of strings" });
       }
       return streamExec(req, res, body.bin, body.args, dir);
+    }
+    const execInput = /^\/exec\/([a-z0-9]+)\/input$/.exec(url.pathname);
+    if (req.method === "POST" && execInput) {
+      const proc = execs.get(execInput[1]);
+      if (!proc || proc.exitCode !== null) return send(404, { error: "no such exec" });
+      const body = await readJson(req);
+      if (typeof body?.data !== "string") return send(400, { error: "data must be a string" });
+      try {
+        proc.stdin.write(body.data);
+      } catch {
+        /* child closed */
+      }
+      return send(200, { ok: true });
     }
     return send(404, { error: "not found" });
   } catch (err) {

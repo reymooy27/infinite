@@ -30,9 +30,16 @@ fs.writeFileSync(
         model: "claude-sonnet",
         content: [
           { type: "text", text: "on it" },
-          { type: "tool_use", name: "Edit", input: { file_path: "/x/a.ts", old_string: "a", new_string: "b" } },
+          { type: "tool_use", id: "tu-1", name: "Edit", input: { file_path: "/x/a.ts", old_string: "a", new_string: "b" } },
         ],
       },
+    }),
+    JSON.stringify({
+      type: "user",
+      sessionId: "abc-123",
+      cwd: projectDir,
+      timestamp: "2026-01-01T00:00:06.000Z",
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tu-1", content: "done" }] },
     }),
   ].join("\n"),
 );
@@ -83,7 +90,9 @@ assert.equal(claude[0].model, "claude-sonnet");
 
 const claudeTx = loadClaudeTranscript("abc-123", projectDir);
 assert.equal(claudeTx.length, 2);
-assert.equal(claudeTx[1].parts.some((p) => p.type === "tool" && p.tool === "Edit"), true);
+const editPart = claudeTx[1].parts.find((p) => p.type === "tool" && p.tool === "Edit");
+assert.equal(editPart?.state?.output, "done", "tool_result merged into tool_use");
+assert.equal(claudeTx[1].parts.some((p) => p.tool === "tool_result"), false);
 
 const codex = listCodexSessions(projectDir, 10);
 assert.equal(codex.length, 1);

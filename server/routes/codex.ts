@@ -12,7 +12,7 @@ const LOCAL_USER_ID = "local-user";
 // package). Keep in sync with packages/shared/src/harness.ts.
 export type HarnessMessagePart =
   | { kind: "text"; text: string }
-  | { kind: "tool"; name: string; input?: unknown; output?: unknown };
+  | { kind: "tool"; id?: string; name: string; input?: unknown; output?: unknown; isError?: boolean };
 
 export type HarnessEvent =
   | { type: "session"; sessionId: string; model?: string }

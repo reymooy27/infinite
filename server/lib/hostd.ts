@@ -76,7 +76,8 @@ export async function hostdCall(
 // One streamed frame from POST /exec: stdout/stderr chunks, the exit code, or a
 // spawn/setup error the daemon reports before exiting.
 export interface ExecFrame {
-  t: "out" | "err" | "exit" | "error";
+  t: "start" | "out" | "err" | "exit" | "error";
+  id?: string;
   d?: string;
   code?: number;
   message?: string;
@@ -90,6 +91,7 @@ export async function* hostdExec(
   args: string[],
   dir: string,
   signal?: AbortSignal,
+  onStart?: (write: (line: string) => void) => void,
 ): AsyncGenerator<ExecFrame> {
   const res = await fetch(HOSTD_URL + "/exec", {
     method: "POST",
@@ -115,7 +117,21 @@ export async function* hostdExec(
       buffer = buffer.slice(nl + 1);
       if (!line) continue;
       try {
-        yield JSON.parse(line) as ExecFrame;
+        const frame = JSON.parse(line) as ExecFrame;
+        if (frame.t === "start" && frame.id && onStart) {
+          const id = frame.id;
+          onStart((data) => {
+            void fetch(HOSTD_URL + "/exec/" + encodeURIComponent(id) + "/input", {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${HOSTD_TOKEN}`,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ data }),
+            }).catch(() => {});
+          });
+        }
+        yield frame;
       } catch {
         /* skip malformed frame */
       }

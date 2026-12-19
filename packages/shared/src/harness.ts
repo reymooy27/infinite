@@ -30,7 +30,7 @@ export interface HarnessModel {
 
 export type HarnessMessagePart =
   | { kind: "text"; text: string }
-  | { kind: "tool"; id?: string; name: string; input?: unknown; output?: unknown };
+  | { kind: "tool"; id?: string; name: string; input?: unknown; output?: unknown; isError?: boolean };
 
 export interface HarnessQuestionInfo {
   question: string;

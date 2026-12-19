@@ -13,7 +13,7 @@ const PERMISSION_MODES = new Set(["default", "acceptEdits", "bypassPermissions",
 // package). Keep in sync with packages/shared/src/harness.ts.
 export type HarnessMessagePart =
   | { kind: "text"; text: string }
-  | { kind: "tool"; name: string; input?: unknown; output?: unknown };
+  | { kind: "tool"; id?: string; name: string; input?: unknown; output?: unknown; isError?: boolean };
 
 export interface HarnessQuestionInfo {
   question: string;
@@ -75,9 +75,20 @@ function contentParts(content: unknown): HarnessMessagePart[] {
     if (b.type === "text" && typeof b.text === "string") {
       parts.push({ kind: "text", text: b.text });
     } else if (b.type === "tool_use") {
-      parts.push({ kind: "tool", name: String(b.name ?? "tool"), input: b.input });
+      parts.push({
+        kind: "tool",
+        id: typeof b.id === "string" ? b.id : undefined,
+        name: String(b.name ?? "tool"),
+        input: b.input,
+      });
     } else if (b.type === "tool_result") {
-      parts.push({ kind: "tool", name: "tool_result", output: b.content });
+      parts.push({
+        kind: "tool",
+        id: typeof b.tool_use_id === "string" ? b.tool_use_id : undefined,
+        name: "tool_result",
+        output: b.content,
+        isError: Boolean(b.is_error),
+      });
     }
   }
   return parts;
@@ -112,7 +123,10 @@ export function normalizeClaudeEvent(raw: unknown): HarnessEvent | null {
       return { type: "error", sessionId, message: text || String(ev.error ?? "Claude error") };
     }
     if (parts.length === 0) return null;
-    return { type: "message", sessionId, role: ev.type, parts };
+    // Claude's `user` stream lines are tool_result echoes, not user turns —
+    // keep them on the assistant lane so they don't render as "You" cards.
+    const role = ev.type === "user" && parts.every((p) => p.kind === "tool") ? "assistant" : ev.type;
+    return { type: "message", sessionId, role, parts };
   }
 
   if (ev.type === "result") {
