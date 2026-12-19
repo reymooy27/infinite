@@ -859,17 +859,11 @@ export default function AgentChat({
     setSelectedVariant(undefined);
     setDraftHarness(harness);
     setDraftModel(null);
-    const keep = activeThreadId ? threads.find((t) => t.id === activeThreadId) : undefined;
-    const current = keep && keep.harnessId === harness ? keep : threads.find((t) => t.harnessId === harness);
-    if (current) {
-      void openThread(current);
-    } else {
-      setActiveThreadId(null);
-      activeSessionIdRef.current = null;
-      setActiveSessionId(null);
-      setMessages([]);
-      setTodos([]);
-    }
+    setActiveThreadId(null);
+    activeSessionIdRef.current = null;
+    setActiveSessionId(null);
+    setMessages([]);
+    setTodos([]);
   }, [harness, isOpencode, fetchMessages]);
 
   useEffect(() => {
@@ -961,6 +955,7 @@ export default function AgentChat({
     setProjectId(fixedProjectId);
     setActiveSessionId(null);
     activeSessionIdRef.current = null;
+    setActiveThreadId(null);
     autoSelectedRef.current = false;
     setMessages([]);
     setSessions([]);

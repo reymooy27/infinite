@@ -95,6 +95,7 @@ export default function AgentScreen() {
   const [draftModel, setDraftModel] = useState<HarnessModel | null>(null);
   const [headerHeight, setHeaderHeight] = useState(0);
   const harnessReadyRef = useRef(false);
+  const openingHarnessRef = useRef(false);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const project = useAppStore(
     (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
@@ -134,6 +135,15 @@ export default function AgentScreen() {
   const caps = HARNESS_CAPABILITIES[harness];
   const [harnessModel, setHarnessModelState] = useState<HarnessModel | null>(null);
   const threadsState = useThreads(activeProjectId);
+
+  useEffect(() => {
+    if (!harnessReadyRef.current) return;
+    if (openingHarnessRef.current) {
+      openingHarnessRef.current = false;
+      return;
+    }
+    threadsState.clear();
+  }, [harness, threadsState.clear]);
 
   useEffect(() => {
     if (isOpencode) {
@@ -711,6 +721,7 @@ export default function AgentScreen() {
             agent.selectSession(thread.providerSessionId);
             return;
           }
+          openingHarnessRef.current = thread.harnessId !== harness;
           setHarness(thread.harnessId);
           setDraftHarness(thread.harnessId);
           setDraftModel(null);
