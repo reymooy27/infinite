@@ -46,6 +46,7 @@ import {
   PROFILE_DIR,
 } from "./lib/vpn.js";
 import { logger } from "./lib/logger.js";
+import { recoverStaleThreads } from "./lib/thread-store.js";
 import connectionsRouter from "./routes/connections.js";
 import projectsRouter from "./routes/projects.js";
 import routerUsageRouter from "./routes/router-usage.js";
@@ -816,6 +817,15 @@ server.listen(PORT, () => {
     port: PORT,
     env: process.env.NODE_ENV || "development",
   });
+  void recoverStaleThreads()
+    .then((count) => {
+      if (count > 0) logger.info("[Threads] marked stale running threads as error", { count });
+    })
+    .catch((err) =>
+      logger.error("[Threads] recovery failed", {
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
 });
 
 // Graceful shutdown

@@ -110,6 +110,9 @@ export function useThreads(projectId: string | null) {
   const [question, setQuestion] = useState<OcQuestion | null>(null);
   const [compacting, setCompacting] = useState(false);
   const esRef = useRef<EventSource | null>(null);
+  const eventsRef = useRef<EventSource | null>(null);
+  const activeIdRef = useRef<string | null>(null);
+  activeIdRef.current = activeId;
   const seqRef = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -127,6 +130,8 @@ export function useThreads(projectId: string | null) {
   useEffect(() => {
     esRef.current?.close();
     esRef.current = null;
+    eventsRef.current?.close();
+    eventsRef.current = null;
     setActiveId(null);
     setMessages([]);
     setBusy(false);
@@ -140,6 +145,8 @@ export function useThreads(projectId: string | null) {
   const clear = useCallback(() => {
     esRef.current?.close();
     esRef.current = null;
+    eventsRef.current?.close();
+    eventsRef.current = null;
     setActiveId(null);
     setMessages([]);
     setBusy(false);
@@ -151,25 +158,94 @@ export function useThreads(projectId: string | null) {
   const stop = useCallback(() => {
     esRef.current?.close();
     esRef.current = null;
+    eventsRef.current?.close();
+    eventsRef.current = null;
     setBusy(false);
     if (activeId) void threadsApi.interrupt(activeId).catch(() => {});
   }, [activeId]);
 
-  const open = useCallback(async (threadId: string) => {
-    esRef.current?.close();
-    esRef.current = null;
-    setActiveId(threadId);
-    setBusy(false);
-    setError(null);
-    setPermissionQueue([]);
-    setQuestion(null);
-    setMessages([]);
-    try {
-      setMessages(await threadsApi.messages(threadId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load session");
-    }
-  }, []);
+  const subscribeEvents = useCallback(
+    (threadId: string) => {
+      eventsRef.current?.close();
+      const es = new EventSource(threadsApi.eventsUrl(threadId), {
+        pollingInterval: 0,
+        timeout: 0,
+      });
+      eventsRef.current = es;
+      seqRef.current = 0;
+      setBusy(true);
+      es.addEventListener("message", (ev) => {
+        const data = ev.data;
+        if (data == null) return;
+        if (data === "[DONE]") {
+          es.close();
+          if (eventsRef.current === es) eventsRef.current = null;
+          setBusy(false);
+          void refresh();
+          if (activeIdRef.current === threadId) {
+            void threadsApi
+              .messages(threadId)
+              .then((m) => {
+                if (activeIdRef.current === threadId) setMessages(m);
+              })
+              .catch(() => {});
+          }
+          return;
+        }
+        let event: HarnessEvent;
+        try {
+          event = JSON.parse(data) as HarnessEvent;
+        } catch {
+          return;
+        }
+        if (event.type === "permission") {
+          pushPermission({
+            requestID: event.requestID,
+            sessionID: event.sessionId,
+            label: event.label,
+            detail: event.detail ?? "",
+          });
+          return;
+        }
+        if (event.type === "question") {
+          setQuestion(event.question);
+          return;
+        }
+        const seq = seqRef.current++;
+        setMessages((prev) => applyEvent(prev, event, seq));
+      });
+      es.addEventListener("error", () => {
+        es.close();
+        if (eventsRef.current === es) eventsRef.current = null;
+        setBusy(false);
+      });
+    },
+    [refresh],
+  );
+
+  const open = useCallback(
+    async (threadId: string) => {
+      esRef.current?.close();
+      esRef.current = null;
+      eventsRef.current?.close();
+      eventsRef.current = null;
+      setActiveId(threadId);
+      activeIdRef.current = threadId;
+      setBusy(false);
+      setError(null);
+      setPermissionQueue([]);
+      setQuestion(null);
+      setMessages([]);
+      try {
+        const fresh = await threadsApi.get(threadId).catch(() => null);
+        setMessages(await threadsApi.messages(threadId));
+        if (fresh?.status === "running") subscribeEvents(threadId);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load session");
+      }
+    },
+    [subscribeEvents],
+  );
 
   const create = useCallback(
     async (harnessId: HarnessId, modelLabel?: string | null) => {
@@ -193,6 +269,8 @@ export function useThreads(projectId: string | null) {
     (threadId: string, prompt: string, opts: ThreadRunOptions = {}) => {
       const attachments = opts.attachments ?? [];
       if ((!prompt && attachments.length === 0) || busy) return;
+      eventsRef.current?.close();
+      eventsRef.current = null;
       setActiveId(threadId);
       setError(null);
       setBusy(true);

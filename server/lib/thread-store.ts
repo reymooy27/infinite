@@ -246,6 +246,14 @@ export async function deleteThread(threadId: string): Promise<void> {
   await prisma.agentThread.deleteMany({ where: { id: threadId, userId: "local-user" } });
 }
 
+export async function recoverStaleThreads(): Promise<number> {
+  const result = await prisma.agentThread.updateMany({
+    where: { status: "running" },
+    data: { status: "error" },
+  });
+  return result.count;
+}
+
 export async function setProviderSession(
   threadId: string,
   providerSessionId: string,
