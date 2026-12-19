@@ -1,8 +1,8 @@
 import { spawn } from "child_process";
 import { logger } from "../logger.js";
 import { hostdConfigured, hostdExec, HOSTD_UNREACHABLE } from "../hostd.js";
-import { resolveHarnessBin } from "../harness-bin.js";
-import type { RunHarness, RunHarnessResult } from "./adapter.js";
+import { resolveHarnessBin, type HarnessBin } from "../harness-bin.js";
+import type { RunHarnessResult } from "./adapter.js";
 
 export interface ExecHandle {
   write: (line: string) => void;
@@ -10,7 +10,7 @@ export interface ExecHandle {
 }
 
 export interface ExecOptions {
-  bin: RunHarness;
+  bin: HarnessBin;
   args: string[];
   directory: string;
   signal: AbortSignal;

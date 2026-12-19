@@ -8,6 +8,7 @@ import type {
   RunHarnessOptions,
   RunHarnessResult,
 } from "./adapter.js";
+import { runAcp } from "./acp.js";
 import { execHarness, type ExecHandle } from "./exec.js";
 
 interface PendingPrompt {
@@ -191,5 +192,8 @@ async function runStreaming(opts: RunHarnessOptions): Promise<RunHarnessResult> 
 export const claudeAdapter: HarnessAdapter = {
   id: "claude",
   buildArgs,
-  run: (opts) => (opts.onPermission ? runStreaming(opts) : runBatch(opts)),
+  run: (opts) => {
+    if (process.env.CLAUDE_TRANSPORT === "acp") return runAcp("claude-agent-acp", opts);
+    return opts.onPermission ? runStreaming(opts) : runBatch(opts);
+  },
 };

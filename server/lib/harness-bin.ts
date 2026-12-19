@@ -7,9 +7,14 @@ import path from "path";
 // ~/.local/bin, ~/.bun/bin and nvm, so spawning the bare name fails with
 // ENOENT even though the CLI is installed. Return the absolute path when we can
 // find it; callers fall back to the bare name so a normal PATH still works.
-export type HarnessBin = "claude" | "codex";
+export type HarnessBin = "claude" | "codex" | "claude-agent-acp" | "codex-acp";
 
-const ENV_VAR: Record<HarnessBin, string> = { claude: "CLAUDE_BIN", codex: "CODEX_BIN" };
+const ENV_VAR: Record<HarnessBin, string> = {
+  claude: "CLAUDE_BIN",
+  codex: "CODEX_BIN",
+  "claude-agent-acp": "CLAUDE_ACP_BIN",
+  "codex-acp": "CODEX_ACP_BIN",
+};
 
 function candidates(name: HarnessBin): string[] {
   const list: string[] = [];

@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { HarnessEvent } from "../../routes/claude.js";
+import type { PendingPermission } from "./adapter.js";
+import { runHarnessStream } from "../harness-run.js";
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acp-fake-"));
+const fake = path.join(dir, "claude-agent-acp");
+
+fs.writeFileSync(
+  fake,
+  `#!/usr/bin/env node
+const readline = require("readline");
+const rl = readline.createInterface({ input: process.stdin });
+const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+let promptId = null;
+const permId = 99;
+rl.on("line", (line) => {
+  let m;
+  try { m = JSON.parse(line); } catch { return; }
+  if (m.method === "initialize") {
+    send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+    return;
+  }
+  if (m.method === "session/new") {
+    send({ jsonrpc: "2.0", id: m.id, result: { sessionId: "sess-acp" } });
+    return;
+  }
+  if (m.method === "session/prompt") {
+    promptId = m.id;
+    const update = (u) => send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "sess-acp", update: u } });
+    update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: "hello " } });
+    update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: "acp" } });
+    update({ sessionUpdate: "tool_call", toolCallId: "tc-1", title: "Bash", rawInput: { command: "ls" } });
+    update({ sessionUpdate: "tool_call_update", toolCallId: "tc-1", status: "completed", rawOutput: "ok" });
+    send({
+      jsonrpc: "2.0",
+      id: permId,
+      method: "session/request_permission",
+      params: {
+        sessionId: "sess-acp",
+        toolCall: { toolCallId: "tc-2", title: "Edit", rawInput: { file_path: "/x/a.ts" } },
+        options: [
+          { optionId: "allow", name: "Allow", kind: "allow_once" },
+          { optionId: "deny", name: "Deny", kind: "reject_once" },
+        ],
+      },
+    });
+    return;
+  }
+  if (m.id === permId && m.result) {
+    const picked = m.result?.outcome?.optionId;
+    send({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "sess-acp",
+        update: { sessionUpdate: "agent_message_chunk", messageId: "m2", content: { type: "text", text: "picked=" + picked } },
+      },
+    });
+    send({ jsonrpc: "2.0", id: promptId, result: { stopReason: "end_turn" } });
+    promptId = null;
+  }
+});
+rl.on("close", () => process.exit(0));
+setTimeout(() => {
+  process.stderr.write("acp fake timed out\\n");
+  process.exit(9);
+}, 4000).unref();
+`,
+  { mode: 0o755 },
+);
+
+const originalTransport = process.env.CLAUDE_TRANSPORT;
+const originalBin = process.env.CLAUDE_ACP_BIN;
+process.env.CLAUDE_TRANSPORT = "acp";
+process.env.CLAUDE_ACP_BIN = fake;
+
+const events: HarnessEvent[] = [];
+const perms: PendingPermission[] = [];
+let resolve: ((id: string, reply: "once" | "always" | "reject") => void) | undefined;
+
+const result = await runHarnessStream({
+  harness: "claude",
+  directory: dir,
+  prompt: "do the thing",
+  signal: new AbortController().signal,
+  onEvent: (e) => {
+    events.push(e);
+  },
+  onPermission: (p) => {
+    perms.push(p);
+    setTimeout(() => resolve?.(p.requestID, "once"), 0);
+  },
+  onResolveReady: (fn) => {
+    resolve = fn;
+  },
+});
+
+if (originalTransport === undefined) delete process.env.CLAUDE_TRANSPORT;
+else process.env.CLAUDE_TRANSPORT = originalTransport;
+if (originalBin === undefined) delete process.env.CLAUDE_ACP_BIN;
+else process.env.CLAUDE_ACP_BIN = originalBin;
+fs.rmSync(dir, { recursive: true, force: true });
+
+const session = events.find((e) => e.type === "session");
+assert.equal(session?.type === "session" && session.sessionId, "sess-acp");
+
+const texts = events
+  .filter((e) => e.type === "message")
+  .flatMap((e) => (e.type === "message" ? e.parts : []))
+  .filter((p) => p.kind === "text")
+  .map((p) => (p.kind === "text" ? p.text : ""));
+assert.deepEqual(texts, ["hello acp", "picked=allow"]);
+
+const toolParts = events
+  .filter((e) => e.type === "message")
+  .flatMap((e) => (e.type === "message" ? e.parts : []))
+  .filter((p) => p.kind === "tool");
+assert.deepEqual(toolParts[0], {
+  kind: "tool",
+  id: "tc-1",
+  name: "Bash",
+  input: { command: "ls" },
+});
+assert.deepEqual(toolParts[1], {
+  kind: "tool",
+  id: "tc-1",
+  name: "tool_result",
+  output: "ok",
+  isError: false,
+});
+
+assert.deepEqual(perms, [{ requestID: "99", label: "Edit", detail: "/x/a.ts" }]);
+const resultEvent = events.find((e) => e.type === "result");
+assert.equal(resultEvent?.type === "result" && resultEvent.isError, false);
+assert.equal(result.exitCode, 0);
+
+console.log("acp.check: ok");

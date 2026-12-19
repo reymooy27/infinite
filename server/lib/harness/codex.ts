@@ -1,5 +1,6 @@
 import { normalizeCodexEvent } from "../../routes/codex.js";
 import type { HarnessAdapter, RunHarnessOptions } from "./adapter.js";
+import { runAcp } from "./acp.js";
 import { execHarness } from "./exec.js";
 
 function buildArgs(opts: RunHarnessOptions): string[] {
@@ -22,6 +23,7 @@ export const codexAdapter: HarnessAdapter = {
   id: "codex",
   buildArgs: (opts) => buildArgs(opts),
   run: async (opts) => {
+    if (process.env.CODEX_TRANSPORT === "acp") return runAcp("codex-acp", opts);
     let threadId = opts.resume ?? "";
     return execHarness({
       bin: "codex",

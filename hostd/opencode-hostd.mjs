@@ -86,7 +86,12 @@ function resolveBin() {
 // tracking a process in `serves`. Both run on the host because that is where
 // their auth lives (~/.claude, ~/.codex); a container has neither binary nor
 // credentials. The whitelist keeps the endpoint from being an arbitrary shell.
-const HARNESS_BINS = { claude: "CLAUDE_BIN", codex: "CODEX_BIN" };
+const HARNESS_BINS = {
+  claude: "CLAUDE_BIN",
+  codex: "CODEX_BIN",
+  "claude-agent-acp": "CLAUDE_ACP_BIN",
+  "codex-acp": "CODEX_ACP_BIN",
+};
 
 // codex is a `#!/usr/bin/env node` script, so the child needs node beside the
 // resolved binary — nodeDir() puts this daemon's own node on the child PATH.
@@ -489,7 +494,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/exec") {
       const body = await readJson(req);
-      if (!body || !HARNESS_BINS[body.bin]) return send(400, { error: "bin must be one of: claude, codex" });
+      if (!body || !HARNESS_BINS[body.bin]) {
+        return send(400, { error: `bin must be one of: ${Object.keys(HARNESS_BINS).join(", ")}` });
+      }
       const dir = startDir(body.dir);
       if (!dir) return send(400, { error: "dir must be an existing absolute directory" });
       if (!Array.isArray(body.args) || body.args.some((a) => typeof a !== "string")) {

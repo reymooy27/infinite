@@ -86,8 +86,10 @@ export interface ExecFrame {
 // Runs a whitelisted harness CLI (claude|codex) on the host and yields its output
 // frames. No overall timeout — a turn can run for minutes; abort via `signal`
 // (e.g. the HTTP request closing) to kill the child.
+export type HostdBin = "claude" | "codex" | "claude-agent-acp" | "codex-acp";
+
 export async function* hostdExec(
-  bin: "claude" | "codex",
+  bin: HostdBin,
   args: string[],
   dir: string,
   signal?: AbortSignal,
