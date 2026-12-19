@@ -66,6 +66,8 @@ rl.on("line", (line) => {
 
 const originalPath = process.env.PATH ?? "";
 process.env.PATH = `${dir}${path.delimiter}${originalPath}`;
+const originalTransport = process.env.CLAUDE_TRANSPORT;
+process.env.CLAUDE_TRANSPORT = "cli";
 
 const events: string[] = [];
 const perms: PendingPermission[] = [];
@@ -115,6 +117,8 @@ const result = await runHarnessStream({
 });
 
 process.env.PATH = originalPath;
+if (originalTransport === undefined) delete process.env.CLAUDE_TRANSPORT;
+else process.env.CLAUDE_TRANSPORT = originalTransport;
 fs.rmSync(dir, { recursive: true, force: true });
 
 assert.equal(perms.length, 2, "both concurrent permission requests surfaced");

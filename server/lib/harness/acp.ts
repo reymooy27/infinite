@@ -61,6 +61,47 @@ function toolOutput(update: Record<string, unknown>): string {
   return textFromContent(update.content);
 }
 
+interface AcpMode {
+  id?: string;
+  name?: string;
+}
+
+function pickModeId(
+  bin: HarnessBin,
+  mode: "plan" | "build" | undefined,
+  available: AcpMode[],
+): string | undefined {
+  const find = (...patterns: string[]) =>
+    available.find((m) => {
+      const id = String(m.id ?? "").toLowerCase();
+      const name = String(m.name ?? "").toLowerCase();
+      return patterns.some((p) => id.includes(p) || name.includes(p));
+    })?.id;
+  if (bin === "codex-acp") {
+    if (mode === "plan") return find("read-only", "read only");
+    return find("workspace-write", "workspace") ?? find("agent");
+  }
+  if (mode === "plan") return find("plan");
+  if (mode === "build") return find("acceptedits", "accept edits", "accept");
+  return find("default", "manual");
+}
+
+function pickModelValue(
+  config: Record<string, unknown>,
+  model: string,
+): string | undefined {
+  const options = Array.isArray(config.options)
+    ? (config.options as Array<Record<string, unknown>>)
+    : [];
+  const wanted = model.toLowerCase();
+  const match =
+    options.find((o) => String(o.value ?? "") === model) ??
+    options.find((o) => String(o.value ?? "").toLowerCase().includes(wanted)) ??
+    options.find((o) => String(o.name ?? "").toLowerCase().includes(wanted));
+  const value = match?.value;
+  return value === undefined || value === null ? undefined : String(value);
+}
+
 export async function runAcp(
   bin: HarnessBin,
   opts: RunHarnessOptions,
@@ -235,22 +276,23 @@ export async function runAcp(
       },
       clientInfo: { name: "Infinite", version: "1.0" },
     });
+    let sessionInfo: Record<string, unknown> = {};
     if (opts.resume) {
       try {
-        await request("session/resume", {
+        sessionInfo = ((await request("session/resume", {
           sessionId: opts.resume,
           cwd: opts.directory,
           mcpServers: [],
-        });
+        })) ?? {}) as Record<string, unknown>;
         sessionId = opts.resume;
       } catch {
         try {
           loadingSession = true;
-          await request("session/load", {
+          sessionInfo = ((await request("session/load", {
             sessionId: opts.resume,
             cwd: opts.directory,
             mcpServers: [],
-          });
+          })) ?? {}) as Record<string, unknown>;
           sessionId = opts.resume;
         } catch {
           sessionId = "";
@@ -260,13 +302,40 @@ export async function runAcp(
       }
     }
     if (!sessionId) {
-      const created = (await request("session/new", {
+      sessionInfo = ((await request("session/new", {
         cwd: opts.directory,
         mcpServers: [],
-      })) as { sessionId?: string };
-      sessionId = String(created?.sessionId ?? "");
+      })) ?? {}) as Record<string, unknown>;
+      sessionId = String(sessionInfo.sessionId ?? "");
     }
     if (!sessionId) throw new Error("ACP agent did not return a session id");
+
+    const modes = sessionInfo.modes as
+      | { currentModeId?: string; availableModes?: AcpMode[] }
+      | undefined;
+    const modeId = pickModeId(bin, opts.mode, modes?.availableModes ?? []);
+    if (modeId && modeId !== modes?.currentModeId) {
+      await request("session/set_mode", { sessionId, modeId }).catch(() => {});
+    }
+    if (opts.model) {
+      const configs = Array.isArray(sessionInfo.configOptions)
+        ? (sessionInfo.configOptions as Array<Record<string, unknown>>)
+        : [];
+      const modelConfig =
+        configs.find((c) => c.category === "model") ??
+        configs.find((c) => c.id === "model" || c.id === "modelId");
+      if (modelConfig) {
+        const value = pickModelValue(modelConfig, opts.model);
+        if (value !== undefined && value !== modelConfig.currentValue) {
+          await request("session/set_config_option", {
+            sessionId,
+            configId: modelConfig.id,
+            value,
+          }).catch(() => {});
+        }
+      }
+    }
+
     emit({ type: "session", sessionId });
     try {
       await request("session/prompt", {

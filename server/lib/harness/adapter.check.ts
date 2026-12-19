@@ -32,8 +32,12 @@ out({ type: "result", session_id: "s-1", is_error: false, result: "claude hi" })
 
 const originalCodex = process.env.CODEX_BIN;
 const originalClaude = process.env.CLAUDE_BIN;
+const originalCodexTransport = process.env.CODEX_TRANSPORT;
+const originalClaudeTransport = process.env.CLAUDE_TRANSPORT;
 process.env.CODEX_BIN = fakeCodex;
 process.env.CLAUDE_BIN = fakeClaude;
+process.env.CODEX_TRANSPORT = "cli";
+process.env.CLAUDE_TRANSPORT = "cli";
 
 assert.equal(getHarnessAdapter("claude").id, "claude");
 assert.equal(getHarnessAdapter("codex").id, "codex");
@@ -74,6 +78,10 @@ if (originalCodex === undefined) delete process.env.CODEX_BIN;
 else process.env.CODEX_BIN = originalCodex;
 if (originalClaude === undefined) delete process.env.CLAUDE_BIN;
 else process.env.CLAUDE_BIN = originalClaude;
+if (originalCodexTransport === undefined) delete process.env.CODEX_TRANSPORT;
+else process.env.CODEX_TRANSPORT = originalCodexTransport;
+if (originalClaudeTransport === undefined) delete process.env.CLAUDE_TRANSPORT;
+else process.env.CLAUDE_TRANSPORT = originalClaudeTransport;
 fs.rmSync(dir, { recursive: true, force: true });
 
 console.log("adapter.check: ok");

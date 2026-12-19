@@ -193,7 +193,7 @@ export const claudeAdapter: HarnessAdapter = {
   id: "claude",
   buildArgs,
   run: (opts) => {
-    if (process.env.CLAUDE_TRANSPORT === "acp") return runAcp("claude-agent-acp", opts);
+    if (process.env.CLAUDE_TRANSPORT !== "cli") return runAcp("claude-agent-acp", opts);
     return opts.onPermission ? runStreaming(opts) : runBatch(opts);
   },
 };

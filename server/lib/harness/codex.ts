@@ -23,7 +23,7 @@ export const codexAdapter: HarnessAdapter = {
   id: "codex",
   buildArgs: (opts) => buildArgs(opts),
   run: async (opts) => {
-    if (process.env.CODEX_TRANSPORT === "acp") return runAcp("codex-acp", opts);
+    if (process.env.CODEX_TRANSPORT !== "cli") return runAcp("codex-acp", opts);
     let threadId = opts.resume ?? "";
     return execHarness({
       bin: "codex",
