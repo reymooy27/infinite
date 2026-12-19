@@ -72,8 +72,7 @@ function permissionDetail(input: unknown): string {
 }
 
 export async function runHarnessStream(opts: RunHarnessOptions): Promise<RunHarnessResult> {
-  const streaming =
-    opts.harness === "claude" && opts.onPermission !== undefined && !hostdConfigured;
+  const streaming = opts.harness === "claude" && opts.onPermission !== undefined;
   if (streaming) return runClaudeStreaming(opts);
   const args = buildArgs(opts, false);
   let threadId = opts.harness === "codex" ? (opts.resume ?? "") : "";
@@ -189,17 +188,16 @@ async function runClaudeStreaming(opts: RunHarnessOptions): Promise<RunHarnessRe
     if (event) opts.onEvent(event);
   };
 
-  const proc = spawn(resolveHarnessBin(opts.harness), args, {
-    cwd: opts.directory,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-
+  let writer: ((frame: unknown) => void) | null = null;
+  const queued: unknown[] = [];
+  const setWriter = (fn: (frame: unknown) => void) => {
+    writer = fn;
+    for (const frame of queued) fn(frame);
+    queued.length = 0;
+  };
   const write = (frame: unknown) => {
-    try {
-      proc.stdin.write(JSON.stringify(frame) + "\n");
-    } catch {
-      return;
-    }
+    if (writer) writer(frame);
+    else queued.push(frame);
   };
 
   const answer = (requestId: string, reply: "once" | "always" | "reject") => {
@@ -241,13 +239,64 @@ async function runClaudeStreaming(opts: RunHarnessOptions): Promise<RunHarnessRe
     emit(normalizeClaudeEvent(raw));
   };
 
-  proc.stdin.write(
-    JSON.stringify({
-      type: "user",
-      message: { role: "user", content: opts.prompt },
-      parent_tool_use_id: null,
-    }) + "\n",
-  );
+  const feedChunk = (chunk: string) => {
+    buffer += chunk;
+    let nl: number;
+    while ((nl = buffer.indexOf("\n")) !== -1) {
+      const line = buffer.slice(0, nl).trim();
+      buffer = buffer.slice(nl + 1);
+      if (line) feed(line);
+    }
+  };
+
+  write({
+    type: "user",
+    message: { role: "user", content: opts.prompt },
+    parent_tool_use_id: null,
+  });
+
+  if (hostdConfigured) {
+    try {
+      for await (const frame of hostdExec(
+        opts.harness,
+        args,
+        opts.directory,
+        opts.signal,
+        (line) => setWriter((frame) => line(JSON.stringify(frame) + "\n")),
+      )) {
+        if (frame.t === "out") feedChunk(frame.d ?? "");
+        else if (frame.t === "err") stderr = (stderr + (frame.d ?? "")).slice(-1000);
+        else if (frame.t === "error") opts.onEvent({ type: "error", message: frame.message ?? "claude error" });
+        else if (frame.t === "exit") exitCode = frame.code ?? 1;
+      }
+    } catch (err) {
+      if (!opts.signal.aborted) {
+        const message = err instanceof Error ? err.message : String(err);
+        logger.error("[claude] host daemon exec failed", {
+          directory: opts.directory,
+          error: message,
+        });
+        opts.onEvent({ type: "error", message: HOSTD_UNREACHABLE });
+      }
+    }
+    if (exitCode !== null && exitCode !== 0 && stderr.trim()) {
+      opts.onEvent({ type: "error", message: stderr.trim() });
+    }
+    return { exitCode, stderr };
+  }
+
+  const proc = spawn(resolveHarnessBin(opts.harness), args, {
+    cwd: opts.directory,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  proc.stdin.on("error", () => {});
+  setWriter((frame) => {
+    try {
+      proc.stdin.write(JSON.stringify(frame) + "\n");
+    } catch {
+      /* child closed */
+    }
+  });
 
   const onAbort = () => {
     if (proc.exitCode === null) proc.kill("SIGTERM");
@@ -256,15 +305,7 @@ async function runClaudeStreaming(opts: RunHarnessOptions): Promise<RunHarnessRe
   else opts.signal.addEventListener("abort", onAbort, { once: true });
 
   await new Promise<void>((resolve) => {
-    proc.stdout.on("data", (chunk: Buffer) => {
-      buffer += chunk.toString();
-      let nl: number;
-      while ((nl = buffer.indexOf("\n")) !== -1) {
-        const line = buffer.slice(0, nl).trim();
-        buffer = buffer.slice(nl + 1);
-        if (line) feed(line);
-      }
-    });
+    proc.stdout.on("data", (chunk: Buffer) => feedChunk(chunk.toString()));
     proc.stderr.on("data", (chunk: Buffer) => {
       stderr = (stderr + chunk.toString()).slice(-1000);
     });
