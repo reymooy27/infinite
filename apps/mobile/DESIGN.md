@@ -18,7 +18,9 @@ Masuk:
 - **System monitor** — CPU/mem/net/disk/proses/port + disk cleanup.
 - **Docker manager** — containers/images/volumes/networks + log/inspect.
 - **Connections** (SSH) & **Projects** & **Settings**.
-- **Voice input**, **notifications**.
+- **Voice input** — raw PCM 16 kHz dari `expo-audio` (`useAudioStream`) lewat
+  `/ws/voice`, transkripsi lokal Whisper di server (bukan Google/OS recognizer).
+- **Notifications**.
 
 Di luar scope: kanvas, drag/resize window, relay agent UI (tetap jalan di server), dev-browser tunnel (fase lanjut).
 
@@ -30,6 +32,7 @@ Di luar scope: kanvas, drag/resize window, relay agent UI (tetap jalan di server
 HP Android (Expo app)                        Host (server sekarang, :7891)
 ├─ REST  http://<ip>:7891/api/*        ───▶  Express routes
 ├─ WS    ws://<ip>:7891/ws/ssh         ───▶  ssh2 + PTY
+├─ WS    ws://<ip>:7891/ws/voice       ───▶  local whisper.cpp (+ Silero VAD)
 └─ SSE   /api/opencode/:pid/proxy/event ───▶ opencode serve (via hostd)
 ```
 

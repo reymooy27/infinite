@@ -1,333 +1,432 @@
-import { useCallback, useRef, useState } from "react";
-import { mergeFinalTranscript, normalizeTranscript } from "./transcriptMerge";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { buildWsUrl } from "@/lib/ws";
+import workletUrl from "./pcmWorklet.ts?worker&url";
 
-interface SpeechRecognitionEvent extends Event {
-  resultIndex: number;
-  results: SpeechRecognitionResultList;
-}
-
-interface SpeechRecognitionResultList {
-  length: number;
-  item(index: number): SpeechRecognitionResult;
-  [index: number]: SpeechRecognitionResult;
-}
-
-interface SpeechRecognitionResult {
-  length: number;
-  item(index: number): SpeechRecognitionAlternative;
-  [index: number]: SpeechRecognitionAlternative;
-  isFinal: boolean;
-}
-
-interface SpeechRecognitionAlternative {
-  transcript: string;
-  confidence: number;
-}
-
-interface SpeechRecognition extends EventTarget {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  maxAlternatives: number;
-  start(): void;
-  stop(): void;
-  abort(): void;
-  onstart: ((this: SpeechRecognition, ev: Event) => void) | null;
-  onend: ((this: SpeechRecognition, ev: Event) => void) | null;
-  onerror: ((this: SpeechRecognition, ev: SpeechRecognitionErrorEvent) => void) | null;
-  onresult: ((this: SpeechRecognition, ev: SpeechRecognitionEvent) => void) | null;
-  onnomatch: ((this: SpeechRecognition, ev: SpeechRecognitionEvent) => void) | null;
-}
-
-interface SpeechRecognitionErrorEvent extends Event {
-  error: string;
-  message: string;
-}
-
-declare global {
-  interface Window {
-    SpeechRecognition: new () => SpeechRecognition;
-    webkitSpeechRecognition: new () => SpeechRecognition;
-  }
-}
-
-export type VoiceStatus = "idle" | "recording" | "processing" | "editable" | "error";
-
-export interface VoiceResult {
-  transcript: string;
-  isFinal: boolean;
-}
+export type VoiceStatus =
+  | "idle"
+  | "connecting"
+  | "recording"
+  | "processing"
+  | "editable"
+  | "error";
 
 export interface UseVoiceToTextOptions {
   lang?: string;
-  interimResults?: boolean;
-  onResult?: (result: VoiceResult) => void;
   onError?: (error: Error) => void;
-  onStatusChange?: (status: VoiceStatus) => void;
+}
+
+interface SpeechStreamText {
+  committed: string;
+  tentative: string;
+}
+
+interface VoiceSession {
+  id: number;
+  ws: WebSocket | null;
+  audioContext: AudioContext | null;
+  stream: MediaStream | null;
+  worklet: AudioWorkletNode | null;
+  ready: boolean;
+  pending: ArrayBuffer[];
+  finished: boolean;
+  intentional: boolean;
+  finishTimer: ReturnType<typeof setTimeout> | null;
+}
+
+const MAX_SESSION_MS = 5 * 60_000;
+const FINISH_TIMEOUT_MS = 30_000;
+
+function floatToPcm16(samples: Float32Array): ArrayBuffer {
+  const output = new Int16Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i] ?? 0));
+    output[i] = Math.round(clamped < 0 ? clamped * 32768 : clamped * 32767);
+  }
+  return output.buffer;
+}
+
+function microphoneError(error: unknown): Error {
+  if (error instanceof Error) {
+    if (error.name === "NotAllowedError" || error.name === "SecurityError") {
+      return new Error("Izin mikrofon ditolak. Aktifkan mikrofon untuk situs ini.");
+    }
+    if (error.name === "NotFoundError") {
+      return new Error("Mikrofon tidak ditemukan.");
+    }
+    return error;
+  }
+  return new Error(String(error));
 }
 
 export function useVoiceToText(options: UseVoiceToTextOptions = {}) {
-  const {
-    lang = "id-ID",
-    interimResults = true,
-    onResult,
-    onError,
-    onStatusChange,
-  } = options;
-
+  const { lang = "id", onError } = options;
   const [status, setStatus] = useState<VoiceStatus>("idle");
   const [finalTranscript, setFinalTranscript] = useState("");
   const [interimTranscript, setInterimTranscript] = useState("");
   const [error, setError] = useState<Error | null>(null);
+  const [level, setLevel] = useState(0);
 
-  const recognitionRef = useRef<SpeechRecognition | null>(null);
-  const isListeningRef = useRef(false);
   const statusRef = useRef<VoiceStatus>("idle");
-  const manualStopRef = useRef(false);
-  // Session was requested (start() called); onstart may not have fired yet.
-  const sessionActiveRef = useRef(false);
-  const accumulatedRef = useRef("");
-  const transientRef = useRef({ count: 0, at: 0 });
+  const sessionRef = useRef<VoiceSession | null>(null);
+  const sessionCounterRef = useRef(0);
+  const stopRef = useRef<(() => void) | null>(null);
 
-  const updateStatus = useCallback((newStatus: VoiceStatus) => {
-    statusRef.current = newStatus;
-    setStatus(newStatus);
-    onStatusChange?.(newStatus);
-  }, [onStatusChange]);
+  const updateStatus = useCallback(
+    (next: VoiceStatus) => {
+      statusRef.current = next;
+      setStatus(next);
+    },
+    [],
+  );
 
-  const cleanup = useCallback(() => {
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.abort();
-      } catch {
-      }
-      recognitionRef.current.onstart = null;
-      recognitionRef.current.onend = null;
-      recognitionRef.current.onerror = null;
-      recognitionRef.current.onresult = null;
-      recognitionRef.current = null;
+  const clearTimers = useCallback(() => {
+    const session = sessionRef.current;
+    if (session?.finishTimer) {
+      clearTimeout(session.finishTimer);
+      session.finishTimer = null;
     }
-    isListeningRef.current = false;
-    sessionActiveRef.current = false;
   }, []);
 
-  const start = useCallback(() => {
-    if (isListeningRef.current) return;
-
-    manualStopRef.current = false;
-    // Only clear accumulated transcript on manual start, not on auto-restart after pause
-    if (statusRef.current !== "recording") {
-      accumulatedRef.current = "";
+  const cleanupAudio = useCallback((session: VoiceSession) => {
+    const { worklet, audioContext, stream } = session;
+    if (worklet) {
+      try {
+        worklet.port.onmessage = null;
+        worklet.disconnect();
+        worklet.port.close();
+      } catch {
+        session.worklet = null;
+      }
+      session.worklet = null;
     }
-
-    const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognitionAPI) {
-      const err = new Error("Speech Recognition tidak didukung di browser ini");
-      setError(err);
-      onError?.(err);
-      updateStatus("error");
-      return;
+    if (stream) {
+      for (const track of stream.getTracks()) track.stop();
+      session.stream = null;
     }
+    if (audioContext) {
+      void audioContext.close().catch(() => {});
+      session.audioContext = null;
+    }
+  }, []);
 
-    cleanup();
-
-    const recognition = new SpeechRecognitionAPI();
-    recognition.lang = lang;
-    recognition.continuous = true;
-    recognition.interimResults = interimResults;
-    recognition.maxAlternatives = 1;
-
-    recognition.onstart = () => {
-      isListeningRef.current = true;
-      updateStatus("recording");
-      setError(null);
-    };
-
-    recognition.onresult = (event) => {
-      let incoming = "";
-
-      // Process only new results starting from resultIndex to avoid processing
-      // results we already saw in earlier events.
-      const startIndex = event.resultIndex ?? 0;
-      for (let i = startIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        if (result.isFinal) {
-          incoming += result[0].transcript + " ";
+  const endSession = useCallback(
+    (session: VoiceSession, sendCancel = false) => {
+      if (sessionRef.current?.id !== session.id) return;
+      session.intentional = true;
+      cleanupAudio(session);
+      if (session.ws) {
+        const ws = session.ws;
+        session.ws = null;
+        try {
+          if (sendCancel && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "cancel" }));
+          }
+        } catch {
+          session.ws = null;
+        }
+        try {
+          ws.close();
+        } catch {
+          session.ws = null;
         }
       }
-
-      incoming = incoming.trim();
-
-      if (incoming) {
-        // Chrome/Edge re-emit the whole utterance as one final result with
-        // different capitalization/punctuation; raw-string prefix checks
-        // missed that and duplicated the sentence. Normalized merge fixes it.
-        const { accumulated, appended } = mergeFinalTranscript(accumulatedRef.current, incoming);
-        accumulatedRef.current = accumulated;
-
-        setFinalTranscript(accumulated);
-        setInterimTranscript("");
-        if (appended) onResult?.({ transcript: appended, isFinal: true });
+      if (session.finishTimer) {
+        clearTimeout(session.finishTimer);
+        session.finishTimer = null;
       }
-
-      for (let i = event.results.length - 1; i >= 0; i--) {
-        if (!event.results[i].isFinal) {
-          const lastInterim = event.results[i][0].transcript;
-          // Only show interim if it's not already part of the accumulated final text
-          if (lastInterim && !normalizeTranscript(accumulatedRef.current).includes(normalizeTranscript(lastInterim))) {
-            setInterimTranscript(lastInterim);
-            onResult?.({ transcript: lastInterim, isFinal: false });
-          }
-          break;
-        }
-      }
-    };
-
-    recognition.onerror = (event) => {
-      // no-speech/aborted also fire while a manual stop flushes trailing
-      // silence; routing them to the error screen wiped the captured transcript.
-      if (event.error === "no-speech" || event.error === "aborted") {
-        setInterimTranscript("");
-        return;
-      }
-      // Chrome kills continuous STT sessions every ~60s (shorter on mobile)
-      // and reports mid-speech drops as a "network" error right before onend.
-      // Swallow transient ones so the onend auto-restart reopens the session
-      // transparently; give up only on 3 quick failures in a row (real offline).
-      if (event.error === "network" && !manualStopRef.current && statusRef.current === "recording") {
-        const now = Date.now();
-        const quick = now - transientRef.current.at < 8000;
-        transientRef.current = { count: quick ? transientRef.current.count + 1 : 1, at: now };
-        if (transientRef.current.count <= 2) return;
-      }
-      // A manual stop already did its job; a late error must not replace the
-      // finished transcript with the error screen.
-      if (manualStopRef.current) {
-        return;
-      }
-      const err = new Error(`Speech error: ${event.error}`);
-      setError(err);
-      onError?.(err);
-      cleanup();
-      updateStatus("error");
-    };
-
-    recognition.onend = () => {
-      isListeningRef.current = false;
-      const expected = statusRef.current === "recording" || sessionActiveRef.current;
-      if (expected && !manualStopRef.current) {
-        // Auto-restart on silence timeout (browser stops after ~30-60s silence),
-        // and on any onend while the session was expected (covers the case where
-        // onstart never fired, e.g. mic still busy — previously a dead end).
-        if (statusRef.current !== "recording") {
-          updateStatus("recording");
-        }
-        setTimeout(() => {
-          if (statusRef.current === "recording" && !manualStopRef.current) {
-            start();
-          }
-        }, 100);
-        return;
-      }
-      // onend is the spec-guaranteed last event — final results have flushed,
-      // so detaching here (instead of at stop()) never drops the utterance.
-      cleanup();
-      if (statusRef.current === "recording") {
-        updateStatus("processing");
-        setTimeout(() => {
-          if (statusRef.current === "processing") {
-            updateStatus("editable");
-          }
-        }, 300);
-      }
-    };
-
-    recognitionRef.current = recognition;
-
-    const beginSession = () => {
-      try {
-        recognition.start();
-        return true;
-      } catch {
-        return false;
-      }
-    };
-
-    if (!beginSession()) {
-      // Chrome throws InvalidStateError when the mic has not been released
-      // by the previous session yet (~hundreds of ms). One retry was not
-      // enough — users had to re-tap the mic; back off up to ~1.5s first.
-      const retry = (delay: number) => {
-        setTimeout(() => {
-          if (manualStopRef.current || !sessionActiveRef.current || recognitionRef.current !== recognition) return;
-          if (beginSession()) return;
-          if (delay < 1200) {
-            retry(delay + 300);
-          } else {
-            sessionActiveRef.current = false;
-            const error = new Error("Gagal memulai speech recognition");
-            setError(error);
-            onError?.(error);
-            updateStatus("error");
-          }
-        }, delay);
-      };
-      retry(300);
-      sessionActiveRef.current = true;
-      return;
-    }
-    sessionActiveRef.current = true;
-  }, [lang, interimResults, onResult, onError, updateStatus, cleanup]);
-
-  const stop = useCallback(() => {
-    manualStopRef.current = true;
-    sessionActiveRef.current = false;
-    // Keep handlers attached: the browser flushes the last final result
-    // before onend, and onend runs the cleanup. Detaching at stop() dropped
-    // the just-spoken utterance when the user stopped right after speaking.
-    if (!recognitionRef.current || !isListeningRef.current) cleanup();
-    else {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-      }
-    }
-  }, [cleanup]);
-
-  const stopAndEdit = useCallback(() => {
-    manualStopRef.current = true;
-    sessionActiveRef.current = false;
-    updateStatus("editable");
-    if (!recognitionRef.current || !isListeningRef.current) cleanup();
-    else {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-      }
-    }
-  }, [cleanup, updateStatus]);
+      if (sessionRef.current?.id === session.id) sessionRef.current = null;
+    },
+    [cleanupAudio],
+  );
 
   const reset = useCallback(() => {
-    manualStopRef.current = true;
-    sessionActiveRef.current = false;
-    cleanup();
+    const session = sessionRef.current;
+    if (session) endSession(session, true);
+    clearTimers();
+    setLevel(0);
     setFinalTranscript("");
     setInterimTranscript("");
     setError(null);
-    accumulatedRef.current = "";
     updateStatus("idle");
-  }, [cleanup, updateStatus]);
+  }, [clearTimers, endSession, updateStatus]);
+
+  const cancel = useCallback(() => {
+    const session = sessionRef.current;
+    if (session) endSession(session, true);
+    clearTimers();
+    setLevel(0);
+    setInterimTranscript("");
+    updateStatus("idle");
+  }, [clearTimers, endSession, updateStatus]);
+
+  const failSession = useCallback(
+    (session: VoiceSession, cause: unknown) => {
+      if (sessionRef.current?.id !== session.id) return;
+      const nextError = cause instanceof Error ? cause : new Error(String(cause));
+      endSession(session, false);
+      setError(nextError);
+      setLevel(0);
+      setInterimTranscript("");
+      updateStatus("error");
+      onError?.(nextError);
+    },
+    [endSession, onError, updateStatus],
+  );
+
+  const start = useCallback(() => {
+    const current = sessionRef.current;
+    if (current) endSession(current, true);
+    clearTimers();
+    const id = ++sessionCounterRef.current;
+    const session: VoiceSession = {
+      id,
+      ws: null,
+      audioContext: null,
+      stream: null,
+      worklet: null,
+      ready: false,
+      pending: [],
+      finished: false,
+      intentional: false,
+      finishTimer: null,
+    };
+    sessionRef.current = session;
+    setFinalTranscript("");
+    setInterimTranscript("");
+    setError(null);
+    setLevel(0);
+    updateStatus("connecting");
+
+    void (async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error("Browser tidak mendukung akses mikrofon.");
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+        if (sessionRef.current?.id !== id) {
+          for (const track of stream.getTracks()) track.stop();
+          return;
+        }
+        session.stream = stream;
+
+        const AudioContextCtor =
+          window.AudioContext ||
+          (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!AudioContextCtor) throw new Error("Browser tidak mendukung AudioContext.");
+        let audioContext: AudioContext;
+        try {
+          audioContext = new AudioContextCtor({ sampleRate: 16000 });
+        } catch {
+          audioContext = new AudioContextCtor();
+        }
+        session.audioContext = audioContext;
+        await audioContext.audioWorklet.addModule(workletUrl);
+        if (sessionRef.current?.id !== id) return;
+
+        const worklet = new AudioWorkletNode(audioContext, "infinite-pcm-capture", {
+          channelCount: 1,
+        });
+        session.worklet = worklet;
+        const ws = new WebSocket(buildWsUrl("/ws/voice", {}));
+        session.ws = ws;
+
+        const sendAudio = (buffer: ArrayBuffer) => {
+          if (session.ready && ws.readyState === WebSocket.OPEN) {
+            ws.send(buffer);
+          } else {
+            session.pending.push(buffer);
+          }
+        };
+
+        worklet.port.onmessage = (
+          event: MessageEvent<{ type?: string; pcm?: Float32Array; value?: number }>,
+        ) => {
+          if (sessionRef.current?.id !== id) return;
+          const message = event.data;
+          if (message?.type === "chunk" && message.pcm) {
+            sendAudio(floatToPcm16(message.pcm));
+          } else if (message?.type === "level" && typeof message.value === "number") {
+            setLevel(message.value);
+          }
+        };
+        worklet.onprocessorerror = () => failSession(session, new Error("Pemrosesan mikrofon gagal."));
+        for (const track of stream.getTracks()) {
+          track.addEventListener(
+            "ended",
+            () => failSession(session, new Error("Mikrofon terputus.")),
+            { once: true },
+          );
+        }
+        audioContext.createMediaStreamSource(stream).connect(worklet);
+        worklet.connect(audioContext.destination);
+        await audioContext.resume();
+        if (sessionRef.current?.id !== id) return;
+        worklet.port.postMessage("start");
+
+        const finish = () => {
+          if (sessionRef.current?.id !== id) return;
+          if (session.finished) return;
+          session.finished = true;
+          endSession(session, false);
+          setLevel(0);
+          setInterimTranscript("");
+          updateStatus("editable");
+        };
+
+        ws.onopen = () => {
+          if (sessionRef.current?.id !== id) return;
+          ws.send(
+            JSON.stringify({
+              type: "start",
+              language: lang,
+              sampleRate: 16000,
+              audioEncoding: "pcm16",
+            }),
+          );
+        };
+        ws.onmessage = (event) => {
+          if (sessionRef.current?.id !== id) return;
+          let message: {
+            type?: string;
+            message?: string;
+            text?: string | SpeechStreamText;
+          };
+          try {
+            message = JSON.parse(String(event.data));
+          } catch {
+            failSession(session, new Error("Balasan voice server tidak valid."));
+            return;
+          }
+          if (message.type === "ready") {
+            session.ready = true;
+            updateStatus("recording");
+            const queued = session.pending;
+            session.pending = [];
+            for (const buffer of queued) {
+              if (ws.readyState === WebSocket.OPEN) ws.send(buffer);
+            }
+            session.finishTimer = setTimeout(() => {
+              if (sessionRef.current?.id === id && statusRef.current === "recording") {
+                stopRef.current?.();
+              }
+            }, MAX_SESSION_MS);
+            return;
+          }
+          if (message.type === "update" && message.text && typeof message.text === "object") {
+            setFinalTranscript(message.text.committed);
+            setInterimTranscript(message.text.tentative);
+            return;
+          }
+          if (message.type === "finished" && typeof message.text === "string") {
+            setFinalTranscript(message.text);
+            setInterimTranscript("");
+            finish();
+            return;
+          }
+          if (message.type === "error") {
+            failSession(session, new Error(message.message || "Voice transcription gagal."));
+          }
+        };
+        ws.onclose = () => {
+          if (sessionRef.current?.id !== id || session.intentional || session.finished) return;
+          if (statusRef.current === "editable" || statusRef.current === "error" || statusRef.current === "idle") {
+            return;
+          }
+          failSession(session, new Error("Koneksi voice server terputus."));
+        };
+        ws.onerror = () => {
+          if (sessionRef.current?.id !== id || session.intentional || session.finished) return;
+          failSession(session, new Error("Gagal terhubung ke voice server."));
+        };
+      } catch (cause) {
+        if (sessionRef.current?.id !== id) return;
+        failSession(session, microphoneError(cause));
+      }
+    })();
+  }, [clearTimers, endSession, failSession, lang, updateStatus]);
+
+  const stop = useCallback(() => {
+    const session = sessionRef.current;
+    if (!session) return;
+    if (statusRef.current !== "recording") return;
+    updateStatus("processing");
+    if (session.finishTimer) {
+      clearTimeout(session.finishTimer);
+      session.finishTimer = null;
+    }
+    const ws = session.ws;
+    const worklet = session.worklet;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      failSession(session, new Error("Koneksi voice server sudah tertutup."));
+      return;
+    }
+    const sendFinish = () => {
+      if (sessionRef.current?.id !== session.id) return;
+      cleanupAudio(session);
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "finish" }));
+        session.finishTimer = setTimeout(() => {
+          if (sessionRef.current?.id === session.id) {
+            failSession(session, new Error("Voice server tidak merespons saat menyelesaikan transkrip."));
+          }
+        }, FINISH_TIMEOUT_MS);
+      } else {
+        failSession(session, new Error("Koneksi voice server terputus."));
+      }
+    };
+    if (worklet) {
+      let done = false;
+      const previous = worklet.port.onmessage;
+      const timeout = setTimeout(() => {
+        if (done) return;
+        done = true;
+        sendFinish();
+      }, 1_500);
+      worklet.port.onmessage = (event) => {
+        const message = event.data as { type?: string; pcm?: Float32Array; value?: number };
+        if (message?.type === "stopped") {
+          if (done) return;
+          done = true;
+          clearTimeout(timeout);
+          sendFinish();
+          return;
+        }
+        if (previous) previous.call(worklet.port, event);
+      };
+      worklet.port.postMessage("stop");
+    } else {
+      sendFinish();
+    }
+  }, [cleanupAudio, failSession, updateStatus]);
+  stopRef.current = stop;
+
+  useEffect(() => {
+    return () => {
+      const session = sessionRef.current;
+      if (session) endSession(session, true);
+      clearTimers();
+    };
+  }, [clearTimers, endSession]);
+
+  const transcript = finalTranscript + (interimTranscript ? `${finalTranscript ? " " : ""}${interimTranscript}` : "");
 
   return {
     status,
-    transcript: finalTranscript + interimTranscript,
+    transcript,
     finalTranscript,
     interimTranscript,
     error,
-    isListening: isListeningRef.current,
+    level,
     start,
     stop,
-    stopAndEdit,
+    cancel,
     reset,
   };
 }

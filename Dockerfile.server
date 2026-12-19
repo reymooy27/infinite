@@ -8,12 +8,21 @@ COPY prisma.config.ts ./prisma.config.ts
 ENV DATABASE_URL=file:/data/infinite.db
 RUN npm ci && npm cache clean --force
 
+FROM node:22-alpine AS whisper-builder
+WORKDIR /app
+RUN apk add --no-cache build-base cmake linux-headers
+COPY vendor/whisper.cpp ./vendor/whisper.cpp
+COPY scripts/setup-whisper.mjs ./scripts/setup-whisper.mjs
+RUN node scripts/setup-whisper.mjs --build-dir /tmp/whisper-build --model-dir /app/whisper/models
+
 FROM node:22-alpine AS runner
 WORKDIR /app
-RUN apk add --no-cache tini openssl su-exec
+RUN apk add --no-cache tini openssl su-exec libstdc++ libgomp
 COPY --from=deps /app/node_modules ./node_modules
 COPY server/ ./server/
 COPY prisma.config.ts ./prisma.config.ts
+COPY --from=whisper-builder /tmp/whisper-build/bin/whisper-server ./whisper/whisper-server
+COPY --from=whisper-builder /app/whisper/models ./whisper/models
 RUN npx tsc -p server/tsconfig.build.json --outDir ./server-build \
   && chmod +x ./server/docker-entrypoint.sh
 
@@ -21,6 +30,9 @@ ENV NODE_ENV=production
 ENV DATABASE_URL=file:/data/infinite.db
 ENV WS_PORT=7891
 ENV OPENCODE_IN_CONTAINER=1
+ENV WHISPER_SERVER_BIN=/app/whisper/whisper-server
+ENV WHISPER_MODEL_PATH=/app/whisper/models/ggml-small-q5_1.bin
+ENV WHISPER_VAD_MODEL_PATH=/app/whisper/models/ggml-silero-v6.2.0.bin
 
 EXPOSE 7891
 ENTRYPOINT ["/sbin/tini", "--", "/app/server/docker-entrypoint.sh"]

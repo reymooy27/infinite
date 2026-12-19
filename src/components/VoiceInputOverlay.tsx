@@ -12,6 +12,7 @@ interface VoiceInputOverlayProps {
 
 const statusConfig: Record<VoiceStatus, { label: string; color: string; icon: React.ReactNode }> = {
   idle: { label: "Siap", color: "text-neutral-500", icon: <Mic className="w-5 h-5" /> },
+  connecting: { label: "Menyiapkan...", color: "text-yellow-400", icon: <Loader2 className="w-5 h-5 animate-spin text-yellow-400" /> },
   recording: { label: "Merekam...", color: "text-red-400 animate-pulse", icon: <Mic className="w-5 h-5 text-red-400 animate-pulse" /> },
   processing: { label: "Memproses...", color: "text-yellow-400", icon: <Loader2 className="w-5 h-5 animate-spin text-yellow-400" /> },
   editable: { label: "Siap Dikirim", color: "text-green-400", icon: <Sparkles className="w-5 h-5 text-green-400" /> },
@@ -37,14 +38,12 @@ export default function VoiceInputOverlay({
     finalTranscript,
     interimTranscript,
     error,
+    level,
     start,
     stop,
-    stopAndEdit,
+    cancel,
     reset,
-  } = useVoiceToText({
-    lang: "id-ID",
-    interimResults: true,
-  });
+  } = useVoiceToText({ lang: "id" });
 
   useEffect(() => {
     if (isOpen) {
@@ -54,13 +53,14 @@ export default function VoiceInputOverlay({
       reset();
       start();
     } else {
-      stop();
+      cancel();
     }
-    return () => stop();
-  }, [isOpen]);
+  }, [isOpen, cancel, reset, start]);
+
+  useEffect(() => () => cancel(), [cancel]);
 
   useEffect(() => {
-    if ((status === "editable" || status === "processing")) {
+    if (status === "editable") {
       setEditedText(finalTranscript.trim());
     }
   }, [status, finalTranscript]);
@@ -79,12 +79,17 @@ export default function VoiceInputOverlay({
     }
   };
 
+  const handleClose = () => {
+    cancel();
+    onClose();
+  };
+
   const handleSend = () => {
     const textToSend = showTranslation && translatedText ? translatedText : editedText;
     if (textToSend.trim()) {
       onSend(textToSend.trim());
     }
-    onClose();
+    handleClose();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -93,7 +98,7 @@ export default function VoiceInputOverlay({
       handleSend();
     }
     if (e.key === "Escape") {
-      onClose();
+      handleClose();
     }
   };
 
@@ -105,21 +110,16 @@ export default function VoiceInputOverlay({
     start();
   };
 
-  // Handle mobile keyboard - adjust modal position when keyboard opens/closes
   useEffect(() => {
     if (!isMobile || !isOpen) return;
-
     const vp = window.visualViewport;
     if (!vp) return;
-
     const handleResize = () => {
       const height = window.innerHeight - vp.height;
       setKeyboardHeight(height > 0 ? height : 0);
     };
-
     vp.addEventListener("resize", handleResize);
-    handleResize(); // initial
-
+    handleResize();
     return () => {
       vp.removeEventListener("resize", handleResize);
       setKeyboardHeight(0);
@@ -129,8 +129,7 @@ export default function VoiceInputOverlay({
   if (!isOpen) return null;
 
   const config = statusConfig[status];
-  const isEditableState = status === "editable";
-  const isRecordingState = status === "recording";
+  const hasLiveText = finalTranscript.length > 0 || interimTranscript.length > 0;
 
   return (
     <div
@@ -139,7 +138,7 @@ export default function VoiceInputOverlay({
       }`}
       style={isMobile ? { paddingBottom: keyboardHeight } : undefined}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleClose();
       }}
       role="dialog"
       aria-modal="true"
@@ -162,7 +161,7 @@ export default function VoiceInputOverlay({
             </div>
           </div>
           <button
-            onClick={onClose}
+            onClick={handleClose}
             className="w-8 h-8 rounded-lg hover:bg-neutral-800 text-neutral-400 hover:text-neutral-200 transition-colors flex items-center justify-center"
             aria-label="Tutup"
           >
@@ -171,6 +170,13 @@ export default function VoiceInputOverlay({
         </div>
 
         <div className="p-4 flex-1 overflow-auto flex flex-col gap-3">
+          {status === "connecting" && (
+            <div className="flex flex-col items-center justify-center gap-4 py-8">
+              <Loader2 className="w-12 h-12 text-yellow-400 animate-spin" />
+              <p className="text-neutral-400">Menyiapkan Whisper lokal...</p>
+            </div>
+          )}
+
           {status === "recording" && (
             <div className="flex flex-col items-center gap-4 py-4">
               <div className="relative">
@@ -181,26 +187,34 @@ export default function VoiceInputOverlay({
                 </div>
                 <div className="absolute -inset-2 rounded-full border-2 border-red-500/30 animate-ping" />
               </div>
+              <div className="flex items-end gap-1 h-8" aria-hidden="true">
+                {[0.45, 0.75, 1, 0.65, 0.4].map((weight, index) => (
+                  <span
+                    key={index}
+                    className="w-1.5 rounded-full bg-red-400 transition-all duration-100"
+                    style={{ height: `${4 + Math.min(1, level * weight) * 28}px` }}
+                  />
+                ))}
+              </div>
               <div className="text-center">
                 <p className="text-neutral-200 text-sm font-medium">Mendengarkan...</p>
                 <p className="text-neutral-500 text-xs mt-1">Bicara sekarang</p>
               </div>
               <div className="w-full min-h-[80px] rounded-lg bg-neutral-800 border border-neutral-700 px-4 py-3">
-                {finalTranscript || interimTranscript ? (
-                  <div className="flex flex-wrap gap-1">
-                    {finalTranscript && (
-                      <span className="text-neutral-100 text-sm">{finalTranscript}</span>
-                    )}
+                {hasLiveText ? (
+                  <p className="text-sm leading-relaxed">
+                    {finalTranscript && <span className="text-neutral-100">{finalTranscript}</span>}
+                    {finalTranscript && interimTranscript && " "}
                     {interimTranscript && (
-                      <span className="text-neutral-400 text-sm italic">{interimTranscript}</span>
+                      <span className="text-neutral-400 italic">{interimTranscript}</span>
                     )}
-                  </div>
+                  </p>
                 ) : (
                   <p className="text-neutral-500 text-sm italic">Menunggu suara...</p>
                 )}
               </div>
               <button
-                onClick={stopAndEdit}
+                onClick={stop}
                 className="w-16 h-16 rounded-full bg-red-600 hover:bg-red-500 flex items-center justify-center text-white transition-colors shadow-lg shadow-red-600/30 active:scale-95"
                 aria-label="Hentikan rekaman"
               >
@@ -213,11 +227,16 @@ export default function VoiceInputOverlay({
           {status === "processing" && (
             <div className="flex flex-col items-center justify-center gap-4 py-8">
               <Loader2 className="w-12 h-12 text-blue-400 animate-spin" />
-              <p className="text-neutral-400">Memproses suara...</p>
+              <p className="text-neutral-400">Menyelesaikan transkripsi...</p>
+              {hasLiveText && (
+                <p className="text-neutral-300 text-sm text-center">
+                  {finalTranscript} {interimTranscript}
+                </p>
+              )}
             </div>
           )}
 
-          {isEditableState && (
+          {status === "editable" && (
             <div className="flex flex-col gap-3 flex-1 min-h-0">
               <div className="flex items-center gap-2 px-2">
                 <span className="text-xs text-neutral-500">Hasil:</span>
@@ -260,14 +279,13 @@ export default function VoiceInputOverlay({
               <div className="flex items-center gap-2 pt-2 border-t border-neutral-700">
                 <button
                   onClick={handleRecordAgain}
-                  disabled={isRecordingState}
-                  className="flex-1 py-2 px-3 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-sm font-medium transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+                  className="flex-1 py-2 px-3 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-sm font-medium transition-colors flex items-center justify-center gap-2"
                 >
                   <RotateCcw className="w-4 h-4" />
                   Ulangi
                 </button>
                 <button
-                  onClick={onClose}
+                  onClick={handleClose}
                   className="flex-1 py-2 px-3 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-sm font-medium transition-colors flex items-center justify-center gap-2"
                 >
                   <X className="w-4 h-4" />
@@ -288,8 +306,10 @@ export default function VoiceInputOverlay({
           {status === "error" && (
             <div className="flex flex-col items-center gap-3 py-8 text-center px-4">
               <MicOff className="w-12 h-12 text-red-400" />
-              <p className="text-red-400 font-medium">{error?.message || "Terjadi kesalahan"}</p>
-              <p className="text-neutral-500 text-sm">Coba lagi atau periksa izin mikrofon</p>
+              <p className="font-medium text-red-400">{error?.message || "Terjadi kesalahan"}</p>
+              <p className="text-neutral-500 text-sm">
+                Pastikan model lokal sudah siap dan izin mikrofon aktif.
+              </p>
               <div className="flex gap-2">
                 <button
                   onClick={handleRecordAgain}
@@ -298,7 +318,7 @@ export default function VoiceInputOverlay({
                   Coba Lagi
                 </button>
                 <button
-                  onClick={onClose}
+                  onClick={handleClose}
                   className="px-4 py-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-sm rounded-lg transition-colors"
                 >
                   Tutup

@@ -135,6 +135,29 @@ A Monaco-based editor for the active project's directory:
 - **Persistent session** — open file, unsaved content, expanded folders, and
   cached directory listings survive reloads
 
+### Voice input (local Whisper)
+
+Voice input records raw PCM in the browser (16 kHz mono, 100 ms AudioWorklet
+chunks) and streams it over `/ws/voice` to a local `whisper.cpp` server. The
+server runs `ggml-small-q5_1.bin` with Silero VAD, emits live committed and
+tentative transcript updates, and commits finished segments on pause/stop.
+Nothing is sent to Google or a cloud STT provider.
+
+- **Dev setup**: `npm run setup:whisper` builds the vendored engine from
+  `vendor/whisper.cpp` into `.whisper-build/bin/whisper-server` and downloads
+  the pinned `ggml-small-q5_1.bin` (~181 MiB) and `ggml-silero-v6.2.0.bin`
+  (~0.9 MiB) into `server/models/` (SHA-256 verified, gitignored).
+- **Docker**: `Dockerfile.server` builds the engine and bakes both models into
+  the image (image grows ~185–190 MB), so `docker compose up` works offline.
+- **Env overrides**: `WHISPER_SERVER_BIN`, `WHISPER_MODEL_PATH`,
+  `WHISPER_VAD_MODEL_PATH`, `WHISPER_THREADS` (default half the cores),
+  `WHISPER_BEAM_SIZE` (default `5`; set `2` for faster final decodes),
+  `WHISPER_TENTATIVE_BEAM_SIZE` (default `1`; live partial decodes),
+  `WHISPER_LANGUAGE` (default `id`), `WHISPER_IDLE_TIMEOUT_MS` (default
+  `600000`; `0` keeps the model loaded).
+- The browser needs `https://` or `localhost` for microphone access. Recording
+  is capped at 5 minutes.
+
 ### Usage analytics (9router)
 
 A read-only dashboard of AI/LLM API traffic. Infinite does not store
@@ -254,8 +277,8 @@ If you change the prefix in tmux, update **Settings → Terminal → Quick bar b
 - **`j` / `k` history navigation** in Focus Mode steps through the terminal
   scrollback one line at a time and auto-follows the latest output;
   **`Ctrl+Shift+K`** snaps back to live tail.
-- **Voice input** in the quick bar transcribes speech into the terminal
-  (uses the Web Speech API; HTTPS or localhost required).
+- **Voice input** in the quick bar transcribes speech into the terminal with
+  local Whisper (`whisper.cpp` via the server; HTTPS or localhost required).
 - **Mobile file search** opens a touch-friendly file picker for the active
   project's working directory.
 - A global **keyboard shortcut palette** (Cmd palette) lists every shortcut
@@ -503,6 +526,9 @@ That starts the Vite dev server on `http://localhost:9871` and the
 Express/WebSocket server on `http://localhost:7891`. Open
 `http://localhost:9871`.
 
+For local voice input, run `npm run setup:whisper` once to build the engine and
+download the models (see [Voice input](#voice-input-local-whisper)).
+
 ### OpenCode integration (optional)
 
 The OpenCode panel embeds an [`opencode serve`](https://opencode.ai) process
@@ -527,7 +553,9 @@ per project — a full chat UI over the opencode HTTP API:
 - **Plan checklist** — the session's `todowrite` progress renders as a live
   checklist above the composer (survives reloads via history replay)
 - **Syntax-highlighted code blocks** — highlight.js + one-click copy button
-- **Voice input** — dictate a message (Web Speech API; HTTPS or localhost)
+- **Voice input** — dictate a message with local Whisper: 16 kHz AudioWorklet
+  capture → `/ws/voice` → `whisper.cpp`, live committed/tentative transcript,
+  5 minute max (HTTPS or localhost required)
 - **Live streaming** — SSE event stream updates the thread as parts arrive
 - **Chat font size** — adjustable in Settings → Terminal (10–24px)
 - **New terminal** — opens a saved SSH connection in the workspace without
