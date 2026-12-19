@@ -30,6 +30,7 @@ import {
   type AgentThread,
   type HarnessEvent,
   type HarnessId,
+  type HarnessMessagePart,
 } from "@infinite/shared";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
@@ -60,6 +61,7 @@ import {
   historyStep,
   isSummarizing,
   lastTurnDuration,
+  mergeToolResultIn,
   ocErrorMessage,
   turnStart,
   upsertInfoIn,
@@ -212,8 +214,9 @@ function harnessEntry(ev: HarnessEvent, seq: number): OcMessageEntry | null {
               id: `${id}-p${i}`,
               type: "tool",
               tool: p.name,
+              toolUseId: p.id,
               state: {
-                status: "completed",
+                status: p.isError ? "error" : "completed",
                 input: p.input,
                 output:
                   typeof p.output === "string"
@@ -238,6 +241,38 @@ function harnessEntry(ev: HarnessEvent, seq: number): OcMessageEntry | null {
     };
   }
   return null;
+}
+
+function applyHarnessEvent(
+  prev: OcMessageEntry[],
+  ev: HarnessEvent,
+  seq: number,
+): OcMessageEntry[] {
+  if (ev.type !== "message") {
+    const entry = harnessEntry(ev, seq);
+    return entry ? [...prev, entry] : prev;
+  }
+  let next = prev;
+  const parts: HarnessMessagePart[] = [];
+  for (const p of ev.parts) {
+    if (p.kind === "tool" && p.name === "tool_result" && p.id) {
+      const output =
+        typeof p.output === "string"
+          ? p.output
+          : p.output === undefined
+            ? undefined
+            : JSON.stringify(p.output);
+      const merged = mergeToolResultIn(next, p.id, output, p.isError);
+      if (merged) {
+        next = merged;
+        continue;
+      }
+    }
+    parts.push(p);
+  }
+  if (parts.length === 0) return next;
+  const entry = harnessEntry({ ...ev, parts }, seq);
+  return entry ? [...next, entry] : next;
 }
 
 export default function AgentChat({
@@ -1505,8 +1540,8 @@ export default function AgentChat({
             setPermission(p);
             continue;
           }
-          const entry = harnessEntry(event, harnessSeqRef.current++);
-          if (entry) setMessages((prev) => [...prev, entry]);
+          const seq = harnessSeqRef.current++;
+          setMessages((prev) => applyHarnessEvent(prev, event, seq));
         }
       }
       if (selectedModel) setHarnessModel(harness, selectedModel.label);

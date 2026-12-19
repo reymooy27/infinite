@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import EventSource from "react-native-sse";
-import type { AgentThread, HarnessEvent, HarnessId } from "@infinite/shared";
+import type { AgentThread, HarnessEvent, HarnessId, HarnessMessagePart } from "@infinite/shared";
 import { threadsApi } from "@/api/endpoints";
-import type {
-  OcMessageEntry,
-  OcPermission,
-  OcQuestion,
-  PermissionReply,
+import {
+  mergeToolResultIn,
+  type OcMessageEntry,
+  type OcPermission,
+  type OcQuestion,
+  type PermissionReply,
 } from "./opencode";
 import type { DraftAttachment } from "./attachments";
 
@@ -23,8 +24,9 @@ function eventToEntry(event: HarnessEvent, seq: number): OcMessageEntry | null {
               id: `${id}-p${j}`,
               type: "tool",
               tool: p.name,
+              toolUseId: p.id,
               state: {
-                status: "completed" as const,
+                status: p.isError ? ("error" as const) : ("completed" as const),
                 input: p.input,
                 output:
                   typeof p.output === "string"
@@ -49,6 +51,38 @@ function eventToEntry(event: HarnessEvent, seq: number): OcMessageEntry | null {
     };
   }
   return null;
+}
+
+function applyEvent(
+  prev: OcMessageEntry[],
+  ev: HarnessEvent,
+  seq: number,
+): OcMessageEntry[] {
+  if (ev.type !== "message") {
+    const entry = eventToEntry(ev, seq);
+    return entry ? [...prev, entry] : prev;
+  }
+  let next = prev;
+  const parts: HarnessMessagePart[] = [];
+  for (const p of ev.parts) {
+    if (p.kind === "tool" && p.name === "tool_result" && p.id) {
+      const output =
+        typeof p.output === "string"
+          ? p.output
+          : p.output === undefined
+            ? undefined
+            : JSON.stringify(p.output);
+      const merged = mergeToolResultIn(next, p.id, output, p.isError);
+      if (merged) {
+        next = merged;
+        continue;
+      }
+    }
+    parts.push(p);
+  }
+  if (parts.length === 0) return next;
+  const entry = eventToEntry({ ...ev, parts }, seq);
+  return entry ? [...next, entry] : next;
 }
 
 export interface ThreadRunOptions {
@@ -222,8 +256,8 @@ export function useThreads(projectId: string | null) {
           setQuestion(event.question);
           return;
         }
-        const entry = eventToEntry(event, seqRef.current++);
-        if (entry) setMessages((prev) => [...prev, entry]);
+        const seq = seqRef.current++;
+        setMessages((prev) => applyEvent(prev, event, seq));
       });
 
       es.addEventListener("error", (ev) => {

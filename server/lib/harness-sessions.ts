@@ -334,6 +334,7 @@ export function loadClaudeTranscript(sessionId: string, directory: string): Tran
   if (!file) return [];
   const records = readLines(file);
   const out: TranscriptMessage[] = [];
+  const toolUses = new Map<string, { entry: number; part: number }>();
 
   for (const rec of records) {
     const type = String(rec.type ?? "");
@@ -344,6 +345,7 @@ export function loadClaudeTranscript(sessionId: string, directory: string): Tran
     const created = typeof rec.timestamp === "string" ? Date.parse(rec.timestamp) : NaN;
     const id = typeof rec.uuid === "string" ? rec.uuid : `${out.length}-${created}`;
     const parts: TranscriptPart[] = [];
+    const pendingToolUses: { toolUseId: string; part: number }[] = [];
     const content = msg.content;
 
     if (typeof content === "string") {
@@ -356,12 +358,14 @@ export function loadClaudeTranscript(sessionId: string, directory: string): Tran
         if (b.type === "text" && typeof b.text === "string" && b.text.trim()) {
           parts.push({ id: `${id}-p${pi++}`, type: "text", text: b.text });
         } else if (b.type === "tool_use") {
+          const toolUseId = typeof b.id === "string" ? b.id : "";
           parts.push({
             id: `${id}-p${pi++}`,
             type: "tool",
             tool: String(b.name ?? "tool"),
             state: { status: "completed", input: b.input },
           });
+          if (toolUseId) pendingToolUses.push({ toolUseId, part: parts.length - 1 });
         } else if (b.type === "tool_result") {
           const output =
             typeof b.content === "string"
@@ -369,24 +373,41 @@ export function loadClaudeTranscript(sessionId: string, directory: string): Tran
               : Array.isArray(b.content)
                 ? firstHumanText(b.content)
                 : undefined;
-          parts.push({
-            id: `${id}-p${pi++}`,
-            type: "tool",
-            tool: "tool_result",
-            state: { status: b.is_error ? "error" : "completed", output: output ?? undefined },
-          });
+          const toolUseId = typeof b.tool_use_id === "string" ? b.tool_use_id : "";
+          const target = toolUseId ? toolUses.get(toolUseId) : undefined;
+          if (target) {
+            const part = out[target.entry].parts[target.part];
+            part.state = {
+              ...part.state,
+              status: b.is_error ? "error" : "completed",
+              output: output ?? undefined,
+            };
+          } else {
+            parts.push({
+              id: `${id}-p${pi++}`,
+              type: "tool",
+              tool: "tool_result",
+              state: { status: b.is_error ? "error" : "completed", output: output ?? undefined },
+            });
+          }
         }
       }
     }
     if (parts.length === 0) continue;
+    // Claude stores tool_result echoes as `user` records; keep them on the
+    // assistant lane so a resumed session doesn't render them as "You" cards.
+    const role = type === "user" && parts.every((p) => p.type === "tool") ? "assistant" : type;
     out.push({
       info: {
         id,
-        role: type,
+        role,
         time: { created: Number.isNaN(created) ? out.length : created },
       },
       parts,
     });
+    for (const { toolUseId, part } of pendingToolUses) {
+      toolUses.set(toolUseId, { entry: out.length - 1, part });
+    }
   }
   return out;
 }

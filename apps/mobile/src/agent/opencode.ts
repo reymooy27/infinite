@@ -25,6 +25,7 @@ export interface OcPart {
   id: string;
   type: string;
   messageID?: string;
+  toolUseId?: string;
   text?: string;
   tool?: string;
   mime?: string;
@@ -156,6 +157,30 @@ export function appendDeltaIn(
     ),
   };
   return next;
+}
+
+export function mergeToolResultIn(
+  prev: OcMessageEntry[],
+  toolUseId: string,
+  output: string | undefined,
+  isError?: boolean,
+): OcMessageEntry[] | null {
+  for (let i = prev.length - 1; i >= 0; i--) {
+    const pi = prev[i].parts.findIndex((p) => p.type === "tool" && p.toolUseId === toolUseId);
+    if (pi === -1) continue;
+    const entry = prev[i];
+    const next = prev.slice();
+    next[i] = {
+      ...entry,
+      parts: entry.parts.map((p, j) =>
+        j === pi
+          ? { ...p, state: { ...p.state, status: isError ? "error" : "completed", output } }
+          : p,
+      ),
+    };
+    return next;
+  }
+  return null;
 }
 
 export function upsertInfoIn(
