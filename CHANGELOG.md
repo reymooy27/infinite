@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.21.0](https://github.com/reymooy27/infinite/compare/infinite-v1.20.0...infinite-v1.21.0) (2026-12-19)
+
+
+### Features
+
+* cross-platform Windows SSH host support ([cf93724](https://github.com/reymooy27/infinite/commit/cf9372453f2bc6b3f3cee50aadc1489c2f7940ff))
+* **mobile:** local whisper voice input ([696f7c7](https://github.com/reymooy27/infinite/commit/696f7c719c13931222a856e10474a11992b1afd0))
+* **voice:** local whisper.cpp streaming input ([e3829f5](https://github.com/reymooy27/infinite/commit/e3829f58c739297b31e4c1c0e6e7d105b773294d))
+* **voice:** local whisper.cpp streaming input ([6b49939](https://github.com/reymooy27/infinite/commit/6b499390de84595ab60672329e261c197ff400d8))
+* **voice:** switch to whisper small-q5_1 model ([03488cc](https://github.com/reymooy27/infinite/commit/03488cc9a54fda24b78dc6d21bbc1e56a6d629a4))
+
+
+### Bug Fixes
+
+* **mobile:** paint sent message before agent boot ([a49ea9b](https://github.com/reymooy27/infinite/commit/a49ea9b7edf933b359884928ded95eca3b9cbee4))
+* **mobile:** show skills for claude and codex ([1b70d59](https://github.com/reymooy27/infinite/commit/1b70d591a1dc4f6d9cac3cb5b9f406c7c40beee9))
+* **mobile:** sidebar groups, monitor server picker ([bac51ed](https://github.com/reymooy27/infinite/commit/bac51ed6b577b3cac65126dc80098c45fa04a7d9))
+* **mobile:** wrap long unbroken chat text ([52bbf27](https://github.com/reymooy27/infinite/commit/52bbf2775649b2a4dcceb009f52e405a1bd7c90d))
+* **voice:** improve final transcription accuracy ([032a6b3](https://github.com/reymooy27/infinite/commit/032a6b315659141c280e8ce23efcec330eccca66))
+* **web,mobile:** drop duplicate pending chat bubble ([80aa8f8](https://github.com/reymooy27/infinite/commit/80aa8f8910e5257c5d86a5725a1e3ae88bb3dead))
+* **web,mobile:** drop duplicate pending chat bubble ([24ce545](https://github.com/reymooy27/infinite/commit/24ce5455bd74df8de39e80435a4345e2dcb23739))
+* **web,mobile:** show skills when agent is down ([a338f56](https://github.com/reymooy27/infinite/commit/a338f561d4bdb4934a5852d4856b907fa3e5f9b6))
+* **web:** paint sent message before agent boot ([4827df8](https://github.com/reymooy27/infinite/commit/4827df81c10b874e03ac8c37c7f51d46cfc9d9c5))
+
+
+### Performance Improvements
+
+* **voice:** faster tentative decoding ([b8bdef7](https://github.com/reymooy27/infinite/commit/b8bdef751afd5540b890e0f003018614c32ca2ca))
+
 ## [1.20.0](https://github.com/reymooy27/infinite/compare/infinite-v1.19.0...infinite-v1.20.0) (2026-12-16)
 
 
