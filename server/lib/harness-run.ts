@@ -36,7 +36,16 @@ export interface RunHarnessResult {
 export function buildArgs(opts: RunHarnessOptions, streaming: boolean): string[] {
   if (opts.harness === "claude") {
     const args = streaming
-      ? ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+      ? [
+          "-p",
+          "--input-format",
+          "stream-json",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--permission-prompt-tool",
+          "stdio",
+        ]
       : ["-p", opts.prompt, "--output-format", "stream-json", "--verbose"];
     if (opts.model) args.push("--model", opts.model);
     if (opts.resume) args.push("--resume", opts.resume);
@@ -189,13 +198,22 @@ async function runClaudeStreaming(opts: RunHarnessOptions): Promise<RunHarnessRe
   };
 
   let writer: ((frame: unknown) => void) | null = null;
+  let endInput: () => void = () => {};
+  let inputClosed = false;
+  const closeInput = () => {
+    if (inputClosed) return;
+    inputClosed = true;
+    endInput();
+  };
   const queued: unknown[] = [];
-  const setWriter = (fn: (frame: unknown) => void) => {
+  const setWriter = (fn: (frame: unknown) => void, end?: () => void) => {
     writer = fn;
+    if (end) endInput = end;
     for (const frame of queued) fn(frame);
     queued.length = 0;
   };
   const write = (frame: unknown) => {
+    if (inputClosed) return;
     if (writer) writer(frame);
     else queued.push(frame);
   };
@@ -236,7 +254,9 @@ async function runClaudeStreaming(opts: RunHarnessOptions): Promise<RunHarnessRe
       pending.delete(String(raw.request_id ?? ""));
       return;
     }
-    emit(normalizeClaudeEvent(raw));
+    const event = normalizeClaudeEvent(raw);
+    emit(event);
+    if (event?.type === "result") closeInput();
   };
 
   const feedChunk = (chunk: string) => {
@@ -262,7 +282,7 @@ async function runClaudeStreaming(opts: RunHarnessOptions): Promise<RunHarnessRe
         args,
         opts.directory,
         opts.signal,
-        (line) => setWriter((frame) => line(JSON.stringify(frame) + "\n")),
+        (line, close) => setWriter((frame) => line(JSON.stringify(frame) + "\n"), close),
       )) {
         if (frame.t === "out") feedChunk(frame.d ?? "");
         else if (frame.t === "err") stderr = (stderr + (frame.d ?? "")).slice(-1000);
@@ -290,13 +310,22 @@ async function runClaudeStreaming(opts: RunHarnessOptions): Promise<RunHarnessRe
     stdio: ["pipe", "pipe", "pipe"],
   });
   proc.stdin.on("error", () => {});
-  setWriter((frame) => {
-    try {
-      proc.stdin.write(JSON.stringify(frame) + "\n");
-    } catch {
-      /* child closed */
-    }
-  });
+  setWriter(
+    (frame) => {
+      try {
+        proc.stdin.write(JSON.stringify(frame) + "\n");
+      } catch {
+        /* child closed */
+      }
+    },
+    () => {
+      try {
+        proc.stdin.end();
+      } catch {
+        /* child closed */
+      }
+    },
+  );
 
   const onAbort = () => {
     if (proc.exitCode === null) proc.kill("SIGTERM");

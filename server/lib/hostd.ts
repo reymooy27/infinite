@@ -91,7 +91,7 @@ export async function* hostdExec(
   args: string[],
   dir: string,
   signal?: AbortSignal,
-  onStart?: (write: (line: string) => void) => void,
+  onStart?: (write: (line: string) => void, close: () => void) => void,
 ): AsyncGenerator<ExecFrame> {
   const res = await fetch(HOSTD_URL + "/exec", {
     method: "POST",
@@ -120,16 +120,17 @@ export async function* hostdExec(
         const frame = JSON.parse(line) as ExecFrame;
         if (frame.t === "start" && frame.id && onStart) {
           const id = frame.id;
-          onStart((data) => {
+          const post = (body: unknown) => {
             void fetch(HOSTD_URL + "/exec/" + encodeURIComponent(id) + "/input", {
               method: "POST",
               headers: {
                 authorization: `Bearer ${HOSTD_TOKEN}`,
                 "content-type": "application/json",
               },
-              body: JSON.stringify({ data }),
+              body: JSON.stringify(body),
             }).catch(() => {});
-          });
+          };
+          onStart((data) => post({ data }), () => post({ close: true }));
         }
         yield frame;
       } catch {

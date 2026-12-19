@@ -498,9 +498,12 @@ const server = http.createServer(async (req, res) => {
       const proc = execs.get(execInput[1]);
       if (!proc || proc.exitCode !== null) return send(404, { error: "no such exec" });
       const body = await readJson(req);
-      if (typeof body?.data !== "string") return send(400, { error: "data must be a string" });
+      if (typeof body?.data !== "string" && !body?.close) {
+        return send(400, { error: "data must be a string or close must be true" });
+      }
       try {
-        proc.stdin.write(body.data);
+        if (body.close) proc.stdin.end();
+        else proc.stdin.write(body.data);
       } catch {
         /* child closed */
       }
@@ -529,6 +532,7 @@ async function runSelfcheck(port) {
     assert.equal((await post("/exec", { bin: "sh", args: [], dir: "/tmp" }, auth)).status, 400, "unknown bin must 400");
     assert.equal((await post("/exec", { bin: "claude", args: "x", dir: "/tmp" }, auth)).status, 400, "args must be an array");
     assert.equal((await post("/exec", { bin: "claude", args: [], dir: "rel" }, auth)).status, 400, "exec relative dir must 400");
+    assert.equal((await post("/exec/deadbeef/input", { data: "x" }, auth)).status, 404, "input for unknown exec must 404");
     assert.equal((await fetch(`${base}/nope`, { headers: auth })).status, 404, "unknown route 404");
     fs.rmSync(tmp, { recursive: true, force: true });
     assert.equal(idleDecision(null, 1_000, null, 500).action, "skip", "unknown status never releases");

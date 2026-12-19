@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { runHarnessStream, type PendingPermission } from "./harness-run.js";
+import { buildArgs, runHarnessStream, type PendingPermission } from "./harness-run.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-fake-"));
 const bin = path.join(dir, "claude");
@@ -32,8 +32,11 @@ rl.on("line", (line) => {
       message: { role: "assistant", content: [{ type: "text", text: "behavior=" + behavior }] },
     }) + "\\n");
     process.stdout.write(JSON.stringify({ type: "result", session_id: "sess-1", is_error: false }) + "\\n");
-    rl.close();
-    process.exit(0);
+    setTimeout(() => {
+      process.stderr.write("stdin was never closed after result\\n");
+      process.exit(9);
+    }, 3000).unref();
+    rl.on("close", () => process.exit(0));
   }
 });
 `,
@@ -47,7 +50,21 @@ const events: string[] = [];
 const perms: PendingPermission[] = [];
 let resolve: ((id: string, reply: "once" | "always" | "reject") => void) | undefined;
 
-await runHarnessStream({
+const args = buildArgs(
+  {
+    harness: "claude",
+    directory: dir,
+    prompt: "x",
+    signal: new AbortController().signal,
+    onEvent: () => {},
+  },
+  true,
+);
+assert.equal(args.includes("--input-format"), true, "streaming mode reads stdin");
+const promptTool = args.indexOf("--permission-prompt-tool");
+assert.equal(promptTool !== -1 && args[promptTool + 1], "stdio", "CLI is told to ask us for permissions");
+
+const result = await runHarnessStream({
   harness: "claude",
   directory: dir,
   prompt: "do the thing",
@@ -74,5 +91,6 @@ assert.equal(perms.length, 1, "one permission request surfaced");
 assert.equal(perms[0].label, "Bash");
 assert.equal(perms[0].detail, "echo hi");
 assert.deepEqual(events, ["behavior=allow"], "allow response replayed to CLI");
+assert.equal(result.exitCode, 0, "stdin closed after result so the one-shot CLI exits");
 
 console.log("claude-permission.check: ok");
