@@ -25,6 +25,14 @@ export interface ThreadMessageDto {
   parts: unknown[];
 }
 
+export interface ThreadCheckpointDto {
+  id: string;
+  threadId: string;
+  commit: string;
+  label: string;
+  createdAt: string;
+}
+
 function toThreadDto(row: {
   id: string;
   projectId: string;
@@ -244,6 +252,55 @@ export async function updateThread(
 
 export async function deleteThread(threadId: string): Promise<void> {
   await prisma.agentThread.deleteMany({ where: { id: threadId, userId: "local-user" } });
+}
+
+export async function listCheckpoints(threadId: string): Promise<ThreadCheckpointDto[]> {
+  const rows = await prisma.threadCheckpoint.findMany({
+    where: { threadId },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    threadId: row.threadId,
+    commit: row.commit,
+    label: row.label,
+    createdAt: row.createdAt.toISOString(),
+  }));
+}
+
+export async function addCheckpoint(
+  threadId: string,
+  commit: string,
+  label: string,
+): Promise<ThreadCheckpointDto> {
+  const row = await prisma.threadCheckpoint.create({
+    data: { threadId, commit, label },
+  });
+  return {
+    id: row.id,
+    threadId: row.threadId,
+    commit: row.commit,
+    label: row.label,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function getCheckpoint(
+  threadId: string,
+  checkpointId: string,
+): Promise<ThreadCheckpointDto | null> {
+  const row = await prisma.threadCheckpoint.findFirst({
+    where: { id: checkpointId, threadId },
+  });
+  if (!row) return null;
+  return {
+    id: row.id,
+    threadId: row.threadId,
+    commit: row.commit,
+    label: row.label,
+    createdAt: row.createdAt.toISOString(),
+  };
 }
 
 export async function recoverStaleThreads(

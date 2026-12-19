@@ -5,6 +5,7 @@ import { materializeAttachments, cleanupAttachments } from "../lib/attachments.j
 import type { HarnessEvent } from "./claude.js";
 import { hostdConfigured } from "../lib/hostd.js";
 import { agentPreflight } from "../lib/agent-preflight.js";
+import { createCheckpoint, restoreCheckpoint } from "../lib/checkpoints.js";
 import { prisma } from "../lib/prisma.js";
 import {
   addPendingPermission,
@@ -24,10 +25,13 @@ import {
   subscribeRun,
 } from "../lib/thread-runs.js";
 import {
+  addCheckpoint,
   appendThreadEvent,
   createThread,
   deleteThread,
+  getCheckpoint,
   getThread,
+  listCheckpoints,
   listThreads,
   loadThreadMessages,
   partsFromHarness,
@@ -278,6 +282,49 @@ router.post("/threads/:id/compact", async (req: Request, res: Response) => {
   }
 });
 
+router.get("/threads/:id/checkpoints", async (req: Request, res: Response) => {
+  const thread = await getThread(String(req.params.id));
+  if (!thread) {
+    res.status(404).json({ error: "Thread not found" });
+    return;
+  }
+  try {
+    res.json(await listCheckpoints(thread.id));
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : "Failed to list checkpoints" });
+  }
+});
+
+router.post("/threads/:id/checkpoints/:checkpointId/restore", async (req: Request, res: Response) => {
+  const thread = await getThread(String(req.params.id));
+  if (!thread) {
+    res.status(404).json({ error: "Thread not found" });
+    return;
+  }
+  if (getRun(thread.id)) {
+    res.status(409).json({ error: "Thread is running" });
+    return;
+  }
+  const checkpoint = await getCheckpoint(thread.id, String(req.params.checkpointId));
+  if (!checkpoint) {
+    res.status(404).json({ error: "Checkpoint not found" });
+    return;
+  }
+  const directory = await projectDirectory(thread.projectId);
+  if (!directory) {
+    res.status(400).json({ error: "Project has no directory" });
+    return;
+  }
+  try {
+    const safety = await createCheckpoint(directory, "Before restore").catch(() => null);
+    if (safety) await addCheckpoint(thread.id, safety, "Before restore").catch(() => {});
+    await restoreCheckpoint(directory, checkpoint.commit);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : "Failed to restore checkpoint" });
+  }
+});
+
 router.post("/threads/:id/run", async (req: Request, res: Response) => {
   const thread = await getThread(String(req.params.id));
   if (!thread) {
@@ -371,6 +418,10 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
       }
       return;
     }
+
+    const checkpointLabel = prompt.trim().slice(0, 60);
+    const checkpoint = await createCheckpoint(directory, checkpointLabel).catch(() => null);
+    if (checkpoint) await addCheckpoint(thread.id, checkpoint, checkpointLabel).catch(() => {});
 
     if (!thread.title || thread.title === "New task") {
       await updateThread(thread.id, { title: prompt.trim().slice(0, 60) });

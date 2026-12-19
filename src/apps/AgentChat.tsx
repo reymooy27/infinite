@@ -403,6 +403,9 @@ export default function AgentChat({
   const [fileIdx, setFileIdx] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
+  const [checkpoints, setCheckpoints] = useState<
+    Array<{ id: string; commit: string; label: string; createdAt: string }>
+  >([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [creatingSession, setCreatingSession] = useState(false);
@@ -815,6 +818,36 @@ export default function AgentChat({
   }, [projectId, track, isOpencode]);
 
   const sessionDiffs = useMemo(() => collectSessionDiffs(messages), [messages]);
+
+  useEffect(() => {
+    if (!showDiff || !activeThreadId || isOpencode) {
+      setCheckpoints([]);
+      return;
+    }
+    let live = true;
+    void threadsApi
+      .checkpoints(activeThreadId)
+      .then((list) => {
+        if (live) setCheckpoints(list);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [showDiff, activeThreadId, isOpencode, harnessBusy]);
+
+  const restoreCheckpoint = async (cp: { id: string; label: string }) => {
+    if (!activeThreadId) return;
+    setError(null);
+    try {
+      await threadsApi.restoreCheckpoint(activeThreadId, cp.id);
+      setNotice(`Workspace dipulihkan ke checkpoint "${cp.label}".`);
+      const list = await threadsApi.checkpoints(activeThreadId).catch(() => []);
+      setCheckpoints(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to restore checkpoint");
+    }
+  };
 
   // Load sessions whenever the server is up.
   useEffect(() => {    if (!projectId || !running || !isOpencode) return;
@@ -2330,10 +2363,39 @@ export default function AgentChat({
                   : "New session — type a message below to start it."}
               </div>
             ) : showDiff ? (
-              <SessionDiff
-                diffs={sessionDiffs}
-                root={projects.find((p) => p.id === projectId)?.directory}
-              />
+              <div className="space-y-4">
+                {!isOpencode && activeThreadId && checkpoints.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] text-neutral-500">
+                      {checkpoints.length} checkpoint(s)
+                    </div>
+                    {checkpoints.map((cp) => (
+                      <div
+                        key={cp.id}
+                        className="flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/60 px-2 py-1.5 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-neutral-200">{cp.label}</div>
+                          <div className="font-mono text-[10px] text-neutral-500">
+                            {relTime(Date.parse(cp.createdAt))} · {cp.commit.slice(0, 8)}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => void restoreCheckpoint(cp)}
+                          disabled={harnessBusy}
+                          className="shrink-0 rounded border border-neutral-700 px-1.5 py-0.5 text-[10px] text-neutral-300 hover:bg-neutral-800 hover:text-white disabled:opacity-40 cursor-pointer"
+                        >
+                          Restore
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <SessionDiff
+                  diffs={sessionDiffs}
+                  root={projects.find((p) => p.id === projectId)?.directory}
+                />
+              </div>
             ) : loadingHistory && shownMessages.length === 0 ? (
               <div className="flex h-full items-center justify-center gap-2 text-sm text-neutral-500">
                 <Loader2 size={14} className="animate-spin" /> Loading conversation…

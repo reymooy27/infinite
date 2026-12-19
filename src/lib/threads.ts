@@ -32,6 +32,14 @@ export const threadsApi = {
       `/api/threads/${enc(threadId)}/question/${enc(requestId)}`,
       { answers },
     ),
+  checkpoints: (threadId: string) =>
+    api.get<Array<{ id: string; commit: string; label: string; createdAt: string }>>(
+      `/api/threads/${enc(threadId)}/checkpoints`,
+    ),
+  restoreCheckpoint: (threadId: string, checkpointId: string) =>
+    api.post<{ ok: boolean }>(
+      `/api/threads/${enc(threadId)}/checkpoints/${enc(checkpointId)}/restore`,
+    ),
   compact: (threadId: string) =>
     api.post<{ ok: boolean; messages: OcMessageEntry[] }>(`/api/threads/${enc(threadId)}/compact`),
   runUrl: (threadId: string) => `${API_BASE}/api/threads/${enc(threadId)}/run`,
