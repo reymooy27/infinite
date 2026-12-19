@@ -844,6 +844,11 @@ export default function FocusModeGitPanel({
   }, [loadStatus, open]);
 
   useEffect(() => {
+    if (!open || !projectId) return;
+    void fetchPullRequests();
+  }, [open, projectId, fetchPullRequests]);
+
+  useEffect(() => {
     if (!feedback) return;
     const timeoutId = window.setTimeout(() => {
       setFeedback(null);
@@ -1766,7 +1771,7 @@ export default function FocusModeGitPanel({
                       onClick={() => {
                         const next = !prOpen;
                         setPrOpen(next);
-                        if (next && !prData) void fetchPullRequests();
+                        if (next) void fetchPullRequests();
                       }}
                       className={`flex w-full items-center justify-between px-3 py-1.5 text-[10px] uppercase tracking-[0.16em] text-neutral-300 hover:bg-neutral-800/40 ${
                         prOpen ? "border-b border-sky-500/20" : ""
