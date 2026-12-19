@@ -10,7 +10,7 @@ import {
   markBusySince,
   clearBusySince,
 } from "@/lib/busySince";
-import { useProjectStore, readRecentProjectIds } from "@/stores/useProjectStore";
+import { useProjectStore } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useActivityStore, anyTerminalBusy } from "@/stores/useActivityStore";
 import { useDockerStore } from "@/stores/useDockerStore";
@@ -26,6 +26,7 @@ interface ProjectSwitcherProps {
 }
 
 const SIDEBAR_SECTIONS = [
+  { id: "projects", label: "Projects", icon: "projects" },
   { id: "settings", label: "Settings", icon: "settings" },
 ] as const;
 
@@ -35,31 +36,20 @@ interface OcSession {
   id: string;
   title?: string;
   time?: { created?: number; updated?: number };
-  harness?: string;
+  parentID?: string | null;
   running?: boolean;
+}
+
+interface SessionEntry {
+  project: Project;
+  session: OcSession;
+  machine: string;
 }
 
 const sessionCache = new Map<string, OcSession[]>();
 
 function cachedSessions(): Record<string, OcSession[]> {
   return Object.fromEntries(sessionCache);
-}
-
-function sortProjectsByRecentOpen(
-  projects: Project[],
-  activeProjectId: string | null,
-) {
-  const recencyRank = new Map(
-    readRecentProjectIds().map((id, index) => [id, index]),
-  );
-
-  return projects
-    .filter((project) => project.id !== activeProjectId)
-    .sort((a, b) => {
-      const aRank = recencyRank.get(a.id) ?? Number.POSITIVE_INFINITY;
-      const bRank = recencyRank.get(b.id) ?? Number.POSITIVE_INFINITY;
-      return aRank - bRank;
-    });
 }
 
 type ProjectSwitcherUsageStats = {
@@ -152,7 +142,7 @@ export default function ProjectSwitcher({
 }: ProjectSwitcherProps) {
   const projects = useProjectStore((s) => s.projects);
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
-  const switchProject = useProjectStore((s) => s.switchProject);
+  const activeSession = useProjectStore((s) => s.activeSession);
   const connections = useSSHStore((s) => s.connections);
   const fetchConnections = useSSHStore((s) => s.fetchConnections);
   const routerUsageBaseUrl = useSettingsStore((s) => s.routerUsageBaseUrl);
@@ -166,6 +156,7 @@ export default function ProjectSwitcher({
   const [usageError, setUsageError] = useState("");
   const [ocSessions, setOcSessions] = useState<Record<string, OcSession[]>>(cachedSessions);
   const [ocBusy, setOcBusy] = useState<Record<string, Record<string, boolean>>>({});
+  const [search, setSearch] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const busySince = useSyncExternalStore(
     subscribeBusySince,
@@ -174,6 +165,7 @@ export default function ProjectSwitcher({
   );
   const dropdownRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -207,7 +199,9 @@ export default function ProjectSwitcher({
     if (isOpen) {
       const isMobile = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
       if (!isMobile) {
-        requestAnimationFrame(() => dropdownRef.current?.focus());
+        requestAnimationFrame(() => {
+          searchRef.current?.focus();
+        });
       }
     }
   }, [isOpen]);
@@ -293,28 +287,22 @@ export default function ProjectSwitcher({
       await Promise.all(
         projects.map(async (project) => {
           const pid = encodeURIComponent(project.id);
-          const threadsPromise = fetchJson(`/api/projects/${pid}/threads`).catch(() => []);
           try {
-            const [threads, st] = await Promise.all([
-              threadsPromise,
-              fetchJson(`/api/opencode/${pid}/status`),
-            ]);
-            const harnessSessions: OcSession[] = Array.isArray(threads)
-              ? threads
-                  .filter(
-                    (t: { harnessId?: string; status?: string }) =>
-                      t.harnessId !== "opencode" && t.status === "running",
-                  )
-                  .map((t: { id: string; title?: string; updatedAt?: string }) => ({
-                    id: t.id,
-                    title: t.title,
-                    time: { updated: t.updatedAt ? Date.parse(t.updatedAt) : undefined },
-                    harness: "agent",
-                    running: true,
-                  }))
-              : [];
+            const st = await fetchJson(`/api/opencode/${pid}/status`);
             if (!st?.running) {
-              nextSessions[project.id] = harnessSessions;
+              const data = await fetchJson(
+                `/api/opencode/${pid}/history/sessions?limit=50&excludeSubagents=1`,
+              ).catch(() => ({ sessions: [] }));
+              nextSessions[project.id] = Array.isArray(data?.sessions)
+                ? data.sessions.map((s: Record<string, unknown>) => ({
+                    id: String(s.id),
+                    title: typeof s.title === "string" ? s.title : undefined,
+                    time: {
+                      created: typeof s.created === "number" ? s.created : undefined,
+                      updated: typeof s.updated === "number" ? s.updated : undefined,
+                    },
+                  }))
+                : [];
               return;
             }
             const [status, list] = await Promise.all([
@@ -332,33 +320,11 @@ export default function ProjectSwitcher({
               for (const s of list) {
                 if (!busy[s.id]) clearBusySince(s.id);
               }
-              const byUpdated = (a: OcSession, b: OcSession) =>
-                (b.time?.updated ?? 0) - (a.time?.updated ?? 0);
-              const running = list
-                .filter((s: OcSession) => busy[s.id])
-                .sort(byUpdated);
-              const opencode =
-                running.length > 0 ? running : [...list].sort(byUpdated).slice(0, 1);
-              nextSessions[project.id] = [...harnessSessions, ...opencode];
-            } else {
-              nextSessions[project.id] = harnessSessions;
+              nextSessions[project.id] = (list as OcSession[]).filter(
+                (s) => !s.parentID,
+              );
             }
           } catch {
-            const threads = await threadsPromise;
-            nextSessions[project.id] = Array.isArray(threads)
-              ? threads
-                  .filter(
-                    (t: { harnessId?: string; status?: string }) =>
-                      t.harnessId !== "opencode" && t.status === "running",
-                  )
-                  .map((t: { id: string; title?: string; updatedAt?: string }) => ({
-                    id: t.id,
-                    title: t.title,
-                    time: { updated: t.updatedAt ? Date.parse(t.updatedAt) : undefined },
-                    harness: "agent",
-                    running: true,
-                  }))
-              : [];
           }
         }),
       );
@@ -387,34 +353,59 @@ export default function ProjectSwitcher({
     };
   }, [isOpen, projects]);
 
-  const nonActiveProjects = sortProjectsByRecentOpen(projects, activeProjectId);
-  const projectGroups: Array<{ connectionId: number | null; projects: Project[] }> = [];
-  {
-    const map = new Map<number | null, Project[]>();
-    for (const project of nonActiveProjects) {
-      const key = project.connectionId ?? null;
-      let list = map.get(key);
-      if (!list) {
-        list = [];
-        map.set(key, list);
-        projectGroups.push({ connectionId: key, projects: list });
-      }
-      list.push(project);
-    }
-  }
-  const orderedProjects = projectGroups.flatMap((group) => group.projects);
   const recentRequests = (usageStats?.recentRequests ?? []).slice(0, 3);
   const terminalBusy = anyTerminalBusy(terminals);
 
-  const handleSwitch = useCallback(
-    async (id: string) => {
-      if (id === activeProjectId || switching) return;
-      setSwitching(id);
-      await switchProject(id);
+  const machineName = (connectionId: number | null | undefined) => {
+    if (connectionId == null) return "No machine";
+    const conn = connections.find((c) => c.id === connectionId);
+    return conn ? conn.name : `Connection #${connectionId}`;
+  };
+
+  const sessionEntries: SessionEntry[] = [];
+  for (const project of projects) {
+    const sessions = ocSessions[project.id];
+    if (!sessions) continue;
+    for (const session of sessions) {
+      sessionEntries.push({
+        project,
+        session,
+        machine: machineName(project.connectionId),
+      });
+    }
+  }
+  const activeKey = activeSession
+    ? `${activeSession.projectId}:${activeSession.sessionId}`
+    : null;
+  sessionEntries.sort((a, b) => {
+    const aActive = `${a.project.id}:${a.session.id}` === activeKey;
+    const bActive = `${b.project.id}:${b.session.id}` === activeKey;
+    if (aActive !== bActive) return aActive ? -1 : 1;
+    return (b.session.time?.updated ?? 0) - (a.session.time?.updated ?? 0);
+  });
+  const sessionsReady = projects.every(
+    (project) => ocSessions[project.id] !== undefined,
+  );
+  const normalizedSearch = search.trim().toLowerCase();
+  const filteredEntries = normalizedSearch
+    ? sessionEntries.filter(({ project, session, machine }) =>
+        `${session.title ?? ""} ${project.name} ${machine}`
+          .toLowerCase()
+          .includes(normalizedSearch),
+      )
+    : sessionEntries;
+
+  const handleOpenSession = useCallback(
+    async (entry: SessionEntry) => {
+      if (switching) return;
+      setSwitching(entry.project.id);
+      await useProjectStore
+        .getState()
+        .openSession(entry.project.id, entry.session.id);
       setSwitching(null);
       onOpenChange(false);
     },
-    [activeProjectId, onOpenChange, switchProject, switching],
+    [onOpenChange, switching],
   );
 
   const handleOpenSection = useCallback(
@@ -427,9 +418,13 @@ export default function ProjectSwitcher({
 
   const [focusedIdx, setFocusedIdx] = useState(0);
 
+  useEffect(() => {
+    setFocusedIdx(0);
+  }, [search]);
+
   const handleDropdownKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      const items = orderedProjects;
+      const items = filteredEntries;
       const totalItems = items.length + SIDEBAR_SECTIONS.length + 1;
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -442,7 +437,7 @@ export default function ProjectSwitcher({
         const sectionIdx = items.length;
         const usageIdx = items.length + SIDEBAR_SECTIONS.length;
         if (focusedIdx < items.length) {
-          handleSwitch(items[focusedIdx].id);
+          handleOpenSession(items[focusedIdx]);
         } else if (focusedIdx < usageIdx) {
           handleOpenSection(SIDEBAR_SECTIONS[focusedIdx - sectionIdx].id);
         } else {
@@ -450,89 +445,62 @@ export default function ProjectSwitcher({
         }
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [focusedIdx, handleOpenSection, handleSwitch, orderedProjects],
+    [focusedIdx, handleOpenSession, handleOpenSection, filteredEntries],
   );
 
   const handleButtonClick = () => {
     setFocusedIdx(0);
+    setSearch("");
     onOpenChange(!isOpen);
   };
 
   const itemClassName = (index: number, base = "") =>
     `${base} ${focusedIdx === index ? "bg-neutral-800 text-neutral-100" : ""}`;
 
-  const renderProject = (project: Project, index: number, isActive: boolean) => {
+  const renderSessionCard = (entry: SessionEntry, index: number) => {
+    const { project, session, machine } = entry;
     const busyMap = ocBusy[project.id] ?? {};
-    const projectBusy = Object.keys(busyMap).length > 0;
-    const sessions = ocSessions[project.id];
+    const running = !!busyMap[session.id];
+    const since = busySince[session.id];
+    const selected = `${project.id}:${session.id}` === activeKey;
     return (
-      <div key={project.id} className="px-2 pb-1.5">
-        <div
+      <div key={`${project.id}:${session.id}`} className="px-2 pb-1.5">
+        <button
           role="option"
-          aria-selected={isActive || focusedIdx === index}
-          onClick={() => (isActive ? onOpenChange(false) : handleSwitch(project.id))}
-          className={`rounded-lg border px-2.5 py-2 transition-colors cursor-pointer ${
-            isActive
+          aria-selected={selected}
+          onClick={() => void handleOpenSession(entry)}
+          className={`flex w-full items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+            selected
               ? "border-blue-600 bg-blue-950/30"
-              : "border-neutral-800 hover:bg-neutral-800"
-          } ${itemClassName(index)} ${switching === project.id ? "opacity-50" : ""}`}
+              : focusedIdx === index
+                ? "border-neutral-600 bg-neutral-800"
+                : "border-neutral-800 hover:bg-neutral-800"
+          } ${switching === project.id ? "opacity-50" : ""}`}
         >
-          <div className="flex items-center gap-1.5">
-            <ProjectIcon
-              projectId={project.id}
-              name={project.name}
-              className={`h-5 w-5 shrink-0 rounded-md object-cover ${isActive ? "ring-1 ring-blue-500" : ""}`}
-            />
-            <div className="flex-1 min-w-0">
-              <div className={`text-[13px] truncate ${isActive ? "font-medium text-neutral-100" : "text-neutral-100"}`}>
-                {switching === project.id ? "Switching…" : project.name}
-              </div>
+          <ProjectIcon
+            projectId={project.id}
+            name={project.name}
+            className={`h-7 w-7 shrink-0 rounded-md object-cover ${selected ? "ring-1 ring-blue-500" : ""}`}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              {running && <Spinner />}
+              <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-neutral-100">
+                {session.title || "Untitled"}
+              </span>
+              <span className="shrink-0 text-[10px] text-neutral-600 whitespace-nowrap">
+                {running
+                  ? formatElapsed(now - (since ?? now))
+                  : formatSessionTime(session.time?.updated)}
+              </span>
             </div>
-            {projectBusy && <Spinner />}
-            {isActive && (
-              <span className="text-[10px] text-blue-400 shrink-0">active</span>
-            )}
+            <div className="mt-0.5 flex items-center gap-1 text-[10px] text-neutral-500">
+              <span className="min-w-0 truncate">{project.name}</span>
+              <span className="shrink-0 text-neutral-700">·</span>
+              <span className="min-w-0 truncate">{machine}</span>
+            </div>
           </div>
-
-          {sessions === undefined ? (
-            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-neutral-500">
-              <Spinner className="text-neutral-500" /> Sessions…
-            </div>
-          ) : sessions.length > 0 ? (
-            <div className="mt-1 flex flex-col gap-1">
-              {sessions.map((session) => {
-                const running = busyMap[session.id] || session.running;
-                const since = busySince[session.id];
-                return (
-                  <div key={session.id} className="flex items-center gap-1.5">
-                    {running ? (
-                      <Spinner />
-                    ) : (
-                      <span className="w-1.5 h-1.5 rounded-full bg-neutral-700 shrink-0" />
-                    )}
-                    {session.harness && (
-                      <span className="shrink-0 rounded bg-neutral-800 px-1 py-px text-[8px] uppercase tracking-wide text-neutral-400">
-                        agent
-                      </span>
-                    )}
-                    <span
-                      className="flex-1 min-w-0 truncate text-[11px] text-neutral-300"
-                      title={session.title}
-                    >
-                      {session.title || session.id}
-                    </span>
-                    <span className="shrink-0 text-[10px] text-neutral-600 whitespace-nowrap">
-                      {running
-                        ? formatElapsed(now - (since ?? now))
-                        : formatSessionTime(session.time?.updated)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
+        </button>
       </div>
     );
   };
@@ -585,7 +553,7 @@ export default function ProjectSwitcher({
         >
           <div className="flex items-center justify-between px-3 py-2.5 border-b border-neutral-800 shrink-0">
             <h2 className="text-[13px] font-semibold text-neutral-200">
-              Projects
+              Sessions
             </h2>
             <div className="flex items-center gap-2">
               {terminalBusy && (
@@ -614,68 +582,68 @@ export default function ProjectSwitcher({
             </div>
           </div>
 
+          <div className="shrink-0 border-b border-neutral-800 px-2 py-1.5">
+            <div className="relative">
+              <svg
+                className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-neutral-500"
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <path d="M21 21l-4.35-4.35" />
+              </svg>
+              <input
+                ref={searchRef}
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search sessions…"
+                className="w-full rounded-md border border-neutral-700 bg-neutral-950 py-1.5 pl-7 pr-7 text-[12px] text-neutral-100 placeholder-neutral-500 outline-none focus:border-blue-500"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  title="Clear search"
+                  className="absolute right-1.5 top-1/2 flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200 cursor-pointer"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="flex-1 min-h-0 overflow-y-auto py-1">
-            {projects.length === 0 && (
-              <div className="px-3 py-3 text-[12px] text-neutral-500 text-center">
-                No projects yet
+            {filteredEntries.length === 0 ? (
+              <div className="flex items-center justify-center gap-1.5 px-3 py-3 text-[12px] text-neutral-500">
+                {projects.length === 0 ? (
+                  "No projects yet"
+                ) : !sessionsReady ? (
+                  <>
+                    <Spinner className="text-neutral-500" /> Loading sessions…
+                  </>
+                ) : normalizedSearch ? (
+                  "No matching sessions"
+                ) : (
+                  "No sessions yet"
+                )}
               </div>
+            ) : (
+              filteredEntries.map((entry, index) =>
+                renderSessionCard(entry, index),
+              )
             )}
-
-            {(() => {
-              const active = projects.find((p) => p.id === activeProjectId);
-              if (!active) return null;
-              return renderProject(active, -1, true);
-            })()}
-
-            {(() => {
-              let idx = 0;
-              return projectGroups.map((group) => {
-                const conn =
-                  group.connectionId === null
-                    ? null
-                    : connections.find((c) => c.id === group.connectionId) ?? null;
-                const label =
-                  group.connectionId === null
-                    ? "No machine"
-                    : conn
-                      ? conn.name
-                      : `Connection #${group.connectionId}`;
-                return (
-                  <div key={`machine-${group.connectionId ?? "none"}`}>
-                    <div className="flex items-center gap-1.5 px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
-                      <svg
-                        width="11"
-                        height="11"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="shrink-0"
-                      >
-                        <rect x="2" y="3" width="20" height="14" rx="2" />
-                        <path d="M8 21h8M12 17v4" />
-                      </svg>
-                      <span className="min-w-0 truncate">{label}</span>
-                      {conn && (
-                        <span className="ml-auto shrink-0 normal-case font-normal text-neutral-600">
-                          {conn.username}@{conn.host}
-                        </span>
-                      )}
-                    </div>
-                    {group.projects.map((project) =>
-                      renderProject(project, idx++, false),
-                    )}
-                  </div>
-                );
-              });
-            })()}
           </div>
 
           <div className="shrink-0 border-t border-neutral-800">
             {SIDEBAR_SECTIONS.map((section, sectionIndex) => {
-              const index = nonActiveProjects.length + sectionIndex;
+              const index = filteredEntries.length + sectionIndex;
               return (
                 <button
                   key={section.id}
@@ -687,20 +655,36 @@ export default function ProjectSwitcher({
                     "flex w-full items-center gap-2 px-3 py-2.5 text-left text-[12px] text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 transition-colors cursor-pointer",
                   )}
                 >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="shrink-0"
-                  >
-                    <circle cx="12" cy="12" r="3" />
-                    <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33h.01A1.65 1.65 0 009 3.09V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51h.01a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
-                  </svg>
+                  {section.icon === "projects" ? (
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="shrink-0"
+                    >
+                      <path d="M2 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V7z" />
+                    </svg>
+                  ) : (
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="shrink-0"
+                    >
+                      <circle cx="12" cy="12" r="3" />
+                      <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33h.01A1.65 1.65 0 009 3.09V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51h.01a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
+                    </svg>
+                  )}
                   {section.label}
                   <svg
                     width="12"
@@ -747,11 +731,11 @@ export default function ProjectSwitcher({
               type="button"
               role="option"
               aria-selected={
-                focusedIdx === nonActiveProjects.length + SIDEBAR_SECTIONS.length
+                focusedIdx === filteredEntries.length + SIDEBAR_SECTIONS.length
               }
               onClick={() => handleOpenSection("usage")}
               className={itemClassName(
-                nonActiveProjects.length + SIDEBAR_SECTIONS.length,
+                filteredEntries.length + SIDEBAR_SECTIONS.length,
                 "block w-full border-t border-neutral-800 bg-neutral-950/70 px-3 py-2 text-left transition-colors cursor-pointer hover:bg-neutral-900",
               )}
             >

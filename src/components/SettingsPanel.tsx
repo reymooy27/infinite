@@ -177,11 +177,6 @@ export default function SettingsPanel({
       <div className="space-y-2.5 p-2.5">
         {[
           {
-            title: "Projects",
-            description: "Manage project workspaces.",
-            onClick: () => onOpenSection?.("projects"),
-          },
-          {
             title: "SSH Manager",
             description: "Saved SSH connections and credentials.",
             onClick: () => onOpenSection?.("ssh"),

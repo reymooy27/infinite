@@ -1260,6 +1260,22 @@ export default function AgentChat({
     }
   };
 
+  const pendingOpenSession = useProjectStore((s) => s.pendingOpenSession);
+  useEffect(() => {
+    if (!pendingOpenSession || pendingOpenSession.projectId !== projectId) return;
+    autoSelectedRef.current = true;
+    selectSession(pendingOpenSession.sessionId);
+    useProjectStore.getState().clearPendingOpenSession();
+  }, [pendingOpenSession, projectId]);
+
+  useEffect(() => {
+    useProjectStore.getState().setActiveSession(
+      activeSessionId && projectId
+        ? { projectId, sessionId: activeSessionId }
+        : null,
+    );
+  }, [activeSessionId, projectId]);
+
   const slashQuery = /^\/(\S*)$/.exec(input)?.[1];
   const modelQuery = /^\/model\s+(\S*)$/.exec(input)?.[1];
   const cmdList = useMemo<OcCommand[]>(() => {

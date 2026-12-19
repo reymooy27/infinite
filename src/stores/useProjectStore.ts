@@ -29,6 +29,8 @@ interface ProjectState {
   projects: Project[];
   activeProjectId: string | null;
   previousProjectId: string | null;
+  pendingOpenSession: { projectId: string; sessionId: string } | null;
+  activeSession: { projectId: string; sessionId: string } | null;
   loading: boolean;
   error: string | null;
 
@@ -46,6 +48,11 @@ interface ProjectState {
     connectionId?: number | null,
   ) => Promise<void>;
   switchProject: (id: string) => Promise<void>;
+  openSession: (projectId: string, sessionId: string) => Promise<void>;
+  clearPendingOpenSession: () => void;
+  setActiveSession: (
+    value: { projectId: string; sessionId: string } | null,
+  ) => void;
   toggleLastProject: () => Promise<void>;
   saveCurrentProject: () => Promise<void>;
 }
@@ -54,6 +61,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   projects: [],
   activeProjectId: null,
   previousProjectId: readPreviousProjectId(),
+  pendingOpenSession: null,
+  activeSession: null,
   loading: false,
   error: null,
 
@@ -173,6 +182,17 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     markProjectOpened(id);
     await useWindowStore.getState().loadProjectCanvas(id);
   },
+
+  openSession: async (projectId, sessionId) => {
+    if (get().activeProjectId !== projectId) {
+      await get().switchProject(projectId);
+    }
+    set({ pendingOpenSession: { projectId, sessionId } });
+  },
+
+  clearPendingOpenSession: () => set({ pendingOpenSession: null }),
+
+  setActiveSession: (value) => set({ activeSession: value }),
 
   toggleLastProject: async () => {
     const { activeProjectId, previousProjectId, projects } = get();
