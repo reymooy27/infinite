@@ -1,0 +1,45 @@
+import { normalizeCodexEvent } from "../../routes/codex.js";
+import type { HarnessAdapter, RunHarnessOptions } from "./adapter.js";
+import { execHarness } from "./exec.js";
+
+function buildArgs(opts: RunHarnessOptions): string[] {
+  const sandbox = opts.mode === "plan" ? "read-only" : "workspace-write";
+  const approval = opts.mode === "plan" ? "on-request" : "never";
+  if (opts.resume) {
+    const args = ["exec", "resume", opts.resume, opts.prompt, "--json"];
+    args.push("-c", `sandbox_mode=${sandbox}`);
+    args.push("-c", `approval_policy=${approval}`);
+    if (opts.model) args.push("-c", `model=${opts.model}`);
+    return args;
+  }
+  const args = ["exec", opts.prompt, "--json", "--skip-git-repo-check", "--sandbox", sandbox];
+  args.push("-c", `approval_policy=${approval}`);
+  if (opts.model) args.push("-c", `model=${opts.model}`);
+  return args;
+}
+
+export const codexAdapter: HarnessAdapter = {
+  id: "codex",
+  buildArgs: (opts) => buildArgs(opts),
+  run: async (opts) => {
+    let threadId = opts.resume ?? "";
+    return execHarness({
+      bin: "codex",
+      args: buildArgs(opts),
+      directory: opts.directory,
+      signal: opts.signal,
+      interactive: false,
+      onLine: (line) => {
+        try {
+          const event = normalizeCodexEvent(JSON.parse(line), threadId);
+          if (!event) return;
+          if (event.type === "session") threadId = event.sessionId;
+          opts.onEvent(event);
+        } catch {
+          /* not JSON */
+        }
+      },
+      onError: (message) => opts.onEvent({ type: "error", message }),
+    });
+  },
+};
