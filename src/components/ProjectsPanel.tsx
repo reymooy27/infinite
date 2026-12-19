@@ -50,6 +50,7 @@ export default function ProjectsPanel() {
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
 
   const [browserOpen, setBrowserOpen] = useState(false);
   const [browserTarget, setBrowserTarget] = useState<PickerTarget>("new");
@@ -260,13 +261,24 @@ export default function ProjectsPanel() {
   const availableDirectories = browserEntries.filter((entry) => entry.isDirectory);
   const hasConnections = connections.length > 0;
 
+  const normalizedSearch = search.trim().toLowerCase();
+  const filteredProjects = useMemo(() => {
+    if (!normalizedSearch) return projects;
+    return projects.filter((project) => {
+      const conn = connections.find((c) => c.id === project.connectionId);
+      return `${project.name} ${project.directory ?? ""} ${conn?.name ?? ""} ${conn?.host ?? ""}`
+        .toLowerCase()
+        .includes(normalizedSearch);
+    });
+  }, [connections, normalizedSearch, projects]);
+
   const rows = useMemo(() => {
     const seen = new Set<string>();
     const out: Array<
       | { kind: "header"; key: string; connectionId: number | null }
       | { kind: "project"; key: string; project: (typeof projects)[number] }
     > = [];
-    for (const project of projects) {
+    for (const project of filteredProjects) {
       const connectionId = project.connectionId ?? null;
       const groupKey = connectionId === null ? "none" : String(connectionId);
       if (!seen.has(groupKey)) {
@@ -276,7 +288,7 @@ export default function ProjectsPanel() {
       out.push({ kind: "project", key: project.id, project });
     }
     return out;
-  }, [projects]);
+  }, [filteredProjects, projects]);
 
   return (
     <div className="p-2.5 flex flex-col gap-2">
@@ -515,9 +527,48 @@ export default function ProjectsPanel() {
         </button>
       )}
 
+      <div className="relative">
+        <svg
+          className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-neutral-500"
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <circle cx="11" cy="11" r="8" />
+          <path d="M21 21l-4.35-4.35" />
+        </svg>
+        <input
+          type="text"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search projects…"
+          className="w-full rounded-md border border-neutral-700 bg-neutral-950 py-1.5 pl-7 pr-7 text-[12px] text-neutral-100 placeholder-neutral-500 outline-none focus:border-blue-500"
+        />
+        {search && (
+          <button
+            type="button"
+            onClick={() => setSearch("")}
+            title="Clear search"
+            className="absolute right-1.5 top-1/2 flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200 cursor-pointer"
+          >
+            ×
+          </button>
+        )}
+      </div>
+
       <div className="space-y-1">
         {loading && projects.length === 0 && (
           <p className="px-1 py-2 text-[12px] text-neutral-500">Loading…</p>
+        )}
+        {!loading && projects.length > 0 && filteredProjects.length === 0 && (
+          <p className="px-1 py-2 text-[12px] text-neutral-500">
+            No matching projects
+          </p>
         )}
         {rows.map((row) => {
           if (row.kind === "header") {

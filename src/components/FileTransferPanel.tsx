@@ -123,9 +123,9 @@ export default function FileTransferPanel({
   }, [connection, connectKey]);
 
   const browserWsUrl = useMemo(() => {
-    if (!connection || isUpload) return null;
+    if (!connection) return null;
     return buildWsUrl("/ws/sftp", { connectionId: connection.id, b: browserSessionKey });
-  }, [browserSessionKey, connection, isUpload]);
+  }, [browserSessionKey, connection]);
 
   const startNextUpload = useCallback((ws: WebSocket) => {
     const nextFile = pendingUploadsRef.current.shift();
@@ -391,12 +391,17 @@ export default function FileTransferPanel({
       try {
         const msg = JSON.parse(e.data);
         if (msg.type === "connected") {
-          requestBrowserDirectory(browserRequestedPathRef.current, ws);
+          const initialPath = isUpload
+            ? uploadPathRef.current.trim() || "."
+            : browserRequestedPathRef.current;
+          requestBrowserDirectory(initialPath, ws);
         } else if (msg.type === "list_response") {
-          setBrowserCurrentPath(msg.currentPath || browserRequestedPathRef.current);
-          setBrowserPathInput(msg.currentPath || browserRequestedPathRef.current);
+          const resolvedPath = msg.currentPath || browserRequestedPathRef.current;
+          setBrowserCurrentPath(resolvedPath);
+          setBrowserPathInput(resolvedPath);
           setBrowserParentPath(msg.parentPath || null);
           setBrowserEntries(Array.isArray(msg.entries) ? msg.entries : []);
+          if (isUpload) setUploadPath(resolvedPath);
           setBrowserLoading(false);
           setBrowserError("");
         } else if (msg.type === "list_error") {
@@ -427,7 +432,7 @@ export default function FileTransferPanel({
         browserWsRef.current = null;
       }
     };
-  }, [browserWsUrl, requestBrowserDirectory]);
+  }, [browserWsUrl, isUpload, requestBrowserDirectory]);
 
   const applyUploadSelection = useCallback((nextFiles: UploadSelection[]) => {
     setSelectedFiles(nextFiles);
@@ -440,7 +445,7 @@ export default function FileTransferPanel({
       applyUploadSelection(files.map((file) => ({
         file,
         displayPath: file.name,
-        treatDestAsDirectory: files.length > 1,
+        treatDestAsDirectory: true,
       })));
     }
     e.target.value = "";
@@ -520,6 +525,7 @@ export default function FileTransferPanel({
     ? selectedFiles.slice(0, 3).map((item) => item.displayPath).join(", ")
     : "";
   const downloadTargets = parseRemotePaths(downloadPath);
+  const uploadFolders = browserEntries.filter((entry) => entry.isDirectory);
   const folderPickerProps: DirectoryInputProps = {
     webkitdirectory: "",
     directory: "",
@@ -618,14 +624,70 @@ export default function FileTransferPanel({
             <label className="text-[10px] text-neutral-500 font-medium uppercase tracking-wider mb-1.5 block">
               Destination directory
             </label>
-            <input
-              type="text"
-              value={uploadPath}
-              onChange={(e) => setUploadPath(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") handleStart(); }}
-              placeholder="./"
-              className="w-full px-2.5 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-xs text-white placeholder-neutral-600 focus:outline-none focus:border-neutral-500 transition-colors"
-            />
+            <div className="flex gap-2">
+              <button
+                onClick={() => browserParentPath && requestBrowserDirectory(browserParentPath)}
+                disabled={!browserParentPath || browserLoading}
+                className="px-2 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-neutral-300 disabled:text-neutral-600 disabled:border-neutral-800 cursor-pointer disabled:cursor-not-allowed"
+                title="Go up"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <input
+                type="text"
+                value={uploadPath}
+                onChange={(e) => setUploadPath(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") requestBrowserDirectory(uploadPath); }}
+                placeholder="./"
+                className="flex-1 min-w-0 px-2.5 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-xs text-white placeholder-neutral-600 focus:outline-none focus:border-neutral-500 transition-colors"
+              />
+              <button
+                onClick={() => requestBrowserDirectory(uploadPath)}
+                disabled={browserLoading}
+                className="px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-xs text-neutral-300 hover:border-neutral-500 transition-colors cursor-pointer disabled:cursor-not-allowed"
+              >
+                Go
+              </button>
+              <button
+                onClick={() => requestBrowserDirectory(browserCurrentPath || uploadPath)}
+                disabled={browserLoading}
+                className="px-2 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-neutral-300 hover:border-neutral-500 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                title="Refresh"
+              >
+                <RefreshCw size={14} />
+              </button>
+            </div>
+            <div className="mt-2 h-40 overflow-auto rounded-lg border border-neutral-800 bg-neutral-950">
+              {browserLoading ? (
+                <div className="h-full flex items-center justify-center text-xs text-neutral-500">
+                  Loading folders...
+                </div>
+              ) : browserError ? (
+                <div className="h-full flex items-center justify-center px-4 text-center text-xs text-red-400">
+                  {browserError}
+                </div>
+              ) : uploadFolders.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-xs text-neutral-500">
+                  No subfolders
+                </div>
+              ) : (
+                <div className="divide-y divide-neutral-800">
+                  {uploadFolders.map((entry) => (
+                    <button
+                      key={entry.path}
+                      onClick={() => requestBrowserDirectory(entry.path)}
+                      className="w-full flex items-center gap-2 px-2 py-2 text-left text-xs text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                    >
+                      <Folder size={14} className="text-amber-300 shrink-0" />
+                      <span className="truncate">{entry.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <p className="mt-1.5 text-[10px] text-neutral-500">
+              Open a folder to set it as the upload destination.
+            </p>
           </div>
         )}
 
