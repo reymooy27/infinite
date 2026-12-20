@@ -333,7 +333,7 @@ export default function AgentChat({
       if (data === "[DONE]") {
         es.close();
         if (harnessEventsRef.current === es) harnessEventsRef.current = null;
-        setHarnessBusy(false);
+        if (activeThreadIdRef.current === threadId) setHarnessBusy(false);
         const pid = projectIdRef.current;
         if (pid) {
           void fetchThreads(pid);
@@ -354,6 +354,7 @@ export default function AgentChat({
       } catch {
         return;
       }
+      if (activeThreadIdRef.current !== threadId) return;
       if (event.type === "permission") {
         pushPermission({
           requestID: event.requestID,
@@ -374,7 +375,7 @@ export default function AgentChat({
     es.onerror = () => {
       es.close();
       if (harnessEventsRef.current === es) harnessEventsRef.current = null;
-      setHarnessBusy(false);
+      if (activeThreadIdRef.current === threadId) setHarnessBusy(false);
     };
   };
   const [question, setQuestion] = useState<OcQuestion | null>(null);
@@ -1056,7 +1057,10 @@ export default function AgentChat({
   useEffect(() => {
     if (!fixedProjectId || lastFixedRef.current === fixedProjectId) return;
     lastFixedRef.current = fixedProjectId;
+    harnessAbortRef.current?.abort();
+    harnessAbortRef.current = null;
     closeHarnessEvents();
+    activeThreadIdRef.current = null;
     setProjectId(fixedProjectId);
     setActiveSessionId(null);
     activeSessionIdRef.current = null;
@@ -1552,13 +1556,17 @@ export default function AgentChat({
   const ensureHarnessThread = async (): Promise<AgentThread | null> => {
     if (!projectId) return null;
     const existing = activeThreadId ? threads.find((t) => t.id === activeThreadId) : undefined;
-    if (existing && existing.harnessId === harness) return existing;
+    if (existing && existing.harnessId === harness) {
+      activeThreadIdRef.current = existing.id;
+      return existing;
+    }
     try {
       const created = await threadsApi.create(projectId, {
         harnessId: harness,
         modelLabel: selectedModel?.label ?? null,
       });
       setThreads((prev) => [created, ...prev]);
+      activeThreadIdRef.current = created.id;
       setActiveThreadId(created.id);
       return created;
     } catch (err) {
@@ -1575,25 +1583,28 @@ export default function AgentChat({
     setNotice(null);
     const thread = await ensureHarnessThread();
     if (!thread) return;
+    const threadId = thread.id;
     harnessSeqRef.current = 0;
     const userId = `harness-user-${Date.now()}`;
     const outgoingFiles = files.map((f) => ({ name: f.name, mime: f.mime, dataUrl: f.dataUrl }));
-    setMessages((prev) => [
-      ...prev,
-      {
-        info: { id: userId, role: "user", time: { created: Date.now() } },
-        parts: [
-          ...outgoingFiles.map((f, i) => ({
-            id: `${userId}-f${i}`,
-            type: "file",
-            mime: f.mime,
-            filename: f.name,
-            url: f.dataUrl,
-          })),
-          { id: `${userId}-text`, type: "text", text: prompt },
-        ],
-      },
-    ]);
+    if (activeThreadIdRef.current === threadId) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          info: { id: userId, role: "user", time: { created: Date.now() } },
+          parts: [
+            ...outgoingFiles.map((f, i) => ({
+              id: `${userId}-f${i}`,
+              type: "file",
+              mime: f.mime,
+              filename: f.name,
+              url: f.dataUrl,
+            })),
+            { id: `${userId}-text`, type: "text", text: prompt },
+          ],
+        },
+      ]);
+    }
     setFiles([]);
     setHarnessBusy(true);
     const model =
@@ -1643,6 +1654,7 @@ export default function AgentChat({
           } catch {
             continue;
           }
+          if (activeThreadIdRef.current !== threadId) continue;
           if (event.type === "question") {
             harnessQuestionRef.current = event.question;
             setQuestion(event.question);
@@ -1665,18 +1677,23 @@ export default function AgentChat({
       }
       if (selectedModel) setHarnessModel(harness, selectedModel.label);
     } catch (err) {
-      if (!(err instanceof DOMException && err.name === "AbortError")) {
+      if (
+        !(err instanceof DOMException && err.name === "AbortError") &&
+        activeThreadIdRef.current === threadId
+      ) {
         setError(err instanceof Error ? err.message : String(err));
       }
     } finally {
-      harnessAbortRef.current = null;
-      setHarnessBusy(false);
+      if (harnessAbortRef.current === ctrl) harnessAbortRef.current = null;
+      if (activeThreadIdRef.current === threadId) setHarnessBusy(false);
       void fetchThreads(projectId);
     }
   };
 
   const openThread = async (thread: AgentThread) => {
     setShowSessionPicker(false);
+    harnessAbortRef.current?.abort();
+    harnessAbortRef.current = null;
     closeHarnessEvents();
     setActiveThreadId(thread.id);
     activeThreadIdRef.current = thread.id;
@@ -1713,18 +1730,24 @@ export default function AgentChat({
     setLoadingHistory(true);
     try {
       const fresh = await threadsApi.get(thread.id).catch(() => thread);
-      setMessages(await threadsApi.messages(thread.id));
+      const loaded = await threadsApi.messages(thread.id);
+      if (activeThreadIdRef.current !== thread.id) return;
+      setMessages(loaded);
       if (fresh.status === "running") subscribeThreadEvents(thread.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load session");
+      if (activeThreadIdRef.current === thread.id) {
+        setError(err instanceof Error ? err.message : "Failed to load session");
+      }
     } finally {
-      setLoadingHistory(false);
+      if (activeThreadIdRef.current === thread.id) setLoadingHistory(false);
       stickRef.current = true;
     }
   };
 
   const newThread = async () => {
     if (!projectId) return;
+    harnessAbortRef.current?.abort();
+    harnessAbortRef.current = null;
     closeHarnessEvents();
     if (isOpencode) {
       newSession();
@@ -1768,7 +1791,12 @@ export default function AgentChat({
     }
     setThreads((prev) => prev.filter((t) => t.id !== id));
     if (activeThreadId === id) {
+      harnessAbortRef.current?.abort();
+      harnessAbortRef.current = null;
+      closeHarnessEvents();
+      activeThreadIdRef.current = null;
       setActiveThreadId(null);
+      setHarnessBusy(false);
       setMessages([]);
     }
   };

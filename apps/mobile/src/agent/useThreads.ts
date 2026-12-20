@@ -132,6 +132,7 @@ export function useThreads(projectId: string | null) {
     esRef.current = null;
     eventsRef.current?.close();
     eventsRef.current = null;
+    activeIdRef.current = null;
     setActiveId(null);
     setMessages([]);
     setBusy(false);
@@ -147,6 +148,7 @@ export function useThreads(projectId: string | null) {
     esRef.current = null;
     eventsRef.current?.close();
     eventsRef.current = null;
+    activeIdRef.current = null;
     setActiveId(null);
     setMessages([]);
     setBusy(false);
@@ -253,6 +255,7 @@ export function useThreads(projectId: string | null) {
       try {
         const thread = await threadsApi.create(projectId, { harnessId, modelLabel });
         setThreads((prev) => [thread, ...prev]);
+        activeIdRef.current = thread.id;
         setActiveId(thread.id);
         setMessages([]);
         setError(null);
@@ -271,6 +274,7 @@ export function useThreads(projectId: string | null) {
       if ((!prompt && attachments.length === 0) || busy) return;
       eventsRef.current?.close();
       eventsRef.current = null;
+      activeIdRef.current = threadId;
       setActiveId(threadId);
       setError(null);
       setBusy(true);
@@ -329,6 +333,7 @@ export function useThreads(projectId: string | null) {
         } catch {
           return;
         }
+        if (activeIdRef.current !== threadId) return;
         if (event.type === "permission") {
           pushPermission({
             requestID: event.requestID,
@@ -347,14 +352,16 @@ export function useThreads(projectId: string | null) {
       });
 
       es.addEventListener("error", (ev) => {
-        const message =
-          "message" in ev && ev.message ? String(ev.message) : "Connection error";
-        setError(message);
+        if (activeIdRef.current === threadId) {
+          const message =
+            "message" in ev && ev.message ? String(ev.message) : "Connection error";
+          setError(message);
+        }
         es.close();
       });
 
       es.addEventListener("close", () => {
-        setBusy(false);
+        if (activeIdRef.current === threadId) setBusy(false);
         if (esRef.current === es) esRef.current = null;
         void refresh();
       });
@@ -371,7 +378,13 @@ export function useThreads(projectId: string | null) {
       }
       setThreads((prev) => prev.filter((t) => t.id !== threadId));
       if (activeId === threadId) {
+        esRef.current?.close();
+        esRef.current = null;
+        eventsRef.current?.close();
+        eventsRef.current = null;
+        activeIdRef.current = null;
         setActiveId(null);
+        setBusy(false);
         setMessages([]);
       }
     },
