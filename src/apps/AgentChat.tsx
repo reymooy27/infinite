@@ -1409,12 +1409,11 @@ export default function AgentChat({
   }, [pendingOpenSession, projectId]);
 
   useEffect(() => {
+    const sessionId = activeThreadId ?? activeSessionId;
     useProjectStore.getState().setActiveSession(
-      activeSessionId && projectId
-        ? { projectId, sessionId: activeSessionId }
-        : null,
+      sessionId && projectId ? { projectId, sessionId } : null,
     );
-  }, [activeSessionId, projectId]);
+  }, [activeThreadId, activeSessionId, projectId]);
 
   const slashQuery = /^\/(\S*)$/.exec(input)?.[1];
   const modelQuery = /^\/model\s+(\S*)$/.exec(input)?.[1];
@@ -1743,6 +1742,26 @@ export default function AgentChat({
       stickRef.current = true;
     }
   };
+
+  const pendingOpenThread = useProjectStore((s) => s.pendingOpenThread);
+  useEffect(() => {
+    if (!pendingOpenThread || pendingOpenThread.projectId !== projectId) return;
+    const { threadId } = pendingOpenThread;
+    useProjectStore.getState().clearPendingOpenThread();
+    const existing = threads.find((t) => t.id === threadId);
+    if (existing) {
+      void openThread(existing);
+      return;
+    }
+    void threadsApi
+      .get(threadId)
+      .then((thread) => {
+        if (projectIdRef.current === pendingOpenThread.projectId) {
+          void openThread(thread);
+        }
+      })
+      .catch(() => {});
+  }, [pendingOpenThread, projectId, threads]);
 
   const newThread = async () => {
     if (!projectId) return;

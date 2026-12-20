@@ -4,6 +4,7 @@ import {
   HARNESS_CAPABILITIES,
   HARNESS_LABELS,
   HARNESS_STATIC_MODELS,
+  type AgentThread,
   type HarnessId,
   type HarnessModel,
 } from "@infinite/shared";
@@ -41,6 +42,7 @@ import { Screen } from "@/components/Screen";
 import { ProjectAvatar } from "@/components/ProjectAvatar";
 import { Spinner } from "@/components/Spinner";
 import { useAppStore } from "@/stores/useAppStore";
+import { threadsApi } from "@/api/endpoints";
 import { getPref, setPref } from "@/lib/prefs";
 import { theme } from "@/theme";
 
@@ -104,6 +106,8 @@ export default function AgentScreen() {
   const fetchProjects = useAppStore((s) => s.fetchProjects);
   const requestedSessionId = useAppStore((s) => s.requestedSessionId);
   const clearRequestedSession = useAppStore((s) => s.clearRequestedSession);
+  const requestedThreadId = useAppStore((s) => s.requestedThreadId);
+  const clearRequestedThread = useAppStore((s) => s.clearRequestedThread);
   const connectionId = project?.connectionId ?? activeConnectionId ?? null;
 
   useEffect(() => {
@@ -135,6 +139,31 @@ export default function AgentScreen() {
   const caps = HARNESS_CAPABILITIES[harness];
   const [harnessModel, setHarnessModelState] = useState<HarnessModel | null>(null);
   const threadsState = useThreads(activeProjectId);
+
+  const openThreadEntry = (thread: AgentThread) => {
+    if (thread.harnessId === "opencode" && thread.providerSessionId) {
+      setHarness("opencode");
+      setDraftHarness("opencode");
+      setDraftModel(null);
+      agent.selectSession(thread.providerSessionId);
+      return;
+    }
+    openingHarnessRef.current = thread.harnessId !== harness;
+    setHarness(thread.harnessId);
+    setDraftHarness(thread.harnessId);
+    setDraftModel(null);
+    const list = HARNESS_STATIC_MODELS[thread.harnessId];
+    const match = thread.modelLabel
+      ? list.find(
+          (m) =>
+            m.label === thread.modelLabel ||
+            m.modelID === thread.modelLabel ||
+            m.name === thread.modelLabel,
+        )
+      : undefined;
+    setHarnessModelState(match ?? list.find((m) => m.isDefault) ?? list[0] ?? null);
+    void threadsState.open(thread.id);
+  };
 
   useEffect(() => {
     if (!harnessReadyRef.current) return;
@@ -262,6 +291,28 @@ export default function AgentScreen() {
     agent.selectSession,
     clearRequestedSession,
   ]);
+
+  useEffect(() => {
+    if (!requestedThreadId) return;
+    const existing = threadsState.threads.find((t) => t.id === requestedThreadId);
+    if (existing) {
+      clearRequestedThread();
+      openThreadEntry(existing);
+      return;
+    }
+    threadsApi
+      .get(requestedThreadId)
+      .then((thread) => {
+        if (useAppStore.getState().requestedThreadId !== requestedThreadId) return;
+        clearRequestedThread();
+        openThreadEntry(thread);
+      })
+      .catch(() => {
+        if (useAppStore.getState().requestedThreadId === requestedThreadId) {
+          clearRequestedThread();
+        }
+      });
+  }, [requestedThreadId, threadsState.threads]);
 
   useEffect(() => {
     if (!shownBusy) return;
@@ -714,28 +765,7 @@ export default function AgentScreen() {
             }
             return;
           }
-          if (thread.harnessId === "opencode" && thread.providerSessionId) {
-            setHarness("opencode");
-            setDraftHarness("opencode");
-            setDraftModel(null);
-            agent.selectSession(thread.providerSessionId);
-            return;
-          }
-          openingHarnessRef.current = thread.harnessId !== harness;
-          setHarness(thread.harnessId);
-          setDraftHarness(thread.harnessId);
-          setDraftModel(null);
-          const list = HARNESS_STATIC_MODELS[thread.harnessId];
-          const match = thread.modelLabel
-            ? list.find(
-                (m) =>
-                  m.label === thread.modelLabel ||
-                  m.modelID === thread.modelLabel ||
-                  m.name === thread.modelLabel,
-              )
-            : undefined;
-          setHarnessModelState(match ?? list.find((m) => m.isDefault) ?? list[0] ?? null);
-          void threadsState.open(thread.id);
+          openThreadEntry(thread);
         }}
         onNew={() => {
           setSheetOpen(false);

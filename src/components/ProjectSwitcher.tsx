@@ -10,6 +10,7 @@ import {
   markBusySince,
   clearBusySince,
 } from "@/lib/busySince";
+import { HARNESS_LABELS, type AgentThread } from "@infinite/shared";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useActivityStore, anyTerminalBusy } from "@/stores/useActivityStore";
@@ -32,24 +33,16 @@ const SIDEBAR_SECTIONS = [
 
 const OC_POLL_MS = 5000;
 
-interface OcSession {
-  id: string;
-  title?: string;
-  time?: { created?: number; updated?: number };
-  parentID?: string | null;
-  running?: boolean;
-}
-
 interface SessionEntry {
   project: Project;
-  session: OcSession;
+  thread: AgentThread;
   machine: string;
 }
 
-const sessionCache = new Map<string, OcSession[]>();
+const threadCache = new Map<string, AgentThread[]>();
 
-function cachedSessions(): Record<string, OcSession[]> {
-  return Object.fromEntries(sessionCache);
+function cachedThreads(): Record<string, AgentThread[]> {
+  return Object.fromEntries(threadCache);
 }
 
 type ProjectSwitcherUsageStats = {
@@ -154,7 +147,8 @@ export default function ProjectSwitcher({
     useState<ProjectSwitcherUsageStats | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState("");
-  const [ocSessions, setOcSessions] = useState<Record<string, OcSession[]>>(cachedSessions);
+  const [threadsByProject, setThreadsByProject] =
+    useState<Record<string, AgentThread[]>>(cachedThreads);
   const [ocBusy, setOcBusy] = useState<Record<string, Record<string, boolean>>>({});
   const [search, setSearch] = useState("");
   const [now, setNow] = useState(() => Date.now());
@@ -267,8 +261,8 @@ export default function ProjectSwitcher({
     };
   }, [isOpen, loadUsage]);
 
-  // Poll opencode status/sessions per project while the panel is open.
-  // /status tells if serve runs; only then /proxy/session/status reports busy sessions.
+  // Poll threads (all harnesses) per project while the panel is open, plus
+  // opencode session status so running opencode threads show elapsed time.
   useEffect(() => {
     if (!isOpen || projects.length === 0) return;
 
@@ -283,46 +277,32 @@ export default function ProjectSwitcher({
 
     const poll = async () => {
       const nextBusy: Record<string, Record<string, boolean>> = {};
-      const nextSessions: Record<string, OcSession[]> = {};
+      const nextThreads: Record<string, AgentThread[]> = {};
       await Promise.all(
         projects.map(async (project) => {
           const pid = encodeURIComponent(project.id);
           try {
+            const threads = await fetchJson(`/api/projects/${pid}/threads`);
+            if (Array.isArray(threads)) nextThreads[project.id] = threads;
+          } catch {
+          }
+          try {
             const st = await fetchJson(`/api/opencode/${pid}/status`);
-            if (!st?.running) {
-              const data = await fetchJson(
-                `/api/opencode/${pid}/history/sessions?limit=50&excludeSubagents=1`,
-              ).catch(() => ({ sessions: [] }));
-              nextSessions[project.id] = Array.isArray(data?.sessions)
-                ? data.sessions.map((s: Record<string, unknown>) => ({
-                    id: String(s.id),
-                    title: typeof s.title === "string" ? s.title : undefined,
-                    time: {
-                      created: typeof s.created === "number" ? s.created : undefined,
-                      updated: typeof s.updated === "number" ? s.updated : undefined,
-                    },
-                  }))
-                : [];
-              return;
-            }
-            const [status, list] = await Promise.all([
-              fetchJson(`/api/opencode/${pid}/proxy/session/status`),
-              fetchJson(`/api/opencode/${pid}/proxy/session`),
-            ]);
+            if (!st?.running) return;
+            const status = await fetchJson(
+              `/api/opencode/${pid}/proxy/session/status`,
+            );
             const busy: Record<string, boolean> = {};
             for (const [sid, entry] of Object.entries(status ?? {})) {
               const type = (entry as { type?: string })?.type;
               if (type && type !== "idle") busy[sid] = true;
             }
             nextBusy[project.id] = busy;
-            for (const sid of Object.keys(busy)) markBusySince(sid);
-            if (Array.isArray(list)) {
-              for (const s of list) {
-                if (!busy[s.id]) clearBusySince(s.id);
-              }
-              nextSessions[project.id] = (list as OcSession[]).filter(
-                (s) => !s.parentID,
-              );
+            const list = nextThreads[project.id] ?? [];
+            for (const t of list) {
+              if (t.harnessId !== "opencode" || !t.providerSessionId) continue;
+              if (busy[t.providerSessionId]) markBusySince(t.providerSessionId);
+              else clearBusySince(t.providerSessionId);
             }
           } catch {
           }
@@ -331,13 +311,13 @@ export default function ProjectSwitcher({
       if (!controller.signal.aborted) {
         setOcBusy(nextBusy);
         for (const project of projects) {
-          const fresh = nextSessions[project.id];
-          if (fresh) sessionCache.set(project.id, fresh);
+          const fresh = nextThreads[project.id];
+          if (fresh) threadCache.set(project.id, fresh);
         }
-        setOcSessions((prev) => {
+        setThreadsByProject((prev) => {
           const next = { ...prev };
           for (const project of projects) {
-            const fresh = nextSessions[project.id];
+            const fresh = nextThreads[project.id];
             if (fresh) next[project.id] = fresh;
           }
           return next;
@@ -364,32 +344,40 @@ export default function ProjectSwitcher({
 
   const sessionEntries: SessionEntry[] = [];
   for (const project of projects) {
-    const sessions = ocSessions[project.id];
-    if (!sessions) continue;
-    for (const session of sessions) {
+    const threads = threadsByProject[project.id];
+    if (!threads) continue;
+    for (const thread of threads) {
       sessionEntries.push({
         project,
-        session,
+        thread,
         machine: machineName(project.connectionId),
       });
     }
   }
-  const activeKey = activeSession
-    ? `${activeSession.projectId}:${activeSession.sessionId}`
-    : null;
+  const isActiveEntry = (entry: SessionEntry) =>
+    !!activeSession &&
+    activeSession.projectId === entry.project.id &&
+    (activeSession.sessionId === entry.thread.id ||
+      (entry.thread.harnessId === "opencode" &&
+        entry.thread.providerSessionId === activeSession.sessionId));
+  const threadBusy = (projectId: string, thread: AgentThread) =>
+    thread.status === "running" ||
+    (thread.harnessId === "opencode" &&
+      !!thread.providerSessionId &&
+      !!ocBusy[projectId]?.[thread.providerSessionId]);
   sessionEntries.sort((a, b) => {
-    const aActive = `${a.project.id}:${a.session.id}` === activeKey;
-    const bActive = `${b.project.id}:${b.session.id}` === activeKey;
+    const aActive = isActiveEntry(a);
+    const bActive = isActiveEntry(b);
     if (aActive !== bActive) return aActive ? -1 : 1;
-    return (b.session.time?.updated ?? 0) - (a.session.time?.updated ?? 0);
+    return Date.parse(b.thread.updatedAt) - Date.parse(a.thread.updatedAt);
   });
   const sessionsReady = projects.every(
-    (project) => ocSessions[project.id] !== undefined,
+    (project) => threadsByProject[project.id] !== undefined,
   );
   const normalizedSearch = search.trim().toLowerCase();
   const filteredEntries = normalizedSearch
-    ? sessionEntries.filter(({ project, session, machine }) =>
-        `${session.title ?? ""} ${project.name} ${machine}`
+    ? sessionEntries.filter(({ project, thread, machine }) =>
+        `${thread.title} ${HARNESS_LABELS[thread.harnessId]} ${project.name} ${machine}`
           .toLowerCase()
           .includes(normalizedSearch),
       )
@@ -401,7 +389,7 @@ export default function ProjectSwitcher({
       setSwitching(entry.project.id);
       await useProjectStore
         .getState()
-        .openSession(entry.project.id, entry.session.id);
+        .openThread(entry.project.id, entry.thread.id);
       setSwitching(null);
       onOpenChange(false);
     },
@@ -458,13 +446,18 @@ export default function ProjectSwitcher({
     `${base} ${focusedIdx === index ? "bg-neutral-800 text-neutral-100" : ""}`;
 
   const renderSessionCard = (entry: SessionEntry, index: number) => {
-    const { project, session, machine } = entry;
-    const busyMap = ocBusy[project.id] ?? {};
-    const running = !!busyMap[session.id];
-    const since = busySince[session.id];
-    const selected = `${project.id}:${session.id}` === activeKey;
+    const { project, thread, machine } = entry;
+    const running = threadBusy(project.id, thread);
+    const busyKey =
+      thread.harnessId === "opencode" && thread.providerSessionId
+        ? thread.providerSessionId
+        : thread.id;
+    const since =
+      busySince[busyKey] ??
+      (running ? Date.parse(thread.updatedAt) : undefined);
+    const selected = isActiveEntry(entry);
     return (
-      <div key={`${project.id}:${session.id}`} className="px-2 pb-1.5">
+      <div key={`${project.id}:${thread.id}`} className="px-2 pb-1.5">
         <button
           role="option"
           aria-selected={selected}
@@ -486,15 +479,18 @@ export default function ProjectSwitcher({
             <div className="flex items-center gap-1.5">
               {running && <Spinner />}
               <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-neutral-100">
-                {session.title || "Untitled"}
+                {thread.title || "Untitled"}
               </span>
               <span className="shrink-0 text-[10px] text-neutral-600 whitespace-nowrap">
                 {running
                   ? formatElapsed(now - (since ?? now))
-                  : formatSessionTime(session.time?.updated)}
+                  : formatSessionTime(Date.parse(thread.updatedAt))}
               </span>
             </div>
             <div className="mt-0.5 flex items-center gap-1 text-[10px] text-neutral-500">
+              <span className="shrink-0 rounded bg-neutral-800 px-1 py-px uppercase tracking-wide text-neutral-400">
+                {HARNESS_LABELS[thread.harnessId]}
+              </span>
               <span className="min-w-0 truncate">{project.name}</span>
               <span className="shrink-0 text-neutral-700">·</span>
               <span className="min-w-0 truncate">{machine}</span>

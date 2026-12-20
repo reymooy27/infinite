@@ -30,6 +30,7 @@ interface ProjectState {
   activeProjectId: string | null;
   previousProjectId: string | null;
   pendingOpenSession: { projectId: string; sessionId: string } | null;
+  pendingOpenThread: { projectId: string; threadId: string } | null;
   activeSession: { projectId: string; sessionId: string } | null;
   loading: boolean;
   error: string | null;
@@ -50,6 +51,8 @@ interface ProjectState {
   switchProject: (id: string) => Promise<void>;
   openSession: (projectId: string, sessionId: string) => Promise<void>;
   clearPendingOpenSession: () => void;
+  openThread: (projectId: string, threadId: string) => Promise<void>;
+  clearPendingOpenThread: () => void;
   setActiveSession: (
     value: { projectId: string; sessionId: string } | null,
   ) => void;
@@ -62,6 +65,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   activeProjectId: null,
   previousProjectId: readPreviousProjectId(),
   pendingOpenSession: null,
+  pendingOpenThread: null,
   activeSession: null,
   loading: false,
   error: null,
@@ -191,6 +195,15 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   },
 
   clearPendingOpenSession: () => set({ pendingOpenSession: null }),
+
+  openThread: async (projectId, threadId) => {
+    if (get().activeProjectId !== projectId) {
+      await get().switchProject(projectId);
+    }
+    set({ pendingOpenThread: { projectId, threadId } });
+  },
+
+  clearPendingOpenThread: () => set({ pendingOpenThread: null }),
 
   setActiveSession: (value) => set({ activeSession: value }),
 

@@ -7,10 +7,11 @@ import { Text } from "@/components/Text";
 import { ProjectAvatar } from "@/components/ProjectAvatar";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { formatElapsed, relTime, type OcSession } from "@/agent/opencode";
+import { formatElapsed, relTime } from "@/agent/opencode";
 import { clearBusySince, markBusySince, useBusySince } from "@/agent/busySince";
 import { useAttention } from "@/agent/attention";
-import { opencodeApi } from "@/api/endpoints";
+import { opencodeApi, threadsApi } from "@/api/endpoints";
+import { HARNESS_LABELS, type AgentThread } from "@infinite/shared";
 import { getApiBase } from "@/config";
 import { Spinner } from "@/components/Spinner";
 import { useAppStore } from "@/stores/useAppStore";
@@ -150,7 +151,7 @@ function ProjectsSection({
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const recentProjectIds = useAppStore((s) => s.recentProjectIds);
   const setActiveProject = useAppStore((s) => s.setActiveProject);
-  const requestSession = useAppStore((s) => s.requestSession);
+  const requestThread = useAppStore((s) => s.requestThread);
   const router = useRouter();
 
   const ordered = useMemo(() => {
@@ -191,9 +192,9 @@ function ProjectsSection({
     onClose();
   };
 
-  const openSession = (projectId: string, sessionId: string) => {
+  const openThread = (projectId: string, threadId: string) => {
     if (projectId !== activeProjectId) setActiveProject(projectId);
-    requestSession(sessionId);
+    requestThread(threadId);
     onClose();
     router.navigate("/" as Href);
   };
@@ -250,7 +251,7 @@ function ProjectsSection({
                       project={p}
                       active={p.id === activeProjectId}
                       onOpenProject={() => openProject(p.id)}
-                      onOpenSession={(sessionId) => openSession(p.id, sessionId)}
+                      onOpenThread={(threadId) => openThread(p.id, threadId)}
                     />
                   ))}
                 </View>
@@ -263,22 +264,29 @@ function ProjectsSection({
   );
 }
 
-const sessionCache = new Map<string, OcSession[]>();
+const threadCache = new Map<string, AgentThread[]>();
+
+function threadBusyKey(t: AgentThread): string {
+  return t.harnessId === "opencode" && t.providerSessionId
+    ? t.providerSessionId
+    : t.id;
+}
 
 function ProjectRow({
   project,
   active,
   onOpenProject,
-  onOpenSession,
+  onOpenThread,
 }: {
   project: { id: string; name: string; directory?: string | null };
   active: boolean;
   onOpenProject: () => void;
-  onOpenSession: (sessionId: string) => void;
+  onOpenThread: (threadId: string) => void;
 }) {
-  const [sessions, setSessions] = useState<OcSession[] | null>(
-    () => sessionCache.get(project.id) ?? null,
+  const [threads, setThreads] = useState<AgentThread[] | null>(
+    () => threadCache.get(project.id) ?? null,
   );
+  const [ocBusy, setOcBusy] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(0);
   const busySince = useBusySince();
   const attention = useAttention();
@@ -287,16 +295,16 @@ function ProjectRow({
   useEffect(() => {
     let live = true;
     const load = () => {
-      opencodeApi
-        .sessions(project.id)
+      threadsApi
+        .list(project.id)
         .then((data) => {
           if (!live) return;
           const list = Array.isArray(data) ? data : [];
-          sessionCache.set(project.id, list);
-          setSessions(list);
+          threadCache.set(project.id, list);
+          setThreads(list);
         })
         .catch(() => {
-          if (live) setSessions((prev) => prev ?? []);
+          if (live) setThreads((prev) => prev ?? []);
         });
     };
     load();
@@ -320,6 +328,7 @@ function ProjectRow({
         for (const sid of busy) markBusySince(sid);
         for (const sid of busyRef.current) if (!busy.has(sid)) clearBusySince(sid);
         busyRef.current = busy;
+        setOcBusy(busy);
       } catch {
         /* best-effort */
       }
@@ -332,18 +341,30 @@ function ProjectRow({
     };
   }, [project.id]);
 
-  const visibleSessions = useMemo(() => {
-    const byUpdated = (a: OcSession, b: OcSession) =>
-      (b.time?.updated ?? b.time?.created ?? 0) -
-      (a.time?.updated ?? a.time?.created ?? 0);
-    const list = sessions ?? [];
-    const running = list.filter((s) => busySince[s.id] != null).sort(byUpdated);
-    if (running.length > 0) return running;
-    const latest = [...list].sort(byUpdated)[0];
-    return latest ? [latest] : [];
-  }, [sessions, busySince]);
+  useEffect(() => {
+    if (!threads) return;
+    for (const t of threads) {
+      if (t.harnessId === "opencode") continue;
+      if (t.status === "running") markBusySince(t.id);
+      else clearBusySince(t.id);
+    }
+  }, [threads]);
 
-  const anyBusy = visibleSessions.some((s) => busySince[s.id] != null);
+  const isBusy = (t: AgentThread) =>
+    t.status === "running" ||
+    (t.harnessId === "opencode" &&
+      !!t.providerSessionId &&
+      ocBusy.has(t.providerSessionId)) ||
+    busySince[threadBusyKey(t)] != null;
+
+  const sortedThreads = useMemo(() => {
+    const list = threads ?? [];
+    return [...list].sort(
+      (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+    );
+  }, [threads]);
+
+  const anyBusy = sortedThreads.some(isBusy);
   useEffect(() => {
     if (!anyBusy) return;
     setNow(Date.now());
@@ -387,7 +408,7 @@ function ProjectRow({
         ) : null}
       </Pressable>
 
-      {sessions === null ? (
+      {threads === null ? (
         <View style={styles.sessionList}>
           <ActivityIndicator
             size="small"
@@ -395,17 +416,19 @@ function ProjectRow({
             style={styles.sessionLoading}
           />
         </View>
-      ) : visibleSessions.length > 0 ? (
+      ) : sortedThreads.length > 0 ? (
         <View style={styles.sessionList}>
-          {visibleSessions.map((s) => {
-            const since = busySince[s.id];
-            const att = attention[`${project.id}:${s.id}`];
+          {sortedThreads.map((t) => {
+            const key = threadBusyKey(t);
+            const since = busySince[key];
+            const running = isBusy(t);
+            const att = attention[`${project.id}:${key}`];
             return (
               <Pressable
-                key={s.id}
-                onPress={() => onOpenSession(s.id)}
+                key={t.id}
+                onPress={() => onOpenThread(t.id)}
                 accessibilityRole="button"
-                accessibilityLabel={s.title || "Session"}
+                accessibilityLabel={t.title || "Session"}
                 style={({ pressed }) => [styles.sessionRow, pressed && styles.rowPressed]}
               >
                 {att ? (
@@ -414,21 +437,24 @@ function ProjectRow({
                     size={13}
                     color={theme.warn}
                   />
-                ) : since != null ? (
+                ) : running ? (
                   <Spinner size={12} color={theme.accent} />
                 ) : (
                   <View style={styles.sessionDot} />
                 )}
                 <Text numberOfLines={1} style={styles.sessionTitle}>
-                  {s.title || "Untitled"}
+                  {t.title || "Untitled"}
                 </Text>
-                {since != null ? (
+                <Text style={styles.sessionHarness}>
+                  {HARNESS_LABELS[t.harnessId]}
+                </Text>
+                {since != null && running ? (
                   <Text style={styles.sessionElapsed}>
                     {formatElapsed(now - since)}
                   </Text>
                 ) : (
                   <Text style={styles.sessionTime}>
-                    {relTime(s.time?.updated ?? s.time?.created)}
+                    {relTime(Date.parse(t.updatedAt))}
                   </Text>
                 )}
               </Pressable>
@@ -642,6 +668,13 @@ const styles = StyleSheet.create({
     backgroundColor: theme.border,
   },
   sessionTitle: { color: theme.fg, fontSize: 12, flex: 1 },
+  sessionHarness: {
+    color: theme.fgDim,
+    fontSize: 9,
+    fontWeight: "700",
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
+  },
   sessionTime: { color: theme.fgDim, fontSize: 10 },
   sessionElapsed: {
     color: theme.accent,
