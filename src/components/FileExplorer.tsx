@@ -344,9 +344,11 @@ export default function FileExplorer({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<FileEntry[] | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
-  const [treeCollapsed, setTreeCollapsed] = useState(() =>
-    typeof window !== "undefined" && window.innerWidth < 768,
-  );
+  const [treeCollapsed, setTreeCollapsed] = useState(() => {
+    if (typeof window === "undefined" || window.innerWidth >= 768) return false;
+    const s = projectId ? loadState(projectId) : null;
+    return Boolean(s?.openFile);
+  });
   const filterTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -538,6 +540,7 @@ export default function FileExplorer({
     setEditContent(null);
     setDiffMode(false);
     setHeadContent(null);
+    setTreeCollapsed(false);
   }, [openFile, editContent]);
 
   const fetchHeadContent = useCallback(async () => {
