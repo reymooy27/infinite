@@ -14,3 +14,10 @@ vendor/whisper.cpp/build
 .vscode
 .idea
 .DS_Store
+apps
+profiles
+graphify-out
+server-build
+infinite-images
+.omc
+.github
