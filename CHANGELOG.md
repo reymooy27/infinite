@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.1](https://github.com/reymooy27/infinite/compare/infinite-v1.23.0...infinite-v1.23.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **agent:** isolate streamed events per thread ([7912ba8](https://github.com/reymooy27/infinite/commit/7912ba841fd58f81d91e91365bfa4ef1b1360f77))
+
 ## [1.23.0](https://github.com/reymooy27/infinite/compare/infinite-v1.22.0...infinite-v1.23.0) (2026-12-20)
 
 
