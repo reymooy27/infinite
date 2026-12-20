@@ -4,7 +4,7 @@ import { runAcp } from "./acp.js";
 import { execHarness } from "./exec.js";
 
 function buildArgs(opts: RunHarnessOptions): string[] {
-  const sandbox = opts.mode === "plan" ? "read-only" : "workspace-write";
+  const sandbox = opts.mode === "plan" ? "read-only" : "danger-full-access";
   const approval = opts.mode === "plan" ? "on-request" : "never";
   if (opts.resume) {
     const args = ["exec", "resume", opts.resume, opts.prompt, "--json"];

@@ -79,11 +79,17 @@ function pickModeId(
     })?.id;
   if (bin === "codex-acp") {
     if (mode === "plan") return find("read-only", "read only");
-    return find("workspace-write", "workspace") ?? find("agent");
+    return (
+      find("agent-full-access", "full access", "full-access") ??
+      find("workspace-write", "workspace") ??
+      find("agent")
+    );
   }
   if (mode === "plan") return find("plan");
-  if (mode === "build") return find("acceptedits", "accept edits", "accept");
-  return find("default", "manual");
+  return (
+    find("bypasspermissions", "bypass permissions", "bypass") ??
+    find("acceptedits", "accept edits", "accept")
+  );
 }
 
 function pickModelValue(

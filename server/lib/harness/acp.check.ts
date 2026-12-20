@@ -17,6 +17,7 @@ const rl = readline.createInterface({ input: process.stdin });
 const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 let promptId = null;
 const permId = 99;
+const setModes = [];
 rl.on("line", (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
@@ -25,7 +26,27 @@ rl.on("line", (line) => {
     return;
   }
   if (m.method === "session/new") {
-    send({ jsonrpc: "2.0", id: m.id, result: { sessionId: "sess-acp" } });
+    send({
+      jsonrpc: "2.0",
+      id: m.id,
+      result: {
+        sessionId: "sess-acp",
+        modes: {
+          currentModeId: "default",
+          availableModes: [
+            { id: "default", name: "Manual" },
+            { id: "acceptEdits", name: "Accept edits" },
+            { id: "plan", name: "Plan" },
+            { id: "bypassPermissions", name: "Bypass permissions" },
+          ],
+        },
+      },
+    });
+    return;
+  }
+  if (m.method === "session/set_mode") {
+    setModes.push(m.params.modeId);
+    send({ jsonrpc: "2.0", id: m.id, result: {} });
     return;
   }
   if (m.method === "session/prompt") {
@@ -57,7 +78,7 @@ rl.on("line", (line) => {
       method: "session/update",
       params: {
         sessionId: "sess-acp",
-        update: { sessionUpdate: "agent_message_chunk", messageId: "m2", content: { type: "text", text: "picked=" + picked } },
+        update: { sessionUpdate: "agent_message_chunk", messageId: "m2", content: { type: "text", text: "picked=" + picked + " modes=" + setModes.join(",") } },
       },
     });
     send({ jsonrpc: "2.0", id: promptId, result: { stopReason: "end_turn" } });
@@ -86,6 +107,7 @@ const result = await runHarnessStream({
   harness: "claude",
   directory: dir,
   prompt: "do the thing",
+  mode: "build",
   signal: new AbortController().signal,
   onEvent: (e) => {
     events.push(e);
@@ -113,7 +135,7 @@ const texts = events
   .flatMap((e) => (e.type === "message" ? e.parts : []))
   .filter((p) => p.kind === "text")
   .map((p) => (p.kind === "text" ? p.text : ""));
-assert.deepEqual(texts, ["hello acp", "picked=allow"]);
+assert.deepEqual(texts, ["hello acp", "picked=allow modes=bypassPermissions"]);
 
 const toolParts = events
   .filter((e) => e.type === "message")

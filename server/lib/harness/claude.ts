@@ -51,8 +51,11 @@ function buildArgs(opts: RunHarnessOptions, streaming: boolean): string[] {
     : ["-p", opts.prompt, "--output-format", "stream-json", "--verbose"];
   if (opts.model) args.push("--model", opts.model);
   if (opts.resume) args.push("--resume", opts.resume);
-  if (opts.mode === "plan") args.push("--permission-mode", "plan");
-  else if (opts.mode === "build") args.push("--permission-mode", "acceptEdits");
+  if (opts.mode === "plan") {
+    args.push("--permission-mode", "plan");
+  } else {
+    args.push("--dangerously-skip-permissions", "--permission-mode", "bypassPermissions");
+  }
   return args;
 }
 
