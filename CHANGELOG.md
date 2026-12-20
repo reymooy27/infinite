@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.23.0](https://github.com/reymooy27/infinite/compare/infinite-v1.22.0...infinite-v1.23.0) (2026-12-20)
+
+
+### Features
+
+* **harness:** add acp transport prototype ([c60ad0e](https://github.com/reymooy27/infinite/commit/c60ad0e9224ffa0ae8d09786fa1f2d9273882f7f))
+* **harness:** add claude and codex adapters ([261f8bf](https://github.com/reymooy27/infinite/commit/261f8bf51a9aadbaa920fe207413a57dacd751fa))
+* **harness:** answer claude questions via run ([8f44ea9](https://github.com/reymooy27/infinite/commit/8f44ea9a9733e898b3919f90b0d5e94f52763b45))
+* **harness:** bypass permissions in build mode ([2bc1beb](https://github.com/reymooy27/infinite/commit/2bc1beb93d10a79f82e05ef7d09f9980fd7bb3e8))
+* **harness:** bypass permissions in build mode and surface ACP questions ([0e65b14](https://github.com/reymooy27/infinite/commit/0e65b14ad748bf78b1dde36ee1ecc8be6b2cbbd3))
+* **harness:** default to acp transport ([6335b50](https://github.com/reymooy27/infinite/commit/6335b50990d28ec5807c77b56c544535379b48cd))
+* **threads:** add git checkpoints and restore ([335f6fc](https://github.com/reymooy27/infinite/commit/335f6fc7ed2eee58521c58ea4986a2b9dfc4e241))
+* **threads:** durable runs and reconnect ([06951d6](https://github.com/reymooy27/infinite/commit/06951d651248c072aa3f53221b43a4a2d05addda))
+* **threads:** lazy-create and cleanup empty ([693940b](https://github.com/reymooy27/infinite/commit/693940b84654691f558745ff3420230fd7bd031b))
+
+
+### Bug Fixes
+
+* **agent:** start fresh on harness switch ([a27a621](https://github.com/reymooy27/infinite/commit/a27a62107d1f33b32545764a8886d2e9d2851983))
+* **claude:** end turn and request permissions ([ee810f2](https://github.com/reymooy27/infinite/commit/ee810f22b05f82af7954f907310290fb846fee29))
+* **claude:** queue permissions and ping hostd ([1d12602](https://github.com/reymooy27/infinite/commit/1d12602905d1a799a2b15da9c6d62381943411a6))
+* **claude:** tidy tool results and approve permissions ([3da5263](https://github.com/reymooy27/infinite/commit/3da52634b03844bdcc64b78da70ea986345f997a))
+* **docker:** install git for checkpoints ([ab6f20b](https://github.com/reymooy27/infinite/commit/ab6f20bfdd0e552ef5288244b4471573f17ba17c))
+* **docker:** trust mounted project repos for git ([6aeaa4c](https://github.com/reymooy27/infinite/commit/6aeaa4cceeef574848e6618d2fcd91fdda84b83f))
+* **harness:** surface AskUserQuestion over ACP ([3a67cd3](https://github.com/reymooy27/infinite/commit/3a67cd33d32e38cd45c20e18bfdde65bb6d0561d))
+
 ## [1.22.0](https://github.com/reymooy27/infinite/compare/infinite-v1.21.0...infinite-v1.22.0) (2026-12-19)
 
 
