@@ -17,11 +17,14 @@ const rl = readline.createInterface({ input: process.stdin });
 const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 let promptId = null;
 const permId = 99;
+const elicitId = 100;
 const setModes = [];
+let formCap = null;
 rl.on("line", (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   if (m.method === "initialize") {
+    formCap = m.params?.clientCapabilities?.elicitation?.form;
     send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
     return;
   }
@@ -81,6 +84,43 @@ rl.on("line", (line) => {
         update: { sessionUpdate: "agent_message_chunk", messageId: "m2", content: { type: "text", text: "picked=" + picked + " modes=" + setModes.join(",") } },
       },
     });
+    if (formCap) {
+      send({
+        jsonrpc: "2.0",
+        id: elicitId,
+        method: "elicitation/create",
+        params: {
+          mode: "form",
+          sessionId: "sess-acp",
+          toolCallId: "tc-3",
+          message: "Which color?",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              question_0: {
+                type: "string",
+                title: "Color",
+                oneOf: [{ const: "Blue", title: "Blue" }, { const: "Red", title: "Red" }],
+              },
+              question_0_custom: { type: "string", title: "Other" },
+            },
+          },
+        },
+      });
+    } else {
+      send({ jsonrpc: "2.0", id: promptId, result: { stopReason: "end_turn" } });
+      promptId = null;
+    }
+  }
+  if (m.id === elicitId && m.result) {
+    send({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "sess-acp",
+        update: { sessionUpdate: "agent_message_chunk", messageId: "m3", content: { type: "text", text: "answer=" + JSON.stringify(m.result) } },
+      },
+    });
     send({ jsonrpc: "2.0", id: promptId, result: { stopReason: "end_turn" } });
     promptId = null;
   }
@@ -102,6 +142,7 @@ process.env.CLAUDE_ACP_BIN = fake;
 const events: HarnessEvent[] = [];
 const perms: PendingPermission[] = [];
 let resolve: ((id: string, reply: "once" | "always" | "reject") => void) | undefined;
+let resolveQuestion: ((id: string, answers: string[][]) => void) | undefined;
 
 const result = await runHarnessStream({
   harness: "claude",
@@ -111,6 +152,9 @@ const result = await runHarnessStream({
   signal: new AbortController().signal,
   onEvent: (e) => {
     events.push(e);
+    if (e.type === "question") {
+      setTimeout(() => resolveQuestion?.(e.question.requestID, [["Blue"]]), 0);
+    }
   },
   onPermission: (p) => {
     perms.push(p);
@@ -118,6 +162,9 @@ const result = await runHarnessStream({
   },
   onResolveReady: (fn) => {
     resolve = fn;
+  },
+  onQuestionResolveReady: (fn) => {
+    resolveQuestion = fn;
   },
 });
 
@@ -135,7 +182,29 @@ const texts = events
   .flatMap((e) => (e.type === "message" ? e.parts : []))
   .filter((p) => p.kind === "text")
   .map((p) => (p.kind === "text" ? p.text : ""));
-assert.deepEqual(texts, ["hello acp", "picked=allow modes=bypassPermissions"]);
+assert.deepEqual(texts, [
+  "hello acp",
+  "picked=allow modes=bypassPermissions",
+  'answer={"action":"accept","content":{"question_0":"Blue"}}',
+]);
+
+const questionEvents = events.filter((e) => e.type === "question");
+assert.equal(questionEvents.length, 1, "AskUserQuestion elicitation surfaced as a question");
+assert.deepEqual(
+  questionEvents[0].type === "question" && questionEvents[0].question.questions,
+  [
+    {
+      question: "Which color?",
+      header: "Color",
+      options: [
+        { label: "Blue", description: undefined },
+        { label: "Red", description: undefined },
+      ],
+      multiple: false,
+      custom: true,
+    },
+  ],
+);
 
 const toolParts = events
   .filter((e) => e.type === "message")

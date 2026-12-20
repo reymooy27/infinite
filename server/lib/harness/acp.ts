@@ -1,4 +1,4 @@
-import type { HarnessEvent } from "../../routes/claude.js";
+import type { HarnessEvent, HarnessQuestionInfo } from "../../routes/claude.js";
 import type { HarnessBin } from "../harness-bin.js";
 import type { RunHarnessOptions, RunHarnessResult } from "./adapter.js";
 import { execHarness, type ExecHandle } from "./exec.js";
@@ -66,6 +66,63 @@ interface AcpMode {
   name?: string;
 }
 
+interface PendingElicitation {
+  rpcId: string | number;
+  meta: Array<{
+    key: string;
+    multiple: boolean;
+    labels: Set<string>;
+    hasCustom: boolean;
+  }>;
+}
+
+// claude-agent-acp maps AskUserQuestion onto an ACP form elicitation whose
+// requestedSchema has `question_<n>` (plus optional `question_<n>_custom`)
+// fields. Anything else (MCP elicitations, dialogs) is declined.
+function parseElicitationQuestions(
+  params: Record<string, unknown>,
+): { questions: HarnessQuestionInfo[]; meta: PendingElicitation["meta"] } | null {
+  const schema = (params.requestedSchema ?? {}) as Record<string, unknown>;
+  const props = (schema.properties ?? {}) as Record<string, Record<string, unknown>>;
+  const keys = Object.keys(props)
+    .filter((k) => /^question_\d+$/.test(k))
+    .sort((a, b) => Number(a.slice(9)) - Number(b.slice(9)));
+  if (keys.length === 0) return null;
+  const message = typeof params.message === "string" ? params.message : "";
+  const single = keys.length === 1;
+  const meta: PendingElicitation["meta"] = [];
+  const questions = keys.map((key) => {
+    const prop = props[key] ?? {};
+    const items = prop.items as Record<string, unknown> | undefined;
+    const rawOptions = Array.isArray(prop.oneOf)
+      ? (prop.oneOf as Record<string, unknown>[])
+      : Array.isArray(items?.anyOf)
+        ? (items.anyOf as Record<string, unknown>[])
+        : [];
+    const options = rawOptions
+      .map((o) => ({
+        label: String(o.const ?? o.title ?? ""),
+        description: typeof o.description === "string" ? o.description : undefined,
+      }))
+      .filter((o) => o.label);
+    const multiple = prop.type === "array";
+    const hasCustom = Object.prototype.hasOwnProperty.call(props, `${key}_custom`);
+    meta.push({ key, multiple, labels: new Set(options.map((o) => o.label)), hasCustom });
+    return {
+      question: single
+        ? message
+        : typeof prop.description === "string"
+          ? prop.description
+          : message,
+      header: typeof prop.title === "string" ? prop.title : undefined,
+      options,
+      multiple,
+      custom: hasCustom,
+    };
+  });
+  return { questions, meta };
+}
+
 function pickModeId(
   bin: HarnessBin,
   mode: "plan" | "build" | undefined,
@@ -115,6 +172,7 @@ export async function runAcp(
   let nextId = 1;
   const pending = new Map<string, { resolve: (value: unknown) => void; reject: (err: Error) => void }>();
   const pendingPermissions = new Map<string, PendingPermission>();
+  const pendingElicitations = new Map<string, PendingElicitation>();
   let handle: ExecHandle | null = null;
   let sessionId = "";
   let loadingSession = false;
@@ -174,6 +232,33 @@ export async function runAcp(
     );
   };
   opts.onResolveReady?.(answerPermission);
+
+  const answerQuestion = (requestId: string, answers: string[][]) => {
+    const req = pendingElicitations.get(requestId);
+    if (!req) return;
+    pendingElicitations.delete(requestId);
+    const content: Record<string, unknown> = {};
+    req.meta.forEach((m, i) => {
+      const picked = (answers[i] ?? []).filter((a) => a !== "");
+      if (picked.length === 0) return;
+      const custom = picked.filter((a) => !m.labels.has(a));
+      const selected = picked.filter((a) => m.labels.has(a));
+      if (m.multiple) {
+        const all = [...selected, ...custom];
+        if (all.length > 0) content[m.key] = all;
+        return;
+      }
+      if (selected.length > 0) {
+        content[m.key] = selected[0];
+        if (custom.length > 0 && m.hasCustom) content[`${m.key}_custom`] = custom.join(", ");
+      } else if (custom.length > 0) {
+        if (m.hasCustom) content[`${m.key}_custom`] = custom.join(", ");
+        else content[m.key] = custom.join(", ");
+      }
+    });
+    respond(req.rpcId, { action: "accept", content });
+  };
+  opts.onQuestionResolveReady?.(answerQuestion);
 
   const handleUpdate = (params: Record<string, unknown>) => {
     if (loadingSession) return;
@@ -264,6 +349,22 @@ export async function runAcp(
         });
         return;
       }
+      if (msg.method === "elicitation/create") {
+        const params = (msg.params ?? {}) as Record<string, unknown>;
+        const parsed = params.mode === "form" ? parseElicitationQuestions(params) : null;
+        if (!parsed) {
+          respond(msg.id, { action: "decline" });
+          return;
+        }
+        const requestId = String(msg.id);
+        pendingElicitations.set(requestId, { rpcId: msg.id, meta: parsed.meta });
+        opts.onEvent({
+          type: "question",
+          sessionId,
+          question: { requestID: requestId, sessionID: sessionId, questions: parsed.questions },
+        });
+        return;
+      }
       respond(msg.id, null);
       return;
     }
@@ -279,6 +380,7 @@ export async function runAcp(
         fs: { readTextFile: false, writeTextFile: false },
         terminal: false,
         auth: { terminal: false },
+        elicitation: { form: {} },
       },
       clientInfo: { name: "Infinite", version: "1.0" },
     });
