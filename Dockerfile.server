@@ -17,7 +17,8 @@ RUN node scripts/setup-whisper.mjs --build-dir /tmp/whisper-build --model-dir /a
 
 FROM node:22-alpine AS runner
 WORKDIR /app
-RUN apk add --no-cache tini openssl su-exec libstdc++ libgomp
+RUN apk add --no-cache tini openssl su-exec libstdc++ libgomp git \
+  && git config --system --add safe.directory '*'
 COPY --from=deps /app/node_modules ./node_modules
 COPY server/ ./server/
 COPY prisma.config.ts ./prisma.config.ts

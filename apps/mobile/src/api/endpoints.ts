@@ -467,8 +467,11 @@ export const threadsApi = {
     projectId: string,
     input: { harnessId: HarnessId; title?: string; modelLabel?: string | null },
   ) => api.post<AgentThread>(`/api/projects/${enc(projectId)}/threads`, input),
+  get: (threadId: string) =>
+    api.get<AgentThread>(`/api/threads/${enc(threadId)}`),
   messages: (threadId: string) =>
     api.get<OcMessageEntry[]>(`/api/threads/${enc(threadId)}/messages`),
+  eventsUrl: (threadId: string) => `${getApiBase()}/api/threads/${enc(threadId)}/events`,
   remove: (threadId: string) =>
     api.delete<{ ok: boolean }>(`/api/threads/${enc(threadId)}`),
   interrupt: (threadId: string) =>
@@ -481,6 +484,11 @@ export const threadsApi = {
     api.post<{ ok: boolean }>(
       `/api/threads/${enc(threadId)}/permission/${enc(requestId)}`,
       { reply },
+    ),
+  replyQuestion: (threadId: string, requestId: string, answers: string[][]) =>
+    api.post<{ ok: boolean }>(
+      `/api/threads/${enc(threadId)}/question/${enc(requestId)}`,
+      { answers },
     ),
   compact: (threadId: string) =>
     api.post<{ ok: boolean; messages: OcMessageEntry[] }>(

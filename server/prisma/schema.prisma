@@ -73,7 +73,8 @@ model AgentThread {
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
-  events ThreadEvent[]
+  events      ThreadEvent[]
+  checkpoints ThreadCheckpoint[]
 
   @@unique([projectId, harnessId, providerSessionId])
   @@index([projectId, updatedAt])
@@ -93,6 +94,19 @@ model ThreadEvent {
   @@unique([threadId, seq])
   @@index([threadId, seq])
   @@map("thread_events")
+}
+
+model ThreadCheckpoint {
+  id        String   @id @default(cuid())
+  threadId  String   @map("thread_id")
+  commit    String
+  label     String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  thread AgentThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@map("thread_checkpoints")
 }
 
 // Cross-device UI state (recent project order, active project, model prefs, …).

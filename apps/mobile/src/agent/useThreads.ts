@@ -98,10 +98,21 @@ export function useThreads(projectId: string | null) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [permission, setPermission] = useState<OcPermission | null>(null);
+  const [permissionQueue, setPermissionQueue] = useState<OcPermission[]>([]);
+  const permission = permissionQueue[0] ?? null;
+  const pushPermission = (p: OcPermission) => {
+    setPermissionQueue((prev) => {
+      const i = prev.findIndex((x) => x.requestID === p.requestID);
+      if (i === -1) return [...prev, p];
+      return prev.map((x, j) => (j === i ? p : x));
+    });
+  };
   const [question, setQuestion] = useState<OcQuestion | null>(null);
   const [compacting, setCompacting] = useState(false);
   const esRef = useRef<EventSource | null>(null);
+  const eventsRef = useRef<EventSource | null>(null);
+  const activeIdRef = useRef<string | null>(null);
+  activeIdRef.current = activeId;
   const seqRef = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -119,12 +130,14 @@ export function useThreads(projectId: string | null) {
   useEffect(() => {
     esRef.current?.close();
     esRef.current = null;
+    eventsRef.current?.close();
+    eventsRef.current = null;
     setActiveId(null);
     setMessages([]);
     setBusy(false);
     setError(null);
     setThreads([]);
-    setPermission(null);
+    setPermissionQueue([]);
     setQuestion(null);
     if (projectId) void refresh();
   }, [projectId, refresh]);
@@ -132,36 +145,107 @@ export function useThreads(projectId: string | null) {
   const clear = useCallback(() => {
     esRef.current?.close();
     esRef.current = null;
+    eventsRef.current?.close();
+    eventsRef.current = null;
     setActiveId(null);
     setMessages([]);
     setBusy(false);
     setError(null);
-    setPermission(null);
+    setPermissionQueue([]);
     setQuestion(null);
   }, []);
 
   const stop = useCallback(() => {
     esRef.current?.close();
     esRef.current = null;
+    eventsRef.current?.close();
+    eventsRef.current = null;
     setBusy(false);
     if (activeId) void threadsApi.interrupt(activeId).catch(() => {});
   }, [activeId]);
 
-  const open = useCallback(async (threadId: string) => {
-    esRef.current?.close();
-    esRef.current = null;
-    setActiveId(threadId);
-    setBusy(false);
-    setError(null);
-    setPermission(null);
-    setQuestion(null);
-    setMessages([]);
-    try {
-      setMessages(await threadsApi.messages(threadId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load session");
-    }
-  }, []);
+  const subscribeEvents = useCallback(
+    (threadId: string) => {
+      eventsRef.current?.close();
+      const es = new EventSource(threadsApi.eventsUrl(threadId), {
+        pollingInterval: 0,
+        timeout: 0,
+      });
+      eventsRef.current = es;
+      seqRef.current = 0;
+      setBusy(true);
+      es.addEventListener("message", (ev) => {
+        const data = ev.data;
+        if (data == null) return;
+        if (data === "[DONE]") {
+          es.close();
+          if (eventsRef.current === es) eventsRef.current = null;
+          setBusy(false);
+          void refresh();
+          if (activeIdRef.current === threadId) {
+            void threadsApi
+              .messages(threadId)
+              .then((m) => {
+                if (activeIdRef.current === threadId) setMessages(m);
+              })
+              .catch(() => {});
+          }
+          return;
+        }
+        let event: HarnessEvent;
+        try {
+          event = JSON.parse(data) as HarnessEvent;
+        } catch {
+          return;
+        }
+        if (event.type === "permission") {
+          pushPermission({
+            requestID: event.requestID,
+            sessionID: event.sessionId,
+            label: event.label,
+            detail: event.detail ?? "",
+          });
+          return;
+        }
+        if (event.type === "question") {
+          setQuestion(event.question);
+          return;
+        }
+        const seq = seqRef.current++;
+        setMessages((prev) => applyEvent(prev, event, seq));
+      });
+      es.addEventListener("error", () => {
+        es.close();
+        if (eventsRef.current === es) eventsRef.current = null;
+        setBusy(false);
+      });
+    },
+    [refresh],
+  );
+
+  const open = useCallback(
+    async (threadId: string) => {
+      esRef.current?.close();
+      esRef.current = null;
+      eventsRef.current?.close();
+      eventsRef.current = null;
+      setActiveId(threadId);
+      activeIdRef.current = threadId;
+      setBusy(false);
+      setError(null);
+      setPermissionQueue([]);
+      setQuestion(null);
+      setMessages([]);
+      try {
+        const fresh = await threadsApi.get(threadId).catch(() => null);
+        setMessages(await threadsApi.messages(threadId));
+        if (fresh?.status === "running") subscribeEvents(threadId);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load session");
+      }
+    },
+    [subscribeEvents],
+  );
 
   const create = useCallback(
     async (harnessId: HarnessId, modelLabel?: string | null) => {
@@ -185,6 +269,8 @@ export function useThreads(projectId: string | null) {
     (threadId: string, prompt: string, opts: ThreadRunOptions = {}) => {
       const attachments = opts.attachments ?? [];
       if ((!prompt && attachments.length === 0) || busy) return;
+      eventsRef.current?.close();
+      eventsRef.current = null;
       setActiveId(threadId);
       setError(null);
       setBusy(true);
@@ -244,7 +330,7 @@ export function useThreads(projectId: string | null) {
           return;
         }
         if (event.type === "permission") {
-          setPermission({
+          pushPermission({
             requestID: event.requestID,
             sessionID: event.sessionId,
             label: event.label,
@@ -296,7 +382,7 @@ export function useThreads(projectId: string | null) {
     async (reply: PermissionReply) => {
       const req = permission;
       if (!activeId || !req) return;
-      setPermission(null);
+      setPermissionQueue((prev) => prev.filter((x) => x.requestID !== req.requestID));
       try {
         await threadsApi.replyPermission(activeId, req.requestID, reply);
       } catch (err) {
@@ -313,15 +399,13 @@ export function useThreads(projectId: string | null) {
       const req = question;
       if (!activeId || !req) return;
       setQuestion(null);
-      const text = answers
-        .map((group, i) => {
-          const q = req.questions[i]?.question ?? `Q${i + 1}`;
-          return `${q}: ${group.join(", ")}`;
-        })
-        .join("\n");
-      if (text) run(activeId, text);
+      try {
+        await threadsApi.replyQuestion(activeId, req.requestID, answers);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to answer");
+      }
     },
-    [activeId, question, run],
+    [activeId, question],
   );
 
   const compact = useCallback(async () => {

@@ -76,7 +76,7 @@ export async function hostdCall(
 // One streamed frame from POST /exec: stdout/stderr chunks, the exit code, or a
 // spawn/setup error the daemon reports before exiting.
 export interface ExecFrame {
-  t: "start" | "out" | "err" | "exit" | "error";
+  t: "start" | "ping" | "out" | "err" | "exit" | "error";
   id?: string;
   d?: string;
   code?: number;
@@ -86,12 +86,14 @@ export interface ExecFrame {
 // Runs a whitelisted harness CLI (claude|codex) on the host and yields its output
 // frames. No overall timeout — a turn can run for minutes; abort via `signal`
 // (e.g. the HTTP request closing) to kill the child.
+export type HostdBin = "claude" | "codex" | "claude-agent-acp" | "codex-acp";
+
 export async function* hostdExec(
-  bin: "claude" | "codex",
+  bin: HostdBin,
   args: string[],
   dir: string,
   signal?: AbortSignal,
-  onStart?: (write: (line: string) => void) => void,
+  onStart?: (write: (line: string) => void, close: () => void) => void,
 ): AsyncGenerator<ExecFrame> {
   const res = await fetch(HOSTD_URL + "/exec", {
     method: "POST",
@@ -120,16 +122,17 @@ export async function* hostdExec(
         const frame = JSON.parse(line) as ExecFrame;
         if (frame.t === "start" && frame.id && onStart) {
           const id = frame.id;
-          onStart((data) => {
+          const post = (body: unknown) => {
             void fetch(HOSTD_URL + "/exec/" + encodeURIComponent(id) + "/input", {
               method: "POST",
               headers: {
                 authorization: `Bearer ${HOSTD_TOKEN}`,
                 "content-type": "application/json",
               },
-              body: JSON.stringify({ data }),
+              body: JSON.stringify(body),
             }).catch(() => {});
-          });
+          };
+          onStart((data) => post({ data }), () => post({ close: true }));
         }
         yield frame;
       } catch {

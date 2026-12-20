@@ -86,7 +86,12 @@ function resolveBin() {
 // tracking a process in `serves`. Both run on the host because that is where
 // their auth lives (~/.claude, ~/.codex); a container has neither binary nor
 // credentials. The whitelist keeps the endpoint from being an arbitrary shell.
-const HARNESS_BINS = { claude: "CLAUDE_BIN", codex: "CODEX_BIN" };
+const HARNESS_BINS = {
+  claude: "CLAUDE_BIN",
+  codex: "CODEX_BIN",
+  "claude-agent-acp": "CLAUDE_ACP_BIN",
+  "codex-acp": "CODEX_ACP_BIN",
+};
 
 // codex is a `#!/usr/bin/env node` script, so the child needs node beside the
 // resolved binary — nodeDir() puts this daemon's own node on the child PATH.
@@ -138,10 +143,13 @@ function streamExec(req, res, name, args, dir) {
   execs.set(execId, proc);
   proc.stdin.on("error", () => {});
   frame({ t: "start", id: execId });
+  const heartbeat = setInterval(() => frame({ t: "ping" }), 15_000);
+  heartbeat.unref?.();
   let settled = false;
   const done = (code, message) => {
     if (settled) return;
     settled = true;
+    clearInterval(heartbeat);
     execs.delete(execId);
     if (message) frame({ t: "error", message });
     frame({ t: "exit", code });
@@ -152,6 +160,7 @@ function streamExec(req, res, name, args, dir) {
   proc.on("error", (err) => done(-1, err.message));
   proc.on("close", (code) => done(code ?? -1));
   const kill = () => {
+    clearInterval(heartbeat);
     if (proc.exitCode === null) proc.kill("SIGTERM");
   };
   req.on("close", kill);
@@ -485,7 +494,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/exec") {
       const body = await readJson(req);
-      if (!body || !HARNESS_BINS[body.bin]) return send(400, { error: "bin must be one of: claude, codex" });
+      if (!body || !HARNESS_BINS[body.bin]) {
+        return send(400, { error: `bin must be one of: ${Object.keys(HARNESS_BINS).join(", ")}` });
+      }
       const dir = startDir(body.dir);
       if (!dir) return send(400, { error: "dir must be an existing absolute directory" });
       if (!Array.isArray(body.args) || body.args.some((a) => typeof a !== "string")) {
@@ -498,9 +509,12 @@ const server = http.createServer(async (req, res) => {
       const proc = execs.get(execInput[1]);
       if (!proc || proc.exitCode !== null) return send(404, { error: "no such exec" });
       const body = await readJson(req);
-      if (typeof body?.data !== "string") return send(400, { error: "data must be a string" });
+      if (typeof body?.data !== "string" && !body?.close) {
+        return send(400, { error: "data must be a string or close must be true" });
+      }
       try {
-        proc.stdin.write(body.data);
+        if (body.close) proc.stdin.end();
+        else proc.stdin.write(body.data);
       } catch {
         /* child closed */
       }
@@ -529,6 +543,7 @@ async function runSelfcheck(port) {
     assert.equal((await post("/exec", { bin: "sh", args: [], dir: "/tmp" }, auth)).status, 400, "unknown bin must 400");
     assert.equal((await post("/exec", { bin: "claude", args: "x", dir: "/tmp" }, auth)).status, 400, "args must be an array");
     assert.equal((await post("/exec", { bin: "claude", args: [], dir: "rel" }, auth)).status, 400, "exec relative dir must 400");
+    assert.equal((await post("/exec/deadbeef/input", { data: "x" }, auth)).status, 404, "input for unknown exec must 404");
     assert.equal((await fetch(`${base}/nope`, { headers: auth })).status, 404, "unknown route 404");
     fs.rmSync(tmp, { recursive: true, force: true });
     assert.equal(idleDecision(null, 1_000, null, 500).action, "skip", "unknown status never releases");

@@ -11,8 +11,11 @@ export const threadsApi = {
     projectId: string,
     input: { harnessId: HarnessId; title?: string; modelLabel?: string | null },
   ) => api.post<AgentThread>(`/api/projects/${enc(projectId)}/threads`, input),
+  get: (threadId: string) =>
+    api.get<AgentThread>(`/api/threads/${enc(threadId)}`),
   messages: (threadId: string) =>
     api.get<OcMessageEntry[]>(`/api/threads/${enc(threadId)}/messages`),
+  eventsUrl: (threadId: string) => `${API_BASE}/api/threads/${enc(threadId)}/events`,
   rename: (threadId: string, title: string) =>
     api.patch<{ ok: boolean }>(`/api/threads/${enc(threadId)}`, { title }),
   remove: (threadId: string) =>
@@ -23,6 +26,19 @@ export const threadsApi = {
     api.post<{ ok: boolean }>(
       `/api/threads/${enc(threadId)}/permission/${enc(requestId)}`,
       { reply },
+    ),
+  replyQuestion: (threadId: string, requestId: string, answers: string[][]) =>
+    api.post<{ ok: boolean }>(
+      `/api/threads/${enc(threadId)}/question/${enc(requestId)}`,
+      { answers },
+    ),
+  checkpoints: (threadId: string) =>
+    api.get<Array<{ id: string; commit: string; label: string; createdAt: string }>>(
+      `/api/threads/${enc(threadId)}/checkpoints`,
+    ),
+  restoreCheckpoint: (threadId: string, checkpointId: string) =>
+    api.post<{ ok: boolean }>(
+      `/api/threads/${enc(threadId)}/checkpoints/${enc(checkpointId)}/restore`,
     ),
   compact: (threadId: string) =>
     api.post<{ ok: boolean; messages: OcMessageEntry[] }>(`/api/threads/${enc(threadId)}/compact`),

@@ -309,7 +309,74 @@ export default function AgentChat({
   const [sendingFor, setSendingFor] = useState<string | null>(null);
   const [aborting, setAborting] = useState(false);
   const [mode, setMode] = useState<"plan" | "build">("build");
-  const [permission, setPermission] = useState<OcPermission | null>(null);
+  const [permissionQueue, setPermissionQueue] = useState<OcPermission[]>([]);
+  const permission = permissionQueue[0] ?? null;
+  const pushPermission = (p: OcPermission) => {
+    setPermissionQueue((prev) => {
+      const i = prev.findIndex((x) => x.requestID === p.requestID);
+      if (i === -1) return [...prev, p];
+      return prev.map((x, j) => (j === i ? p : x));
+    });
+  };
+  const closeHarnessEvents = () => {
+    harnessEventsRef.current?.close();
+    harnessEventsRef.current = null;
+  };
+  const subscribeThreadEvents = (threadId: string) => {
+    closeHarnessEvents();
+    const es = new EventSource(threadsApi.eventsUrl(threadId));
+    harnessEventsRef.current = es;
+    harnessSeqRef.current = 0;
+    setHarnessBusy(true);
+    es.onmessage = (ev) => {
+      const data = ev.data;
+      if (data === "[DONE]") {
+        es.close();
+        if (harnessEventsRef.current === es) harnessEventsRef.current = null;
+        setHarnessBusy(false);
+        const pid = projectIdRef.current;
+        if (pid) {
+          void fetchThreads(pid);
+          if (activeThreadIdRef.current === threadId) {
+            void threadsApi
+              .messages(threadId)
+              .then((m) => {
+                if (activeThreadIdRef.current === threadId) setMessages(m);
+              })
+              .catch(() => {});
+          }
+        }
+        return;
+      }
+      let event: HarnessEvent;
+      try {
+        event = JSON.parse(data) as HarnessEvent;
+      } catch {
+        return;
+      }
+      if (event.type === "permission") {
+        pushPermission({
+          requestID: event.requestID,
+          sessionID: event.sessionId,
+          label: event.label,
+          detail: event.detail ?? "",
+        });
+        return;
+      }
+      if (event.type === "question") {
+        harnessQuestionRef.current = event.question;
+        setQuestion(event.question);
+        return;
+      }
+      const seq = harnessSeqRef.current++;
+      setMessages((prev) => applyHarnessEvent(prev, event, seq));
+    };
+    es.onerror = () => {
+      es.close();
+      if (harnessEventsRef.current === es) harnessEventsRef.current = null;
+      setHarnessBusy(false);
+    };
+  };
   const [question, setQuestion] = useState<OcQuestion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
@@ -336,6 +403,9 @@ export default function AgentChat({
   const [fileIdx, setFileIdx] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
+  const [checkpoints, setCheckpoints] = useState<
+    Array<{ id: string; commit: string; label: string; createdAt: string }>
+  >([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [creatingSession, setCreatingSession] = useState(false);
@@ -353,6 +423,8 @@ export default function AgentChat({
   const draftPending = draftHarness !== harness;
 
   const harnessAbortRef = useRef<AbortController | null>(null);
+  const harnessEventsRef = useRef<EventSource | null>(null);
+  const activeThreadIdRef = useRef<string | null>(null);
   const openingThreadRef = useRef(false);
   const pendingSendRef = useRef(false);
   const pendingBaseRef = useRef<Set<string>>(new Set());
@@ -390,6 +462,7 @@ export default function AgentChat({
   const historyRef = useRef<Record<string, { items: string[]; cursor: number; draft: string }>>({});
 
   activeSessionIdRef.current = activeSessionId;
+  activeThreadIdRef.current = activeThreadId;
 
   const sending = sendingFor !== null && sendingFor === activeSessionId;
 
@@ -746,6 +819,36 @@ export default function AgentChat({
 
   const sessionDiffs = useMemo(() => collectSessionDiffs(messages), [messages]);
 
+  useEffect(() => {
+    if (!showDiff || !activeThreadId || isOpencode) {
+      setCheckpoints([]);
+      return;
+    }
+    let live = true;
+    void threadsApi
+      .checkpoints(activeThreadId)
+      .then((list) => {
+        if (live) setCheckpoints(list);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [showDiff, activeThreadId, isOpencode, harnessBusy]);
+
+  const restoreCheckpoint = async (cp: { id: string; label: string }) => {
+    if (!activeThreadId) return;
+    setError(null);
+    try {
+      await threadsApi.restoreCheckpoint(activeThreadId, cp.id);
+      setNotice(`Workspace dipulihkan ke checkpoint "${cp.label}".`);
+      const list = await threadsApi.checkpoints(activeThreadId).catch(() => []);
+      setCheckpoints(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to restore checkpoint");
+    }
+  };
+
   // Load sessions whenever the server is up.
   useEffect(() => {    if (!projectId || !running || !isOpencode) return;
     void fetchSessions(projectId);
@@ -828,9 +931,10 @@ export default function AgentChat({
       setDraftModel(null);
       return;
     }
+    closeHarnessEvents();
     setError(null);
     setNotice(null);
-    setPermission(null);
+    setPermissionQueue([]);
     setQuestion(null);
     setShowDiff(false);
     if (isOpencode) {
@@ -859,17 +963,11 @@ export default function AgentChat({
     setSelectedVariant(undefined);
     setDraftHarness(harness);
     setDraftModel(null);
-    const keep = activeThreadId ? threads.find((t) => t.id === activeThreadId) : undefined;
-    const current = keep && keep.harnessId === harness ? keep : threads.find((t) => t.harnessId === harness);
-    if (current) {
-      void openThread(current);
-    } else {
-      setActiveThreadId(null);
-      activeSessionIdRef.current = null;
-      setActiveSessionId(null);
-      setMessages([]);
-      setTodos([]);
-    }
+    setActiveThreadId(null);
+    activeSessionIdRef.current = null;
+    setActiveSessionId(null);
+    setMessages([]);
+    setTodos([]);
   }, [harness, isOpencode, fetchMessages]);
 
   useEffect(() => {
@@ -958,14 +1056,16 @@ export default function AgentChat({
   useEffect(() => {
     if (!fixedProjectId || lastFixedRef.current === fixedProjectId) return;
     lastFixedRef.current = fixedProjectId;
+    closeHarnessEvents();
     setProjectId(fixedProjectId);
     setActiveSessionId(null);
     activeSessionIdRef.current = null;
+    setActiveThreadId(null);
     autoSelectedRef.current = false;
     setMessages([]);
     setSessions([]);
     setSessionBusy({});
-    setPermission(null);
+    setPermissionQueue([]);
     setQuestion(null);
   }, [fixedProjectId]);
 
@@ -1114,7 +1214,7 @@ export default function AgentChat({
               Array.isArray(x) ? x.map(String) : [],
             );
             const label = String(p.permission ?? p.action ?? "permission");
-            setPermission({
+            pushPermission({
               requestID: String(p.id),
               sessionID: String(p.sessionID ?? ""),
               label,
@@ -1128,7 +1228,7 @@ export default function AgentChat({
             );
           }
         } else if (type === "permission.replied" || type === "permission.v2.replied") {
-          setPermission(null);
+          setPermissionQueue([]);
           setAttentionFor(String(data.properties?.sessionID ?? ""), null);
         } else if (type === "question.asked" || type === "question.v2.asked") {
           const q = toQuestion(data.properties as { id?: string; sessionID?: string; questions?: unknown });
@@ -1203,6 +1303,7 @@ export default function AgentChat({
     return () => {
       controllersRef.current.forEach((c) => c.abort());
       controllersRef.current.clear();
+      closeHarnessEvents();
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, []);
@@ -1359,6 +1460,7 @@ export default function AgentChat({
   // Local-only draft; the server session is created on first send so empty drafts never hit history.
   const newSession = () => {
     repairRef.current = false;
+    closeHarnessEvents();
     setActiveThreadId(null);
     activeSessionIdRef.current = null;
     setActiveSessionId(null);
@@ -1467,6 +1569,7 @@ export default function AgentChat({
 
   const sendHarness = async (prompt: string) => {
     if (!prompt || !projectId || harnessBusy) return;
+    closeHarnessEvents();
     setInput("");
     setError(null);
     setNotice(null);
@@ -1553,7 +1656,7 @@ export default function AgentChat({
               detail: event.detail ?? "",
             };
             harnessPermissionRef.current = p;
-            setPermission(p);
+            pushPermission(p);
             continue;
           }
           const seq = harnessSeqRef.current++;
@@ -1574,14 +1677,16 @@ export default function AgentChat({
 
   const openThread = async (thread: AgentThread) => {
     setShowSessionPicker(false);
+    closeHarnessEvents();
     setActiveThreadId(thread.id);
+    activeThreadIdRef.current = thread.id;
     setDraftHarness(thread.harnessId);
     setDraftModel(null);
     setError(null);
     setNotice(null);
     setTodos([]);
     setShowDiff(false);
-    setPermission(null);
+    setPermissionQueue([]);
     setQuestion(null);
     setHarnessBusy(false);
     if (thread.harnessId !== harness) openingThreadRef.current = true;
@@ -1607,7 +1712,9 @@ export default function AgentChat({
     setMessages([]);
     setLoadingHistory(true);
     try {
+      const fresh = await threadsApi.get(thread.id).catch(() => thread);
       setMessages(await threadsApi.messages(thread.id));
+      if (fresh.status === "running") subscribeThreadEvents(thread.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load session");
     } finally {
@@ -1618,31 +1725,27 @@ export default function AgentChat({
 
   const newThread = async () => {
     if (!projectId) return;
+    closeHarnessEvents();
     if (isOpencode) {
       newSession();
       return;
     }
-    try {
-      const created = await threadsApi.create(projectId, {
-        harnessId: harness,
-        modelLabel: selectedModel?.label ?? null,
-      });
-      setThreads((prev) => [created, ...prev]);
-      activeSessionIdRef.current = null;
-      setActiveSessionId(null);
-      setActiveThreadId(created.id);
-      setMessages([]);
-      setTodos([]);
-      setFiles([]);
-      setMentions([]);
-      setShowDiff(false);
-      setError(null);
-      setNotice(null);
-      setLoadingHistory(false);
-      stickRef.current = true;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create session");
-    }
+    activeSessionIdRef.current = null;
+    activeThreadIdRef.current = null;
+    setActiveSessionId(null);
+    setActiveThreadId(null);
+    setMessages([]);
+    setTodos([]);
+    setFiles([]);
+    setMentions([]);
+    setShowDiff(false);
+    setError(null);
+    setNotice(null);
+    setPermissionQueue([]);
+    setQuestion(null);
+    setHarnessBusy(false);
+    setLoadingHistory(false);
+    stickRef.current = true;
   };
 
   const deleteThreadRow = async (id: string) => {
@@ -1909,7 +2012,7 @@ export default function AgentChat({
   const replyPermission = async (reply: PermissionReply) => {
     if (!projectId || !permission) return;
     const req = permission;
-    setPermission(null);
+    setPermissionQueue((prev) => prev.filter((x) => x.requestID !== req.requestID));
     setAttentionFor(req.sessionID, null);
     if (!isOpencode) {
       harnessPermissionRef.current = null;
@@ -1947,13 +2050,16 @@ export default function AgentChat({
     setAttentionFor(req.sessionID, null);
     if (!isOpencode) {
       harnessQuestionRef.current = null;
-      const answerText = answers
-        .map((group, i) => {
-          const q = req.questions[i]?.question ?? `Q${i + 1}`;
-          return `${q}: ${group.join(", ")}`;
-        })
-        .join("\n");
-      await sendHarness(answerText);
+      const threadId = activeThreadId;
+      if (!threadId) {
+        setNotice("Tidak ada sesi aktif.");
+        return;
+      }
+      try {
+        await threadsApi.replyQuestion(threadId, req.requestID, answers);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to answer");
+      }
       return;
     }
     const ctrl = track(new AbortController());
@@ -2273,10 +2379,39 @@ export default function AgentChat({
                   : "New session — type a message below to start it."}
               </div>
             ) : showDiff ? (
-              <SessionDiff
-                diffs={sessionDiffs}
-                root={projects.find((p) => p.id === projectId)?.directory}
-              />
+              <div className="space-y-4">
+                {!isOpencode && activeThreadId && checkpoints.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] text-neutral-500">
+                      {checkpoints.length} checkpoint(s)
+                    </div>
+                    {checkpoints.map((cp) => (
+                      <div
+                        key={cp.id}
+                        className="flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/60 px-2 py-1.5 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-neutral-200">{cp.label}</div>
+                          <div className="font-mono text-[10px] text-neutral-500">
+                            {relTime(Date.parse(cp.createdAt))} · {cp.commit.slice(0, 8)}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => void restoreCheckpoint(cp)}
+                          disabled={harnessBusy}
+                          className="shrink-0 rounded border border-neutral-700 px-1.5 py-0.5 text-[10px] text-neutral-300 hover:bg-neutral-800 hover:text-white disabled:opacity-40 cursor-pointer"
+                        >
+                          Restore
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <SessionDiff
+                  diffs={sessionDiffs}
+                  root={projects.find((p) => p.id === projectId)?.directory}
+                />
+              </div>
             ) : loadingHistory && shownMessages.length === 0 ? (
               <div className="flex h-full items-center justify-center gap-2 text-sm text-neutral-500">
                 <Loader2 size={14} className="animate-spin" /> Loading conversation…
