@@ -25,7 +25,7 @@ router.put("/:key", async (req, res) => {
       res.status(400).json({ error: "key is required" });
       return;
     }
-    if (!("value" in req.body)) {
+    if (!req.body || typeof req.body !== "object" || !("value" in req.body)) {
       res.status(400).json({ error: "value is required" });
       return;
     }

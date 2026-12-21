@@ -163,8 +163,9 @@ function streamExec(req, res, name, args, dir) {
     clearInterval(heartbeat);
     if (proc.exitCode === null) proc.kill("SIGTERM");
   };
-  req.on("close", kill);
-  res.on("close", kill);
+  res.on("close", () => {
+    if (!res.writableEnded) kill();
+  });
   console.log(`exec ${name} dir=${dir} pid=${proc.pid}`);
 }
 

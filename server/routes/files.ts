@@ -65,8 +65,11 @@ async function loadConnection(connectionId: number): Promise<SSHConnectionConfig
 }
 
 function resolvePath(baseDir: string, requestedPath: string): string {
-  const resolved = resolve(baseDir, requestedPath);
-  if (!resolved.startsWith(baseDir)) throw new Error("Path traversal not allowed");
+  const normalizedBase = resolve(baseDir);
+  const resolved = resolve(normalizedBase, requestedPath);
+  if (resolved !== normalizedBase && !resolved.startsWith(normalizedBase + sep)) {
+    throw new Error("Path traversal not allowed");
+  }
   return resolved;
 }
 
@@ -192,6 +195,7 @@ router.get("/:id/files", async (req, res) => {
     }
 
     if (connectionId) {
+      if (relativePath) assertSafeRelPath(relativePath);
       // Remote via SFTP
       const connection = await loadConnection(connectionId);
       const remotePath = relativePath ? `${baseDir}/${relativePath}` : baseDir;
@@ -288,6 +292,7 @@ router.get("/:id/files/read", async (req, res) => {
       res.status(400).json({ error: "File path is required" });
       return;
     }
+    assertSafeRelPath(relativePath);
 
     if (connectionId) {
       const connection = await loadConnection(connectionId);
@@ -372,7 +377,7 @@ router.put("/:id/files/write", async (req, res) => {
       res.status(400).json({ error: "Content is required" });
       return;
     }
-    if (content.length > MAX_FILE_SIZE) {
+    if (Buffer.byteLength(content, "utf8") > MAX_FILE_SIZE) {
       res.status(400).json({ error: "Content too large" });
       return;
     }
@@ -388,6 +393,7 @@ router.put("/:id/files/write", async (req, res) => {
       res.status(400).json({ error: "File path is required" });
       return;
     }
+    assertSafeRelPath(relativePath);
 
     if (connectionId) {
       const connection = await loadConnection(connectionId);

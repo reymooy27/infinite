@@ -58,7 +58,7 @@ function parseTable(lines: string[]): string[][] {
 
 function normalizeState(raw: string | undefined): DockerContainer["state"] {
   const s = (raw ?? "").toLowerCase();
-  if (s.startsWith("up")) return "running";
+  if (s === "running" || s.startsWith("up")) return "running";
   if (s.startsWith("exited")) return "exited";
   if (s.startsWith("paused")) return "paused";
   if (s.startsWith("created")) return "created";
@@ -66,6 +66,18 @@ function normalizeState(raw: string | undefined): DockerContainer["state"] {
   if (s.startsWith("dead")) return "dead";
   if (s.startsWith("removing")) return "removing";
   return "other";
+}
+
+function quoteShellArg(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+function assertDockerRef(ref: string): string {
+  const trimmed = ref.trim();
+  if (!trimmed || !/^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,255}$/.test(trimmed)) {
+    throw new Error("Invalid Docker resource identifier");
+  }
+  return trimmed;
 }
 
 export async function listContainers(
@@ -82,7 +94,7 @@ export async function listContainers(
     names: cols[1] ?? "",
     image: cols[2] ?? "",
     status: cols[3] ?? "",
-    state: normalizeState(cols[3]),
+    state: normalizeState(cols[4] || cols[3]),
     ports: cols[5] ?? "",
     created: cols[6] ?? "",
   })).filter((c) => c.id);
@@ -168,12 +180,13 @@ async function dockerAction(
   action: string,
   id: string,
 ): Promise<{ ok: boolean; message: string }> {
-  const cmd = `docker ${action} ${id}`;
+  const safeId = assertDockerRef(id);
+  const cmd = `docker ${action} -- ${quoteShellArg(safeId)}`;
   const { stdout, stderr, code } = await runSSHCommand(connection, cmd);
   if (code !== 0) {
     return { ok: false, message: stderr.trim() || stdout.trim() || `docker ${action} failed` };
   }
-  return { ok: true, message: stdout.trim() || `${action} ${id} ok` };
+  return { ok: true, message: stdout.trim() || `${action} ${safeId} ok` };
 }
 
 export function startContainer(c: SSHConnection, id: string) {
@@ -208,7 +221,8 @@ export async function inspectContainer(
   connection: SSHConnection,
   id: string,
 ): Promise<string> {
-  const { stdout } = await runSSHCommand(connection, `docker inspect ${id}`);
+  const safeId = assertDockerRef(id);
+  const { stdout } = await runSSHCommand(connection, `docker inspect -- ${quoteShellArg(safeId)}`);
   return stdout;
 }
 
@@ -217,11 +231,15 @@ export async function getContainerLogs(
   id: string,
   opts: { tail?: number; since?: string } = {},
 ): Promise<string> {
-  const tail = opts.tail ? `--tail ${opts.tail}` : "";
-  const since = opts.since ? `--since ${opts.since}` : "";
+  const safeId = assertDockerRef(id);
+  const tailNum = opts.tail !== undefined && Number.isFinite(opts.tail) && opts.tail >= 0
+    ? Math.floor(opts.tail)
+    : undefined;
+  const tail = tailNum !== undefined ? `--tail ${tailNum}` : "";
+  const since = opts.since ? `--since ${quoteShellArg(opts.since)}` : "";
   const { stdout } = await runSSHCommand(
     connection,
-    `docker logs ${tail} ${since} ${id}`,
+    `docker logs ${tail} ${since} -- ${quoteShellArg(safeId)}`,
   );
   return stdout;
 }

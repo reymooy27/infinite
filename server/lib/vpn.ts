@@ -204,13 +204,14 @@ export async function deleteProfile(connection: SSHConnection, name: string): Pr
     `sudo -n /usr/bin/rm -f ${CONFIG_DIR}/${name}.conf ${CONFIG_DIR}/${name}.auth`,
     { timeoutMs: 15000 },
   );
-  await prisma.vpnProfile.deleteMany({ where: { connectionId: connection.id, name } });
   if (code !== 0) {
     const out = (stderr || stdout).trim();
     const failure = await sudoFailure(connection, out);
     if (failure) return failure;
+    await prisma.vpnProfile.deleteMany({ where: { connectionId: connection.id, name } });
     return { ok: true, message: `Removed stored profile; host file kept (${out.slice(0, 200) || "unknown error"})` };
   }
+  await prisma.vpnProfile.deleteMany({ where: { connectionId: connection.id, name } });
   return { ok: true, message: `Profile "${name}" removed` };
 }
 

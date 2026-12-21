@@ -86,9 +86,18 @@ const ALLOWED_ORIGINS = (
   .map((o) => o.trim())
   .filter(Boolean);
 
+const isAllowedOrigin = (origin: string | undefined): boolean => {
+  if (!origin) return true; // non-browser / same-origin / native mobile requests
+  if (ALLOWED_ORIGINS.includes("*")) return true;
+  return ALLOWED_ORIGINS.includes(origin);
+};
+
 app.use(
   cors({
-    origin: true,
+    origin: (origin, callback) => {
+      if (isAllowedOrigin(origin)) callback(null, true);
+      else callback(new Error(`Origin not allowed by CORS: ${origin}`));
+    },
     credentials: true,
   }),
 );
@@ -578,16 +587,18 @@ app.delete("/api/vpn/:connectionId/profile", async (req, res) => {
 app.post("/api/ssh/:connectionId/set-clipboard", async (req, res) => {
   const connectionId = parseInt(String(req.params.connectionId || "0"), 10);
   const filePath = String(req.body?.path || "");
-  if (!connectionId || !filePath.startsWith("/")) {
+  if (!connectionId || !filePath.startsWith("/") || /[\0\r\n]/.test(filePath)) {
     res.status(400).json({ error: "Missing connectionId or path" });
     return;
   }
+  const shPath = `'${filePath.replace(/'/g, `'\\''`)}'`;
+  const applePath = filePath.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   const command = [
-    `if command -v wl-copy >/dev/null 2>&1 && wl-copy -t image/png < '${filePath}' 2>/dev/null; then`,
+    `if command -v wl-copy >/dev/null 2>&1 && wl-copy -t image/png < ${shPath} 2>/dev/null; then`,
     `echo wayland`,
-    `elif command -v xclip >/dev/null 2>&1 && xclip -selection clipboard -t image/png -i '${filePath}' 2>/dev/null; then`,
+    `elif command -v xclip >/dev/null 2>&1 && xclip -selection clipboard -t image/png -i ${shPath} 2>/dev/null; then`,
     `echo x11`,
-    `elif [ "$(uname)" = "Darwin" ] && osascript -e 'set the clipboard to (read (POSIX file "${filePath}") as «class PNGf»)' 2>/dev/null; then`,
+    `elif [ "$(uname)" = "Darwin" ] && osascript -e 'set the clipboard to (read (POSIX file "${applePath}") as «class PNGf»)' 2>/dev/null; then`,
     `echo macos`,
     `else exit 3; fi`,
   ].join(" ");
@@ -714,6 +725,12 @@ async function loadConnection(connId: number, userId: string) {
 }
 
 server.on("upgrade", (req: IncomingMessage, socket, head) => {
+  const origin = typeof req.headers.origin === "string" ? req.headers.origin : undefined;
+  if (!isAllowedOrigin(origin)) {
+    socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+    socket.destroy();
+    return;
+  }
   const pathname = req.url ? new URL(req.url, "http://localhost").pathname : "";
 
   if (pathname === "/ws/ssh" || pathname === "/ws/sftp" || pathname === "/ws/voice") {

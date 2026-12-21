@@ -3,9 +3,17 @@ import { randomBytes, createCipheriv, createDecipheriv } from "crypto";
 const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 16;
 
-export function encrypt(text: string, secret: string): string {
+function keyFromSecret(secret: string): Buffer {
   if (!secret) throw new Error("ENCRYPTION_SECRET not set");
   const key = Buffer.from(secret, "hex");
+  if (key.length !== 32) {
+    throw new Error("ENCRYPTION_SECRET must be a 64-character hex string (32 bytes)");
+  }
+  return key;
+}
+
+export function encrypt(text: string, secret: string): string {
+  const key = keyFromSecret(secret);
   const iv = randomBytes(IV_LENGTH);
   const cipher = createCipheriv(ALGORITHM, key, iv);
   let encrypted = cipher.update(text, "utf8", "hex");
@@ -15,9 +23,11 @@ export function encrypt(text: string, secret: string): string {
 }
 
 export function decrypt(data: string, secret: string): string {
-  if (!secret) throw new Error("ENCRYPTION_SECRET not set");
-  const key = Buffer.from(secret, "hex");
+  const key = keyFromSecret(secret);
   const parts = data.split(":");
+  if (parts.length !== 3 || !parts[0] || !parts[1] || parts[2] === undefined) {
+    throw new Error("Invalid encrypted payload format");
+  }
   const iv = Buffer.from(parts[0], "hex");
   const tag = Buffer.from(parts[1], "hex");
   const encrypted = parts[2];

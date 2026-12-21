@@ -24,6 +24,7 @@ tsconfig.tsbuildinfo
 *.local
 
 .env
+.env.bak*
 server/.env
 # Mobile app env is a committed build toggle (no secrets)
 !apps/mobile/.env

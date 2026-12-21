@@ -16,6 +16,18 @@ const connectionSelect = {
   createdAt: true,
 };
 
+function parseHostname(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!trimmed.includes("://")) return trimmed.slice(0, 255);
+  try {
+    const u = new URL(trimmed.startsWith("http") ? trimmed : `https://${trimmed}`);
+    return u.hostname ? u.hostname.slice(0, 255) : null;
+  } catch {
+    return null;
+  }
+}
+
 // GET /api/connections
 router.get("/", async (_req, res) => {
   try {
@@ -42,12 +54,11 @@ router.post("/", async (req, res) => {
   }
 
   const trimmedName = String(name).trim().slice(0, 100);
-  const rawHost = String(host).trim();
-  const trimmedHost = (rawHost.includes("://") ? new URL(rawHost.startsWith("http") ? rawHost : `https://${rawHost}`).hostname : rawHost).slice(0, 255);
+  const trimmedHost = parseHostname(String(host));
   const trimmedUsername = String(username).trim().slice(0, 64);
   const parsedPort = Math.min(65535, Math.max(1, parseInt(port) || 22));
 
-  if (!/^[a-zA-Z0-9._\-]+$/.test(trimmedHost) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmedHost)) {
+  if (!trimmedHost || (!/^[a-zA-Z0-9._\-]+$/.test(trimmedHost) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmedHost))) {
     res.status(400).json({ error: "Invalid hostname" });
     return;
   }
@@ -113,13 +124,12 @@ router.patch("/:id", async (req, res) => {
     }
 
     const trimmedName = String(name).trim().slice(0, 100);
-    const rawHost = String(host).trim();
-    const trimmedHost = (rawHost.includes("://") ? new URL(rawHost.startsWith("http") ? rawHost : `https://${rawHost}`).hostname : rawHost).slice(0, 255);
+    const trimmedHost = parseHostname(String(host));
     const trimmedUsername = String(username).trim().slice(0, 64);
     const parsedPort = Math.min(65535, Math.max(1, parseInt(port) || 22));
     const normalizedAuthType = authType === "key" ? "key" : "password";
 
-    if (!/^[a-zA-Z0-9._\-]+$/.test(trimmedHost) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmedHost)) {
+    if (!trimmedHost || (!/^[a-zA-Z0-9._\-]+$/.test(trimmedHost) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmedHost))) {
       res.status(400).json({ error: "Invalid hostname" });
       return;
     }
