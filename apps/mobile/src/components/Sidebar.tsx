@@ -3,9 +3,9 @@ import { type Href, useNavigation, usePathname, useRouter } from "expo-router";
 import type { DrawerContentComponentProps } from "expo-router/drawer";
 import { DrawerActions } from "expo-router/react-navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Text } from "@/components/Text";
+import { Text, TextInput } from "@/components/Text";
 import { ProjectAvatar } from "@/components/ProjectAvatar";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatElapsed, relTime } from "@/agent/opencode";
 import { clearBusySince, markBusySince, useBusySince } from "@/agent/busySince";
@@ -26,6 +26,7 @@ interface NavItem {
 }
 
 const SYSTEM: NavItem[] = [
+  { label: "Projects", path: "/projects", icon: "folder-outline" },
   { label: "System Monitor", path: "/monitor", icon: "speedometer-outline" },
   { label: "Docker", path: "/docker", icon: "cube-outline" },
   { label: "Usage", path: "/usage", icon: "stats-chart-outline" },
@@ -116,7 +117,7 @@ export function SidebarContent({ navigation }: DrawerContentComponentProps) {
         contentContainerStyle={styles.nav}
         showsVerticalScrollIndicator={false}
       >
-        <ProjectsSection
+        <SessionsSection
           onClose={() => navigation.closeDrawer()}
           onManage={() => go("/projects")}
         />
@@ -140,129 +141,10 @@ export function SidebarContent({ navigation }: DrawerContentComponentProps) {
   );
 }
 
-function ProjectsSection({
-  onClose,
-  onManage,
-}: {
-  onClose: () => void;
-  onManage: () => void;
-}) {
-  const projects = useAppStore((s) => s.projects);
-  const connections = useAppStore((s) => s.connections);
-  const activeProjectId = useAppStore((s) => s.activeProjectId);
-  const recentProjectIds = useAppStore((s) => s.recentProjectIds);
-  const setActiveProject = useAppStore((s) => s.setActiveProject);
-  const requestThread = useAppStore((s) => s.requestThread);
-  const router = useRouter();
-
-  const ordered = useMemo(() => {
-    const rank = new Map<string, number>(
-      recentProjectIds.map((id, i): [string, number] => [id, i]),
-    );
-    const active = projects.find((p) => p.id === activeProjectId);
-    const rest = projects
-      .filter((p) => p.id !== activeProjectId)
-      .sort(
-        (a, b) =>
-          (rank.get(a.id) ?? Number.POSITIVE_INFINITY) -
-          (rank.get(b.id) ?? Number.POSITIVE_INFINITY),
-      );
-    return active ? [active, ...rest] : rest;
-  }, [projects, activeProjectId, recentProjectIds]);
-
-  const groups = useMemo(() => {
-    const byConnection = new Map<
-      string,
-      { connectionId: number | null; projects: typeof ordered }
-    >();
-    for (const project of ordered) {
-      const connectionId = project.connectionId ?? null;
-      const key = connectionId === null ? "none" : String(connectionId);
-      let group = byConnection.get(key);
-      if (!group) {
-        group = { connectionId, projects: [] };
-        byConnection.set(key, group);
-      }
-      group.projects.push(project);
-    }
-    return Array.from(byConnection.values());
-  }, [ordered]);
-
-  const openProject = (id: string) => {
-    if (id !== activeProjectId) setActiveProject(id);
-    onClose();
-  };
-
-  const openThread = (projectId: string, threadId: string) => {
-    if (projectId !== activeProjectId) setActiveProject(projectId);
-    requestThread(threadId);
-    onClose();
-    router.navigate("/" as Href);
-  };
-
-  return (
-    <View style={styles.section}>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Projects</Text>
-        <Pressable
-          onPress={onManage}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Manage projects"
-          style={({ pressed }) => [styles.manageBtn, pressed && styles.pressed]}
-        >
-          <Ionicons name="add" size={16} color={theme.fgDim} />
-        </Pressable>
-      </View>
-      {ordered.length === 0 ? (
-        <Text style={styles.emptyProjects}>No projects yet</Text>
-      ) : (
-        <View style={styles.projectGroups}>
-          {groups.map((group) => {
-            const conn =
-              group.connectionId === null
-                ? null
-                : connections.find((c) => c.id === group.connectionId) ?? null;
-            const label =
-              group.connectionId === null
-                ? "No machine"
-                : conn
-                  ? conn.name
-                  : `Connection #${group.connectionId}`;
-            return (
-              <View
-                key={`machine-${group.connectionId ?? "none"}`}
-                style={styles.machineGroup}
-              >
-                <View style={styles.machineHeader}>
-                  <Ionicons name="server-outline" size={11} color={theme.fgDim} />
-                  <Text style={styles.machineName} numberOfLines={1}>
-                    {label}
-                  </Text>
-                  {conn ? (
-                    <Text style={styles.machineHost} numberOfLines={1}>
-                      {conn.username}@{conn.host}
-                    </Text>
-                  ) : null}
-                </View>
-                <View style={[styles.sectionItems, styles.projectList]}>
-                  {group.projects.map((p) => (
-                    <ProjectRow
-                      key={p.id}
-                      project={p}
-                      active={p.id === activeProjectId}
-                      onOpenProject={() => openProject(p.id)}
-                      onOpenThread={(threadId) => openThread(p.id, threadId)}
-                    />
-                  ))}
-                </View>
-              </View>
-            );
-          })}
-        </View>
-      )}
-    </View>
-  );
+interface SessionEntry {
+  project: { id: string; name: string; connectionId?: number | null };
+  thread: AgentThread;
+  machine: string;
 }
 
 const threadCache = new Map<string, AgentThread[]>();
@@ -273,196 +155,241 @@ function threadBusyKey(t: AgentThread): string {
     : t.id;
 }
 
-function ProjectRow({
-  project,
-  active,
-  onOpenProject,
-  onOpenThread,
+function SessionsSection({
+  onClose,
+  onManage,
 }: {
-  project: { id: string; name: string; directory?: string | null };
-  active: boolean;
-  onOpenProject: () => void;
-  onOpenThread: (threadId: string) => void;
+  onClose: () => void;
+  onManage: () => void;
 }) {
-  const [threads, setThreads] = useState<AgentThread[] | null>(
-    () => threadCache.get(project.id) ?? null,
-  );
-  const [ocBusy, setOcBusy] = useState<Set<string>>(new Set());
-  const [now, setNow] = useState(0);
+  const projects = useAppStore((s) => s.projects);
+  const connections = useAppStore((s) => s.connections);
+  const activeAgentKey = useAppStore((s) => s.activeAgentKey);
+  const setActiveProject = useAppStore((s) => s.setActiveProject);
+  const requestThread = useAppStore((s) => s.requestThread);
+  const router = useRouter();
   const busySince = useBusySince();
   const attention = useAttention();
-  const busyRef = useRef<Set<string>>(new Set());
+
+  const [threadsByProject, setThreadsByProject] = useState<
+    Record<string, AgentThread[]>
+  >(() => Object.fromEntries(threadCache));
+  const [ocBusy, setOcBusy] = useState<Record<string, Record<string, boolean>>>({});
+  const [query, setQuery] = useState("");
+  const [now, setNow] = useState(0);
+  const prevBusyRef = useRef<Record<string, Set<string>>>({});
 
   useEffect(() => {
-    let live = true;
-    const load = () => {
-      threadsApi
-        .list(project.id)
-        .then((data) => {
-          if (!live) return;
-          const list = Array.isArray(data) ? data : [];
-          threadCache.set(project.id, list);
-          setThreads(list);
-        })
-        .catch(() => {
-          if (live) setThreads((prev) => prev ?? []);
-        });
-    };
-    load();
-    const timer = setInterval(load, 5000);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, [project.id]);
-
-  useEffect(() => {
+    if (projects.length === 0) return;
     let live = true;
     const poll = async () => {
-      try {
-        const data = await opencodeApi.sessionStatus(project.id);
-        if (!live) return;
-        const busy = new Set<string>();
-        for (const [sid, st] of Object.entries(data ?? {})) {
-          if (st?.type && st.type !== "idle") busy.add(sid);
-        }
-        for (const sid of busy) markBusySince(sid);
-        for (const sid of busyRef.current) if (!busy.has(sid)) clearBusySince(sid);
-        busyRef.current = busy;
-        setOcBusy(busy);
-      } catch {
-        /* best-effort */
-      }
+      const nextThreads: Record<string, AgentThread[]> = {};
+      const nextBusy: Record<string, Record<string, boolean>> = {};
+      await Promise.all(
+        projects.map(async (project) => {
+          try {
+            const list = await threadsApi.list(project.id);
+            if (Array.isArray(list)) {
+              nextThreads[project.id] = list;
+              threadCache.set(project.id, list);
+              for (const t of list) {
+                if (t.harnessId === "opencode") continue;
+                if (t.status === "running") markBusySince(t.id);
+                else clearBusySince(t.id);
+              }
+            }
+          } catch {
+            /* best-effort */
+          }
+          try {
+            const status = await opencodeApi.sessionStatus(project.id);
+            const busy: Record<string, boolean> = {};
+            for (const [sid, st] of Object.entries(status ?? {})) {
+              if (st?.type && st.type !== "idle") busy[sid] = true;
+            }
+            nextBusy[project.id] = busy;
+            const prev = prevBusyRef.current[project.id] ?? new Set<string>();
+            for (const sid of Object.keys(busy)) markBusySince(sid);
+            for (const sid of prev) if (!busy[sid]) clearBusySince(sid);
+            prevBusyRef.current[project.id] = new Set(Object.keys(busy));
+          } catch {
+            /* serve not running */
+          }
+        }),
+      );
+      if (!live) return;
+      setThreadsByProject((prev) => ({ ...prev, ...nextThreads }));
+      setOcBusy(nextBusy);
     };
     void poll();
-    const timer = setInterval(() => void poll(), 3000);
+    const timer = setInterval(() => void poll(), 5000);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [project.id]);
+  }, [projects]);
 
-  useEffect(() => {
-    if (!threads) return;
-    for (const t of threads) {
-      if (t.harnessId === "opencode") continue;
-      if (t.status === "running") markBusySince(t.id);
-      else clearBusySince(t.id);
+  const machineName = (connectionId?: number | null) => {
+    if (connectionId == null) return "No machine";
+    const conn = connections.find((c) => c.id === connectionId);
+    return conn ? conn.name : `Connection #${connectionId}`;
+  };
+
+  const entries = useMemo(() => {
+    const out: SessionEntry[] = [];
+    for (const project of projects) {
+      const threads = threadsByProject[project.id];
+      if (!threads) continue;
+      const machine = machineName(project.connectionId);
+      for (const thread of threads) {
+        out.push({ project, thread, machine });
+      }
     }
-  }, [threads]);
+    const isActive = (e: SessionEntry) =>
+      activeAgentKey === `${e.project.id}:${e.thread.id}`;
+    out.sort((a, b) => {
+      const aActive = isActive(a);
+      const bActive = isActive(b);
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      return Date.parse(b.thread.updatedAt) - Date.parse(a.thread.updatedAt);
+    });
+    return out;
+  }, [projects, threadsByProject, connections, activeAgentKey]);
 
-  const isBusy = (t: AgentThread) =>
-    t.status === "running" ||
-    (t.harnessId === "opencode" &&
-      !!t.providerSessionId &&
-      ocBusy.has(t.providerSessionId)) ||
-    busySince[threadBusyKey(t)] != null;
+  const isRunning = (entry: SessionEntry) =>
+    entry.thread.status === "running" ||
+    (entry.thread.harnessId === "opencode" &&
+      !!entry.thread.providerSessionId &&
+      !!ocBusy[entry.project.id]?.[entry.thread.providerSessionId]) ||
+    busySince[threadBusyKey(entry.thread)] != null;
 
-  const sortedThreads = useMemo(() => {
-    const list = threads ?? [];
-    return [...list].sort(
-      (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
-    );
-  }, [threads]);
-
-  const anyBusy = sortedThreads.some(isBusy);
+  const anyRunning = entries.some(isRunning);
   useEffect(() => {
-    if (!anyBusy) return;
+    if (!anyRunning) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [anyBusy]);
+  }, [anyRunning]);
 
-  const projectAttention = useMemo(
-    () => Object.values(attention).find((a) => a.projectId === project.id),
-    [attention, project.id],
-  );
+  const normalized = query.trim().toLowerCase();
+  const filtered = normalized
+    ? entries.filter(({ project, thread, machine }) =>
+        `${thread.title} ${HARNESS_LABELS[thread.harnessId]} ${project.name} ${machine}`
+          .toLowerCase()
+          .includes(normalized),
+      )
+    : entries;
+
+  const openThread = (projectId: string, threadId: string) => {
+    if (projectId !== useAppStore.getState().activeProjectId) {
+      setActiveProject(projectId);
+    }
+    requestThread(threadId);
+    onClose();
+    router.navigate("/" as Href);
+  };
 
   return (
-    <View style={[styles.projCard, active && styles.projCardActive]}>
-      <Pressable
-        onPress={onOpenProject}
-        accessibilityRole="button"
-        accessibilityLabel={project.name}
-        style={({ pressed }) => [styles.projMain, pressed && styles.rowPressed]}
-      >
-        <ProjectAvatar projectId={project.id} name={project.name} style={styles.projIcon} />
-        <View style={styles.projText}>
-          <Text
-            numberOfLines={1}
-            style={[styles.projName, active && styles.projNameActive]}
-          >
-            {project.name}
-          </Text>
-        </View>
-        {active ? <Text style={styles.activeTag}>active</Text> : null}
-        {projectAttention ? (
-          <Ionicons
-            name={
-              projectAttention.kind === "question"
-                ? "help-circle"
-                : "shield-half-outline"
-            }
-            size={14}
-            color={theme.warn}
-          />
-        ) : null}
-      </Pressable>
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Sessions</Text>
+        <Pressable
+          onPress={onManage}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Manage projects"
+          style={({ pressed }) => [styles.manageBtn, pressed && styles.pressed]}
+        >
+          <Ionicons name="add" size={16} color={theme.fgDim} />
+        </Pressable>
+      </View>
 
-      {threads === null ? (
-        <View style={styles.sessionList}>
-          <ActivityIndicator
-            size="small"
-            color={theme.fgDim}
-            style={styles.sessionLoading}
-          />
-        </View>
-      ) : sortedThreads.length > 0 ? (
-        <View style={styles.sessionList}>
-          {sortedThreads.map((t) => {
-            const key = threadBusyKey(t);
-            const since = busySince[key];
-            const running = isBusy(t);
+      <View style={styles.search}>
+        <Ionicons name="search" size={13} color={theme.fgDim} />
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search sessions"
+          placeholderTextColor={theme.fgDim}
+          style={styles.searchInput}
+          autoCapitalize="none"
+        />
+        {query ? (
+          <Pressable onPress={() => setQuery("")} hitSlop={8} accessibilityLabel="Clear search">
+            <Ionicons name="close" size={14} color={theme.fgDim} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      {entries.length === 0 ? (
+        <Text style={styles.emptyProjects}>No sessions yet</Text>
+      ) : filtered.length === 0 ? (
+        <Text style={styles.emptyProjects}>No match</Text>
+      ) : (
+        <View style={styles.sectionItems}>
+          {filtered.map((entry) => {
+            const { project, thread, machine } = entry;
+            const key = threadBusyKey(thread);
+            const running = isRunning(entry);
+            const since = busySince[key] ?? (running ? Date.parse(thread.updatedAt) : undefined);
             const att = attention[`${project.id}:${key}`];
+            const active = activeAgentKey === `${project.id}:${thread.id}`;
             return (
               <Pressable
-                key={t.id}
-                onPress={() => onOpenThread(t.id)}
+                key={`${project.id}:${thread.id}`}
+                onPress={() => openThread(project.id, thread.id)}
                 accessibilityRole="button"
-                accessibilityLabel={t.title || "Session"}
-                style={({ pressed }) => [styles.sessionRow, pressed && styles.rowPressed]}
+                accessibilityLabel={thread.title || "Session"}
+                accessibilityState={{ selected: active }}
+                style={({ pressed }) => [
+                  styles.sessionCard,
+                  active && styles.sessionCardActive,
+                  pressed && styles.rowPressed,
+                ]}
               >
-                {att ? (
-                  <Ionicons
-                    name={att.kind === "question" ? "help-circle" : "shield-half-outline"}
-                    size={13}
-                    color={theme.warn}
-                  />
-                ) : running ? (
-                  <Spinner size={12} color={theme.accent} />
-                ) : (
-                  <View style={styles.sessionDot} />
-                )}
-                <Text numberOfLines={1} style={styles.sessionTitle}>
-                  {t.title || "Untitled"}
-                </Text>
-                <Text style={styles.sessionHarness}>
-                  {HARNESS_LABELS[t.harnessId]}
-                </Text>
-                {since != null && running ? (
-                  <Text style={styles.sessionElapsed}>
-                    {formatElapsed(now - since)}
-                  </Text>
-                ) : (
-                  <Text style={styles.sessionTime}>
-                    {relTime(Date.parse(t.updatedAt))}
-                  </Text>
-                )}
+                <ProjectAvatar
+                  projectId={project.id}
+                  name={project.name}
+                  style={styles.projIcon}
+                />
+                <View style={styles.sessionText}>
+                  <View style={styles.sessionTop}>
+                    {att ? (
+                      <Ionicons
+                        name={
+                          att.kind === "question"
+                            ? "help-circle"
+                            : "shield-half-outline"
+                        }
+                        size={13}
+                        color={theme.warn}
+                      />
+                    ) : running ? (
+                      <Spinner size={12} color={theme.accent} />
+                    ) : null}
+                    <Text numberOfLines={1} style={styles.sessionTitle}>
+                      {thread.title || "Untitled"}
+                    </Text>
+                    <Text style={running ? styles.sessionElapsed : styles.sessionTime}>
+                      {running && since != null
+                        ? formatElapsed(now - since)
+                        : relTime(Date.parse(thread.updatedAt))}
+                    </Text>
+                  </View>
+                  <View style={styles.sessionSub}>
+                    <Text style={styles.harnessTag}>
+                      {HARNESS_LABELS[thread.harnessId]}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.sessionMeta}>
+                      {project.name} · {machine}
+                    </Text>
+                  </View>
+                </View>
               </Pressable>
             );
           })}
         </View>
-      ) : null}
+      )}
     </View>
   );
 }
@@ -600,82 +527,52 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: theme.accent,
   },
-  projectGroups: { gap: 10 },
-  machineGroup: { gap: 4 },
-  machineHeader: {
+  search: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 4,
-    paddingTop: 2,
+    gap: 7,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+    backgroundColor: theme.bg,
+    minHeight: 38,
+    marginHorizontal: 2,
   },
-  machineName: {
-    color: theme.fgDim,
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-    flexShrink: 1,
-  },
-  machineHost: {
-    color: theme.fgDim,
-    fontSize: 10,
-    fontFamily: theme.mono,
-    marginLeft: "auto",
-    flexShrink: 1,
-  },
-  projectList: { gap: 6 },
-  projCard: {
+  searchInput: { flex: 1, color: theme.fg, fontSize: 12, paddingVertical: 8 },
+  projIcon: { width: 26, height: 26, borderRadius: 6 },
+  sessionCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
     borderRadius: theme.radius,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.border,
     backgroundColor: theme.bgElevated,
-    overflow: "hidden",
   },
-  projCardActive: {
+  sessionCardActive: {
     borderColor: theme.accent,
     backgroundColor: `${theme.accent}1f`,
   },
-  projMain: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-  projText: { flex: 1 },
-  projName: { color: theme.fg, fontSize: 14 },
-  projNameActive: { color: theme.accent, fontWeight: "600" },
-  projIcon: { width: 20, height: 20, borderRadius: 4 },
-  activeTag: { color: theme.accent, fontSize: 10, fontWeight: "700" },
-  sessionList: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: theme.border,
-    paddingVertical: 4,
-  },
-  sessionLoading: { alignSelf: "flex-start", marginVertical: 8, marginLeft: 10 },
-  sessionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: theme.radius,
-  },
-  sessionDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: theme.border,
-  },
-  sessionTitle: { color: theme.fg, fontSize: 12, flex: 1 },
-  sessionHarness: {
+  sessionText: { flex: 1, gap: 3 },
+  sessionTop: { flexDirection: "row", alignItems: "center", gap: 6 },
+  sessionTitle: { color: theme.fg, fontSize: 13, flex: 1 },
+  sessionSub: { flexDirection: "row", alignItems: "center", gap: 5 },
+  harnessTag: {
     color: theme.fgDim,
     fontSize: 9,
     fontWeight: "700",
     textTransform: "uppercase",
     letterSpacing: 0.4,
+    borderRadius: 3,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    backgroundColor: theme.bg,
+    overflow: "hidden",
   },
+  sessionMeta: { color: theme.fgDim, fontSize: 10, flex: 1 },
   sessionTime: { color: theme.fgDim, fontSize: 10 },
   sessionElapsed: {
     color: theme.accent,

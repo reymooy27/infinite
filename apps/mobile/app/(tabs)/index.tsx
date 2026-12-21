@@ -110,6 +110,7 @@ export default function AgentScreen() {
   const clearRequestedSession = useAppStore((s) => s.clearRequestedSession);
   const requestedThreadId = useAppStore((s) => s.requestedThreadId);
   const clearRequestedThread = useAppStore((s) => s.clearRequestedThread);
+  const setActiveAgentKey = useAppStore((s) => s.setActiveAgentKey);
   const connectionId = project?.connectionId ?? activeConnectionId ?? null;
 
   useEffect(() => {
@@ -271,6 +272,32 @@ export default function AgentScreen() {
     () => (shownBusy ? undefined : lastTurnDuration(agent.messages)),
     [shownBusy, agent.messages],
   );
+
+  useEffect(() => {
+    if (!activeProjectId) {
+      setActiveAgentKey(null);
+      return;
+    }
+    const sessionThread =
+      isOpencode && agent.activeSessionId
+        ? threadsState.threads.find(
+            (t) =>
+              t.harnessId === "opencode" &&
+              t.providerSessionId === agent.activeSessionId,
+          )
+        : undefined;
+    const threadId = activeThread?.id ?? sessionThread?.id ?? null;
+    setActiveAgentKey(
+      threadId ? `${activeProjectId}:${threadId}` : null,
+    );
+  }, [
+    activeProjectId,
+    activeThread?.id,
+    isOpencode,
+    agent.activeSessionId,
+    threadsState.threads,
+    setActiveAgentKey,
+  ]);
 
   useEffect(() => {
     const sid = agent.activeSessionId;
