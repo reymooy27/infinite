@@ -578,6 +578,55 @@ export const SSHPane = ({
     let bellTitle = "Terminal";
     let askedNotify = false;
 
+    // DOM overlay instead of an xterm decoration: the decoration marker parked
+    // the ghost a row below and only repainted after the SSH echo came back.
+    const container = terminalRef.current;
+    const ghostEl = document.createElement("div");
+    ghostEl.style.cssText = `position:absolute;display:none;pointer-events:auto;cursor:pointer;white-space:pre;z-index:5;font-family:"JetBrains Mono",monospace;color:rgba(255,255,255,0.38);user-select:none;`;
+    container.appendChild(ghostEl);
+
+    const updateGhost = () => {
+      const buf = suggestBufRef.current;
+      const b = term.buffer.active;
+      const cursorLine =
+        b.getLine(b.baseY + b.cursorY)?.translateToString().trimEnd() ?? "";
+      const suffix =
+        buf && isShellPromptLine(cursorLine)
+          ? (suggest(buf, 1)[0]?.cmd.slice(buf.length) ?? "")
+          : "";
+      const row = b.baseY + b.cursorY - b.viewportY;
+      const screen = term.element?.querySelector(".xterm-screen");
+      if (!suffix || !screen || row < 0 || row >= term.rows) {
+        ghostEl.style.display = "none";
+        return;
+      }
+      const cell = term._core?._renderService?.dimensions?.css?.cell;
+      const cellW = cell?.width || screen.clientWidth / term.cols;
+      const cellH = cell?.height || screen.clientHeight / term.rows;
+      const sr = screen.getBoundingClientRect();
+      const cr = container.getBoundingClientRect();
+      ghostEl.textContent = suffix;
+      ghostEl.style.display = "block";
+      ghostEl.style.left = `${sr.left - cr.left + b.cursorX * cellW}px`;
+      ghostEl.style.top = `${sr.top - cr.top + row * cellH}px`;
+      ghostEl.style.height = `${cellH}px`;
+      ghostEl.style.lineHeight = `${cellH}px`;
+      ghostEl.style.fontSize = `${terminalFontSize}px`;
+    };
+
+    ghostEl.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    ghostEl.addEventListener("pointerup", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const buf = suggestBufRef.current;
+      const suffix = suggest(buf, 1)[0]?.cmd.slice(buf.length) ?? "";
+      if (!suffix) return;
+      suggestBufRef.current = buf + suffix;
+      updateGhost();
+      if (wsRef.current?.readyState === WebSocket.OPEN)
+        wsRef.current.send(JSON.stringify({ type: "data", data: suffix }));
+    });
+
     term.onData((data) => {
       // Asking here keeps the prompt inside a real keydown gesture (Safari requires it).
       // Once per session: onData fires per keystroke, and a dismissed prompt leaves
@@ -618,81 +667,18 @@ export const SSHPane = ({
           suggestBufRef.current = "";
         }
       }
+      updateGhost();
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: "data", data }));
       }
     });
 
-    // Fish-style inline completion: the top suggestion's remaining suffix is
-    // drawn as dim ghost text right after the cursor — no dropdown covering
-    // the terminal. Redrawn on each parsed write so it follows the echoed
-    // cursor; pointerup on the ghost sends the completion.
-    // xterm 6 quirks: the decoration element is created at RENDER time (style
-    // it via onRender, it's undefined right after registerDecoration), the
-    // renderer rewrites width/top every frame (undo the 1-cell width clip
-    // there), and x-position is the `x` option in cells (no pixel offsetX).
-    let ghostDeco = undefined;
-    let ghostMarker = undefined;
-    let ghostStyledEl = undefined;
-    const drawGhost = () => {
-      ghostDeco?.dispose();
-      ghostDeco = undefined;
-      ghostMarker?.dispose();
-      ghostMarker = undefined;
-      ghostStyledEl = undefined;
-      const buf = suggestBufRef.current;
-      if (!buf) return;
-      const cursorLine =
-        term.buffer.active
-          .getLine(term.buffer.active.baseY + term.buffer.active.cursorY)
-          ?.translateToString()
-          .trimEnd() ?? "";
-      if (!isShellPromptLine(cursorLine)) return;
-      const suffix = suggest(buf, 1)[0]?.cmd.slice(buf.length) ?? "";
-      if (!suffix) return;
-      ghostMarker = term.registerMarker(0);
-      ghostDeco =
-        ghostMarker &&
-        term.registerDecoration({
-          marker: ghostMarker,
-          anchor: "left",
-          x: term.buffer.active.cursorX,
-        });
-      ghostDeco?.onRender((el) => {
-        // Re-pin to the LIVE cursor every frame. The marker line was captured
-        // at write-time, but async prompt redraws (powerlevel10k, zsh async
-        // jobs) move the cursor after the parse — a marker captured during
-        // that transient window parks the ghost one row below the input.
-        // The renderer sets width/top every frame then fires this event, so
-        // overrides here win; resetting them here every frame is required.
-        const b = term.buffer.active;
-        const cell = term._core._renderService?.dimensions?.css?.cell;
-        if (cell?.height && cell?.width) {
-          el.style.top = `${(b.baseY + b.cursorY - b.viewportY) * cell.height}px`;
-          el.style.left = `${b.cursorX * cell.width}px`;
-        }
-        el.style.width = "auto";
-        el.style.overflow = "visible";
-        if (ghostStyledEl === el) return;
-        ghostStyledEl = el;
-        el.textContent = suffix;
-        el.title = "complete";
-        el.style.color = "rgba(255,255,255,0.38)";
-        el.style.whiteSpace = "pre";
-        el.style.pointerEvents = "auto";
-        el.style.cursor = "pointer";
-        el.addEventListener("pointerdown", (ev) => ev.stopPropagation());
-        el.addEventListener("pointerup", (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          suggestBufRef.current = "";
-          drawGhost();
-          if (wsRef.current?.readyState === WebSocket.OPEN)
-            wsRef.current.send(JSON.stringify({ type: "data", data: suffix }));
-        });
-      });
-    };
-    term.onWriteParsed(drawGhost);
+    const ghostSubs = [
+      term.onWriteParsed(updateGhost),
+      term.onRender(updateGhost),
+      term.onCursorMove(updateGhost),
+      term.onScroll(updateGhost),
+    ];
 
     // Claude Code (and any CLI) rings the bell when it finishes; forward it to the OS
     // only while the tab is in the background, otherwise it's just noise.
@@ -785,6 +771,8 @@ export const SSHPane = ({
         cancelAnimationFrame(resizeSyncRafRef.current);
       }
       pendingViewportRestoreRef.current = null;
+      ghostSubs.forEach((d) => d.dispose());
+      ghostEl.remove();
       term.dispose();
       termInstanceRef.current = null;
       fitRef.current = null;
@@ -1607,11 +1595,12 @@ export const SSHPane = ({
         ref={terminalRef}
         onMouseDown={lockKeyboard}
         className={mobileFocusFlow ? "w-full flex-1 min-h-0" : "w-full h-full"}
-        style={
-          enableTouchScroll && isMobile
+        style={{
+          position: "relative",
+          ...(enableTouchScroll && isMobile
             ? { touchAction: "pan-y", overscrollBehavior: "contain" }
-            : undefined
-        }
+            : {}),
+        }}
       />
 
       <input
