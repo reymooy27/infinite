@@ -77,6 +77,42 @@ export const projectsApi = {
     api.delete<{ ok: boolean }>(`/api/projects/${enc(id)}`),
 };
 
+export type RouterUsagePeriod = "today" | "24h" | "7d" | "30d" | "60d";
+
+export interface RouterUsageEntry {
+  requests?: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  cachedTokens?: number;
+  cost?: number;
+  lastUsed?: string;
+}
+
+export interface RouterUsageStats {
+  totalRequests?: number;
+  totalPromptTokens?: number;
+  totalCompletionTokens?: number;
+  totalCachedTokens?: number;
+  totalCost?: number;
+  byProvider?: Record<string, RouterUsageEntry>;
+  byModel?: Record<string, RouterUsageEntry>;
+  recentRequests?: Array<{
+    timestamp: string;
+    model: string;
+    provider?: string;
+    promptTokens: number;
+    completionTokens: number;
+    status?: string;
+  }>;
+}
+
+export const usageApi = {
+  stats: (period: RouterUsagePeriod, baseUrl?: string) =>
+    api.get<RouterUsageStats>(
+      `/api/router-usage/stats${query({ period, baseUrl })}`,
+    ),
+};
+
 export const sysmonApi = {
   stats: (connectionId: number, sort: "cpu" | "mem" = "cpu") =>
     api.get<SysStats>(`/api/sysmon/${connectionId}/stats?sort=${sort}`),

@@ -9,6 +9,7 @@ import {
   setApiBaseOverride,
 } from "@/config";
 import { ensureNotifications } from "@/agent/notify";
+import { getPref, setPref } from "@/lib/prefs";
 import { startKeepAlive, stopKeepAlive } from "@/agent/keepAlive";
 import {
   TERMINAL_BG_PRESETS,
@@ -19,6 +20,7 @@ import { theme } from "@/theme";
 export default function SettingsScreen() {
   const [value, setValue] = useState("");
   const [effective, setEffective] = useState(getApiBase());
+  const [usageUrl, setUsageUrl] = useState("");
 
   const terminalFontSize = useSettingsStore((s) => s.terminalFontSize);
   const chatFontSize = useSettingsStore((s) => s.chatFontSize);
@@ -33,6 +35,7 @@ export default function SettingsScreen() {
       await initConfig();
       setValue((await getApiBaseOverride()) ?? "");
       setEffective(getApiBase());
+      setUsageUrl(await getPref<string>("router-usage-base-url", ""));
     })();
   }, []);
 
@@ -40,6 +43,15 @@ export default function SettingsScreen() {
     await setApiBaseOverride(value || null);
     setEffective(getApiBase());
     Alert.alert("Saved", `API base: ${getApiBase()}`);
+  };
+
+  const saveUsageUrl = async () => {
+    const trimmed = usageUrl.trim();
+    await setPref("router-usage-base-url", trimmed);
+    Alert.alert(
+      "Saved",
+      trimmed ? `Usage source: ${trimmed}` : "Usage source: server default",
+    );
   };
 
   const toggleNotify = async (on: boolean) => {
@@ -169,6 +181,32 @@ export default function SettingsScreen() {
           onChange={(v) => setSetting("chatFontSize", v)}
         />
       </Row>
+
+      <Text style={styles.section}>Usage</Text>
+      <Text style={styles.label}>9router base URL</Text>
+      <TextInput
+        style={styles.input}
+        value={usageUrl}
+        onChangeText={setUsageUrl}
+        placeholder="https://api.9router.com"
+        placeholderTextColor={theme.fgDim}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        accessibilityLabel="9router base URL"
+      />
+      <Pressable
+        onPress={() => void saveUsageUrl()}
+        accessibilityRole="button"
+        accessibilityLabel="Save usage URL"
+        style={({ pressed }) => [styles.save, pressed && styles.pressed]}
+      >
+        <Text style={styles.saveText}>Save usage URL</Text>
+      </Pressable>
+      <Text style={styles.hint}>
+        Leave empty to use the server default. The Usage screen reads token and
+        cost stats from this 9router instance.
+      </Text>
 
       <Text style={styles.section}>Notifications</Text>
 
