@@ -323,15 +323,37 @@ export function useVoiceInput(options: VoiceInputOptions = {}) {
   }, [endSession, updateStatus]);
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const clearTimer = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
     const subscription = AppState.addEventListener("change", (state) => {
+      clearTimer();
       if (state === "active") return;
       const session = sessionRef.current;
-      if (session?.active) {
-        failSession(session, new Error("Rekaman dibatalkan karena aplikasi tidak aktif."));
-      }
+      // Permission dialogs and other transient system UI pause the activity
+      // while the session is still connecting; don't kill it there.
+      if (!session?.active || statusRef.current !== "recording") return;
+      // Android can't keep the microphone in the background without a
+      // microphone foreground service. If the app really stays inactive,
+      // finish the turn cleanly instead of discarding the recording.
+      timer = setTimeout(() => {
+        timer = null;
+        if (AppState.currentState === "active") return;
+        if (statusRef.current !== "recording") return;
+        stopRef.current?.();
+      }, 1000);
     });
-    return () => subscription.remove();
-  }, [failSession]);
+
+    return () => {
+      clearTimer();
+      subscription.remove();
+    };
+  }, []);
 
   useEffect(
     () => () => {
