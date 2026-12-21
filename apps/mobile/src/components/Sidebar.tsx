@@ -76,6 +76,7 @@ export function SidebarContent({ navigation }: DrawerContentComponentProps) {
   const insets = useSafeAreaInsets();
   const fetchProjects = useAppStore((s) => s.fetchProjects);
   const fetchConnections = useAppStore((s) => s.fetchConnections);
+  const [sessionQuery, setSessionQuery] = useState("");
 
   useEffect(() => {
     void fetchProjects();
@@ -112,14 +113,51 @@ export function SidebarContent({ navigation }: DrawerContentComponentProps) {
         </Pressable>
       </View>
 
+      <View style={styles.sessionsHeader}>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Sessions</Text>
+          <Pressable
+            onPress={() => go("/projects")}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Manage projects"
+            style={({ pressed }) => [styles.manageBtn, pressed && styles.pressed]}
+          >
+            <Ionicons name="add" size={16} color={theme.fgDim} />
+          </Pressable>
+        </View>
+
+        <View style={styles.search}>
+          <Ionicons name="search" size={13} color={theme.fgDim} />
+          <TextInput
+            value={sessionQuery}
+            onChangeText={setSessionQuery}
+            placeholder="Search sessions"
+            placeholderTextColor={theme.fgDim}
+            style={styles.searchInput}
+            autoCapitalize="none"
+          />
+          {sessionQuery ? (
+            <Pressable
+              onPress={() => setSessionQuery("")}
+              hitSlop={8}
+              accessibilityLabel="Clear search"
+            >
+              <Ionicons name="close" size={14} color={theme.fgDim} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.nav}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         <SessionsSection
+          query={sessionQuery}
           onClose={() => navigation.closeDrawer()}
-          onManage={() => go("/projects")}
         />
       </ScrollView>
 
@@ -156,11 +194,11 @@ function threadBusyKey(t: AgentThread): string {
 }
 
 function SessionsSection({
+  query,
   onClose,
-  onManage,
 }: {
+  query: string;
   onClose: () => void;
-  onManage: () => void;
 }) {
   const projects = useAppStore((s) => s.projects);
   const connections = useAppStore((s) => s.connections);
@@ -175,7 +213,6 @@ function SessionsSection({
     Record<string, AgentThread[]>
   >(() => Object.fromEntries(threadCache));
   const [ocBusy, setOcBusy] = useState<Record<string, Record<string, boolean>>>({});
-  const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(20);
   const [now, setNow] = useState(0);
   const prevBusyRef = useRef<Record<string, Set<string>>>({});
@@ -297,36 +334,6 @@ function SessionsSection({
 
   return (
     <View style={styles.section}>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Sessions</Text>
-        <Pressable
-          onPress={onManage}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Manage projects"
-          style={({ pressed }) => [styles.manageBtn, pressed && styles.pressed]}
-        >
-          <Ionicons name="add" size={16} color={theme.fgDim} />
-        </Pressable>
-      </View>
-
-      <View style={styles.search}>
-        <Ionicons name="search" size={13} color={theme.fgDim} />
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search sessions"
-          placeholderTextColor={theme.fgDim}
-          style={styles.searchInput}
-          autoCapitalize="none"
-        />
-        {query ? (
-          <Pressable onPress={() => setQuery("")} hitSlop={8} accessibilityLabel="Clear search">
-            <Ionicons name="close" size={14} color={theme.fgDim} />
-          </Pressable>
-        ) : null}
-      </View>
-
       {entries.length === 0 ? (
         <Text style={styles.emptyProjects}>No sessions yet</Text>
       ) : visible.length === 0 ? (
@@ -548,6 +555,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: theme.accent,
   },
+  sessionsHeader: { gap: 8, paddingBottom: 8 },
   search: {
     flexDirection: "row",
     alignItems: "center",
