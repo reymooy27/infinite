@@ -155,46 +155,57 @@ async function importDiskHarnessThreads(
   if (sessions.length === 0) return;
   const existing = await prisma.agentThread.findMany({
     where: { projectId, harnessId },
-    select: { providerSessionId: true },
+    select: { id: true, providerSessionId: true, createdAt: true, updatedAt: true },
   });
-  const known = new Set(existing.map((row) => row.providerSessionId));
+  const known = new Map(existing.map((row) => [row.providerSessionId, row]));
   const missing = sessions.filter((s) => !known.has(s.providerSessionId));
-  if (missing.length === 0) return;
   const idBySession = new Map<string, string>();
-  try {
-    await prisma.agentThread.createMany({
-      data: missing.map((s) => {
-        const id = randomUUID();
-        idBySession.set(s.providerSessionId, id);
-        return {
-          id,
-          projectId,
-          harnessId,
-          providerSessionId: s.providerSessionId,
-          title: s.title?.trim() || "Untitled",
-          modelLabel: s.model ?? null,
-          createdAt: s.created ? new Date(s.created) : undefined,
-          updatedAt: s.updated ? new Date(s.updated) : undefined,
-        };
-      }),
-    });
-  } catch {
-    // concurrent import won the unique (project, harness, session) race
-    return;
+  if (missing.length > 0) {
+    try {
+      await prisma.agentThread.createMany({
+        data: missing.map((s) => {
+          const id = randomUUID();
+          idBySession.set(s.providerSessionId, id);
+          return {
+            id,
+            projectId,
+            harnessId,
+            providerSessionId: s.providerSessionId,
+            title: s.title?.trim() || "Untitled",
+            modelLabel: s.model ?? null,
+            createdAt: s.created ? new Date(s.created) : undefined,
+            updatedAt: s.updated ? new Date(s.updated) : undefined,
+          };
+        }),
+      });
+    } catch {
+      // concurrent import won the unique (project, harness, session) race
+      return;
+    }
   }
-  // Backfill timestamps so the sidebar orders by real activity, not import time.
-  const backfills = missing
-    .map((s) => ({ id: s.providerSessionId, created: s.created, updated: s.updated }))
-    .filter((s) => s.created || s.updated);
-  for (const s of backfills) {
-    const id = idBySession.get(s.id);
+  for (const s of sessions) {
+    const prev = known.get(s.providerSessionId);
+    const id = idBySession.get(s.providerSessionId) ?? prev?.id;
     if (!id) continue;
+    const createdAt = s.created ? new Date(s.created) : prev?.createdAt;
+    const sourceUpdated = s.updated ? new Date(s.updated) : prev?.updatedAt;
+    const updatedAt =
+      prev && sourceUpdated && prev.updatedAt > sourceUpdated
+        ? prev.updatedAt
+        : sourceUpdated;
+    if (
+      prev &&
+      createdAt?.getTime() === prev.createdAt.getTime() &&
+      updatedAt?.getTime() === prev.updatedAt.getTime()
+    ) {
+      continue;
+    }
     await prisma.agentThread
       .update({
         where: { id },
         data: {
-          ...(s.created ? { createdAt: new Date(s.created) } : {}),
-          ...(s.updated ? { updatedAt: new Date(s.updated) } : {}),
+          ...(createdAt ? { createdAt } : {}),
+          ...(updatedAt ? { updatedAt } : {}),
         },
       })
       .catch(() => {});
