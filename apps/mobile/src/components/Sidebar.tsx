@@ -26,13 +26,18 @@ interface NavItem {
 }
 
 const SYSTEM: NavItem[] = [
-  { label: "Projects", path: "/projects", icon: "folder-outline" },
   { label: "System Monitor", path: "/monitor", icon: "speedometer-outline" },
   { label: "Docker", path: "/docker", icon: "cube-outline" },
   { label: "Usage", path: "/usage", icon: "stats-chart-outline" },
   { label: "Files", path: "/files", icon: "swap-vertical-outline" },
   { label: "Connections", path: "/connections", icon: "server-outline" },
 ];
+
+const PROJECTS: NavItem = {
+  label: "Projects",
+  path: "/projects",
+  icon: "folder-outline",
+};
 
 const SETTINGS: NavItem = {
   label: "Settings",
@@ -113,18 +118,17 @@ export function SidebarContent({ navigation }: DrawerContentComponentProps) {
         </Pressable>
       </View>
 
+      <View style={styles.projectsRow}>
+        <Row
+          item={PROJECTS}
+          active={isActive(PROJECTS.path)}
+          onPress={() => go(PROJECTS.path)}
+        />
+      </View>
+
       <View style={styles.sessionsHeader}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Sessions</Text>
-          <Pressable
-            onPress={() => go("/projects")}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Manage projects"
-            style={({ pressed }) => [styles.manageBtn, pressed && styles.pressed]}
-          >
-            <Ionicons name="add" size={16} color={theme.fgDim} />
-          </Pressable>
         </View>
 
         <View style={styles.search}>
@@ -162,7 +166,13 @@ export function SidebarContent({ navigation }: DrawerContentComponentProps) {
       </ScrollView>
 
       <View style={styles.systemSection}>
-        <Section title="System" items={SYSTEM} isActive={isActive} onPress={go} />
+        <Section
+          title="System"
+          items={SYSTEM}
+          isActive={isActive}
+          onPress={go}
+          collapsible
+        />
       </View>
 
       <View style={styles.footer}>
@@ -427,25 +437,50 @@ function Section({
   items,
   isActive,
   onPress,
+  collapsible,
 }: {
   title: string;
   items: NavItem[];
   isActive: (path: string) => boolean;
   onPress: (path: string) => void;
+  collapsible?: boolean;
 }) {
+  const [open, setOpen] = useState(!collapsible);
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{title}</Text>
-      <View style={styles.sectionItems}>
-        {items.map((item) => (
-          <Row
-            key={item.path}
-            item={item}
-            active={isActive(item.path)}
-            onPress={() => onPress(item.path)}
+      {collapsible ? (
+        <Pressable
+          onPress={() => setOpen((v) => !v)}
+          accessibilityRole="button"
+          accessibilityLabel={`${title} section`}
+          accessibilityState={{ expanded: open }}
+          style={({ pressed }) => [
+            styles.sectionHeader,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text style={styles.sectionTitle}>{title}</Text>
+          <Ionicons
+            name={open ? "chevron-up" : "chevron-down"}
+            size={14}
+            color={theme.fgDim}
           />
-        ))}
-      </View>
+        </Pressable>
+      ) : (
+        <Text style={styles.sectionTitle}>{title}</Text>
+      )}
+      {open ? (
+        <View style={styles.sectionItems}>
+          {items.map((item) => (
+            <Row
+              key={item.path}
+              item={item}
+              active={isActive(item.path)}
+              onPress={() => onPress(item.path)}
+            />
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -507,6 +542,7 @@ const styles = StyleSheet.create({
   },
   scroll: { flex: 1 },
   nav: { gap: 14, paddingBottom: 6 },
+  projectsRow: { paddingBottom: 8 },
   systemSection: { paddingTop: 8, paddingBottom: 4 },
   section: { gap: 6 },
   sectionHeader: {
@@ -522,13 +558,6 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
     textTransform: "uppercase",
     paddingHorizontal: 4,
-  },
-  manageBtn: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius,
   },
   emptyProjects: {
     color: theme.fgDim,
