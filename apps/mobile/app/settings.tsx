@@ -24,6 +24,7 @@ export default function SettingsScreen() {
   const chatFontSize = useSettingsStore((s) => s.chatFontSize);
   const terminalBg = useSettingsStore((s) => s.terminalBg);
   const autoTmux = useSettingsStore((s) => s.autoTmux);
+  const showShortcuts = useSettingsStore((s) => s.showTerminalShortcuts);
   const notify = useSettingsStore((s) => s.notify);
   const setSetting = useSettingsStore((s) => s.set);
 
@@ -142,6 +143,19 @@ export default function SettingsScreen() {
       <Text style={styles.hint}>
         Keep a persistent tmux session so reconnecting a terminal doesn't lose
         running processes.
+      </Text>
+
+      <Row label="Shortcut bar">
+        <Switch
+          value={showShortcuts}
+          onValueChange={(v) => setSetting("showTerminalShortcuts", v)}
+          trackColor={{ false: theme.bgElevated, true: theme.primary }}
+          thumbColor={theme.fg}
+          accessibilityLabel="Terminal shortcut bar"
+        />
+      </Row>
+      <Text style={styles.hint}>
+        Row of Esc, Tab, Ctrl and tmux keys above the terminal.
       </Text>
 
       <Text style={styles.section}>Chat</Text>
