@@ -79,6 +79,7 @@ export const SSHPane = ({
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const suggestBufRef = useRef("");
+  const inputTrackerRef = useRef<((data: string) => void) | null>(null);
   const [voiceOverlayOpen, setVoiceOverlayOpen] = useState(false);
   const showTerminalShortcuts = useSettingsStore(
     (s) => s.showTerminalShortcuts,
@@ -639,7 +640,7 @@ export const SSHPane = ({
         panelEl.textContent = "";
         for (const item of matches) {
           const rowEl = document.createElement("div");
-          rowEl.style.cssText = `display:flex;justify-content:space-between;gap:12px;padding:3px 8px;border-radius:4px;cursor:pointer;white-space:pre;font-size:${Math.max(10, terminalFontSize - 1)}px;color:#e4e4e7;`;
+          rowEl.style.cssText = `display:flex;justify-content:space-between;gap:12px;padding:3px 8px;border-radius:4px;cursor:pointer;white-space:pre-wrap;word-break:break-all;font-size:${Math.max(10, terminalFontSize - 1)}px;color:#e4e4e7;`;
           const cmdEl = document.createElement("span");
           const typed = document.createElement("span");
           typed.textContent = item.cmd.slice(0, buf.length);
@@ -691,47 +692,37 @@ export const SSHPane = ({
       if (id) acceptCompletion(id.cmd);
     });
 
+    // Single funnel for keyboard, quick bar, paste and voice input.
+    const trackInput = (data: string) => {
+      const b = term.buffer.active;
+      const cursorLine =
+        b.getLine(b.baseY + b.cursorY)?.translateToString().trimEnd() ?? "";
+      if (isShellPromptLine(cursorLine)) {
+        let buf = suggestBufRef.current;
+        if (data === "\r" || data === "\n") {
+          recordCommand(buf);
+          buf = "";
+        } else if (data === "\x7f" || data === "\x08") {
+          buf = buf.slice(0, -1);
+        } else if (data === "\x03" || data === "\x15" || data === "\x04") {
+          buf = "";
+        } else if (/^[\x20-\x7e]+$/.test(data)) {
+          buf = (buf + data).slice(-200);
+        }
+        if (buf !== suggestBufRef.current) suggestBufRef.current = buf;
+      } else if (suggestBufRef.current !== "") {
+        suggestBufRef.current = "";
+      }
+      updateGhost();
+    };
+    inputTrackerRef.current = trackInput;
+
     term.onData((data) => {
-      // Asking here keeps the prompt inside a real keydown gesture (Safari requires it).
-      // Once per session: onData fires per keystroke, and a dismissed prompt leaves
-      // permission at "default" forever, so an unguarded call would re-ask on every key.
       if (!askedNotify && "Notification" in window && Notification.permission === "default") {
         askedNotify = true;
         void Notification.requestPermission();
       }
-      // Suggestion tracking mirrors the prompt line locally: printable chars
-      // append, backspace deletes, Enter commits; arrow/control escapes are
-      // dropped so they can't poison the buffer. Gated to shell prompts only —
-      // a TUI (opencode, claude code) re-renders its own input line, so
-      // mirroring desyncs and shows stale/foreign suggestions.
-      {
-        // Cursor row (baseY + cursorY), NOT buffer.length - 1: `length` counts
-        // scrollback + viewport, so in tmux or after scrolling its last line
-        // is not the row being typed on.
-        const cursorLine =
-          term.buffer.active
-            .getLine(term.buffer.active.baseY + term.buffer.active.cursorY)
-            ?.translateToString()
-            .trimEnd() ?? "";
-        if (isShellPromptLine(cursorLine)) {
-          let buf = suggestBufRef.current;
-          if (data === "\r" || data === "\n") {
-            recordCommand(buf);
-            buf = "";
-          } else if (data === "\x7f" || data === "\x08") {
-            buf = buf.slice(0, -1);
-          } else if (data === "\x03" || data === "\x15" || data === "\x04") {
-            buf = "";
-          } else if (data.length === 1 && data >= " " && data !== "\x7f") {
-            buf = (buf + data).slice(-200);
-          }
-          if (buf !== suggestBufRef.current) suggestBufRef.current = buf;
-        } else if (suggestBufRef.current !== "") {
-          // Left the shell prompt (TUI or output) — drop the stale mirror.
-          suggestBufRef.current = "";
-        }
-      }
-      updateGhost();
+      trackInput(data);
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: "data", data }));
       }
@@ -838,6 +829,7 @@ export const SSHPane = ({
       ghostSubs.forEach((d) => d.dispose());
       ghostEl.remove();
       panelEl.remove();
+      inputTrackerRef.current = null;
       term.dispose();
       termInstanceRef.current = null;
       fitRef.current = null;
@@ -1099,6 +1091,7 @@ export const SSHPane = ({
   }, [enableTouchScroll, isMobile, autoTmux]);
 
   const sendShortcut = useCallback((data: string) => {
+    inputTrackerRef.current?.(data);
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "data", data }));
     }
@@ -1543,6 +1536,7 @@ export const SSHPane = ({
         throw new Error("Clipboard read unavailable");
       const text = await navigator.clipboard.readText();
       if (!text) return;
+      inputTrackerRef.current?.(text);
       wsRef.current.send(JSON.stringify({ type: "data", data: text }));
       showPasteFeedback();
     } catch {}
@@ -1601,6 +1595,7 @@ export const SSHPane = ({
 
   const handleVoiceSend = useCallback((text: string) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
+      inputTrackerRef.current?.(text + "\r");
       wsRef.current.send(JSON.stringify({ type: "data", data: text + "\r" }));
     }
   }, []);
