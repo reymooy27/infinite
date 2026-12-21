@@ -174,6 +174,26 @@ export default function TerminalScreen() {
           </Pressable>
         </View>
 
+        <View style={styles.panes}>
+          {tabs.map((tab) => (
+            <View
+              key={tab.id}
+              style={[StyleSheet.absoluteFill, tab.id !== activeId && styles.hidden]}
+            >
+              <TerminalView
+                ref={(handle) => {
+                  paneRefs.current[tab.id] = handle;
+                }}
+                connectionId={connection.id}
+                tabId={tab.id}
+                directory={project?.directory ?? undefined}
+                projectId={project?.id}
+                useTmux={autoTmux}
+              />
+            </View>
+          ))}
+        </View>
+
         {showShortcuts ? (
           <ScrollView
             horizontal
@@ -225,26 +245,6 @@ export default function TerminalScreen() {
             ))}
           </ScrollView>
         ) : null}
-
-        <View style={styles.panes}>
-          {tabs.map((tab) => (
-            <View
-              key={tab.id}
-              style={[StyleSheet.absoluteFill, tab.id !== activeId && styles.hidden]}
-            >
-              <TerminalView
-                ref={(handle) => {
-                  paneRefs.current[tab.id] = handle;
-                }}
-                connectionId={connection.id}
-                tabId={tab.id}
-                directory={project?.directory ?? undefined}
-                projectId={project?.id}
-                useTmux={autoTmux}
-              />
-            </View>
-          ))}
-        </View>
       </View>
     </Screen>
   );
@@ -285,8 +285,8 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 8,
     paddingVertical: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.border,
     backgroundColor: theme.bgAlt,
   },
   key: {
