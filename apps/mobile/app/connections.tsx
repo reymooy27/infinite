@@ -1,4 +1,4 @@
-import type { CreateConnectionInput } from "@infinite/shared";
+import type { CreateConnectionInput, SSHConnection } from "@infinite/shared";
 import { useRouter } from "expo-router";
 import { type ComponentProps, useEffect, useState } from "react";
 import { Text, TextInput } from "@/components/Text";
@@ -24,6 +24,7 @@ export default function ConnectionsScreen() {
   const setActiveProject = useAppStore((s) => s.setActiveProject);
 
   const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<SSHConnection | null>(null);
   const [connectingId, setConnectingId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -84,7 +85,10 @@ export default function ConnectionsScreen() {
       automaticallyAdjustKeyboardInsets
     >
       <Pressable
-        onPress={() => setShowForm((v) => !v)}
+        onPress={() => {
+          setShowForm((v) => !v);
+          setEditing(null);
+        }}
         accessibilityRole="button"
         accessibilityLabel={showForm ? "Cancel new connection" : "Add connection"}
         style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}
@@ -94,10 +98,17 @@ export default function ConnectionsScreen() {
         </Text>
       </Pressable>
 
-      {showForm ? (
+      {showForm || editing ? (
         <ConnectionForm
+          key={editing?.id ?? "new"}
+          connection={editing ?? undefined}
+          onCancel={() => {
+            setShowForm(false);
+            setEditing(null);
+          }}
           onSaved={async () => {
             setShowForm(false);
+            setEditing(null);
             await fetchConnections();
           }}
         />
@@ -128,6 +139,13 @@ export default function ConnectionsScreen() {
                 onPress={() => connect(c.id)}
               />
               <Btn
+                label="Edit"
+                onPress={() => {
+                  setShowForm(false);
+                  setEditing(c);
+                }}
+              />
+              <Btn
                 label="Delete"
                 danger
                 onPress={() => remove(c.id, c.name)}
@@ -154,12 +172,22 @@ export default function ConnectionsScreen() {
   );
 }
 
-function ConnectionForm({ onSaved }: { onSaved: () => Promise<void> | void }) {
-  const [name, setName] = useState("");
-  const [host, setHost] = useState("");
-  const [port, setPort] = useState("22");
-  const [username, setUsername] = useState("");
-  const [authType, setAuthType] = useState<"password" | "key">("password");
+function ConnectionForm({
+  connection,
+  onSaved,
+  onCancel,
+}: {
+  connection?: SSHConnection;
+  onSaved: () => Promise<void> | void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(connection?.name ?? "");
+  const [host, setHost] = useState(connection?.host ?? "");
+  const [port, setPort] = useState(String(connection?.port ?? 22));
+  const [username, setUsername] = useState(connection?.username ?? "");
+  const [authType, setAuthType] = useState<"password" | "key">(
+    connection?.authType === "key" ? "key" : "password",
+  );
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -169,7 +197,8 @@ function ConnectionForm({ onSaved }: { onSaved: () => Promise<void> | void }) {
       setError("Name, host and username are required.");
       return;
     }
-    if (!secret.trim()) {
+    const secretRequired = !connection || connection.authType !== authType;
+    if (secretRequired && !secret.trim()) {
       setError(authType === "password" ? "Password required." : "Key required.");
       return;
     }
@@ -186,7 +215,8 @@ function ConnectionForm({ onSaved }: { onSaved: () => Promise<void> | void }) {
           ? { password: secret }
           : { privateKey: secret }),
       };
-      await connectionsApi.create(input);
+      if (connection) await connectionsApi.update(connection.id, input);
+      else await connectionsApi.create(input);
       await onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -197,6 +227,19 @@ function ConnectionForm({ onSaved }: { onSaved: () => Promise<void> | void }) {
 
   return (
     <View style={styles.form}>
+      <View style={styles.formHead}>
+        <Text style={styles.formTitle}>
+          {connection ? "Edit connection" : "New connection"}
+        </Text>
+        <Pressable
+          onPress={onCancel}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel"
+        >
+          <Text style={styles.cancelText}>Cancel</Text>
+        </Pressable>
+      </View>
       <Field label="Name" value={name} onChangeText={setName} placeholder="prod-vps" />
       <Field
         label="Host"
@@ -245,7 +288,13 @@ function ConnectionForm({ onSaved }: { onSaved: () => Promise<void> | void }) {
         label={authType === "password" ? "Password" : "Private key"}
         value={secret}
         onChangeText={setSecret}
-        placeholder={authType === "password" ? "••••••••" : "-----BEGIN OPENSSH…"}
+        placeholder={
+          connection
+            ? "Leave blank to keep current"
+            : authType === "password"
+              ? "••••••••"
+              : "-----BEGIN OPENSSH…"
+        }
         secureTextEntry={authType === "password"}
         autoCapitalize="none"
         multiline={authType === "key"}
@@ -257,7 +306,7 @@ function ConnectionForm({ onSaved }: { onSaved: () => Promise<void> | void }) {
         onPress={() => void submit()}
         disabled={busy}
         accessibilityRole="button"
-        accessibilityLabel="Save connection"
+        accessibilityLabel={connection ? "Save changes" : "Save connection"}
         style={({ pressed }) => [
           styles.save,
           busy && styles.saveDisabled,
@@ -267,7 +316,9 @@ function ConnectionForm({ onSaved }: { onSaved: () => Promise<void> | void }) {
         {busy ? (
           <ActivityIndicator color={theme.onPrimary} />
         ) : (
-          <Text style={styles.saveText}>Save connection</Text>
+          <Text style={styles.saveText}>
+            {connection ? "Save changes" : "Save connection"}
+          </Text>
         )}
       </Pressable>
     </View>
@@ -418,7 +469,15 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   meta: { color: theme.fgDim, fontSize: 12, fontFamily: theme.mono },
-  actions: { flexDirection: "row", gap: 8, marginTop: 6 },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 6 },
+  formHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  formTitle: { color: theme.fg, fontSize: 14, fontWeight: "600" },
+  cancelText: { color: theme.fgDim, fontSize: 13 },
   btn: {
     borderWidth: 1,
     borderColor: theme.border,

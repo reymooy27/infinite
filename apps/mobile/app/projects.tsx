@@ -1,4 +1,4 @@
-import type { CreateProjectInput } from "@infinite/shared";
+import type { CreateProjectInput, Project } from "@infinite/shared";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { type ComponentProps, useEffect, useState } from "react";
@@ -26,6 +26,17 @@ export default function ProjectsScreen() {
   const router = useRouter();
 
   const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<Project | null>(null);
+  const [query, setQuery] = useState("");
+
+  const filtered = projects.filter((p) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.name.toLowerCase().includes(q) ||
+      (p.directory ?? "").toLowerCase().includes(q)
+    );
+  });
 
   useEffect(() => {
     void fetchProjects();
@@ -60,7 +71,10 @@ export default function ProjectsScreen() {
       automaticallyAdjustKeyboardInsets
     >
       <Pressable
-        onPress={() => setShowForm((v) => !v)}
+        onPress={() => {
+          setShowForm((v) => !v);
+          setEditing(null);
+        }}
         accessibilityRole="button"
         accessibilityLabel={showForm ? "Cancel new project" : "Add project"}
         style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}
@@ -70,13 +84,43 @@ export default function ProjectsScreen() {
         </Text>
       </Pressable>
 
-      {showForm ? (
+      {showForm || editing ? (
         <ProjectForm
+          key={editing?.id ?? "new"}
+          project={editing ?? undefined}
+          onCancel={() => {
+            setShowForm(false);
+            setEditing(null);
+          }}
           onSaved={async () => {
             setShowForm(false);
+            setEditing(null);
             await fetchProjects();
           }}
         />
+      ) : null}
+
+      {projects.length > 1 ? (
+        <View style={styles.search}>
+          <Ionicons name="search" size={14} color={theme.fgDim} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search projects"
+            placeholderTextColor={theme.fgDim}
+            style={styles.searchInput}
+            autoCapitalize="none"
+          />
+          {query ? (
+            <Pressable
+              onPress={() => setQuery("")}
+              hitSlop={8}
+              accessibilityLabel="Clear search"
+            >
+              <Ionicons name="close" size={15} color={theme.fgDim} />
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -84,7 +128,7 @@ export default function ProjectsScreen() {
         <ActivityIndicator color={theme.accent} style={styles.loading} />
       ) : null}
 
-      {projects.map((p) => {
+      {filtered.map((p) => {
         const active = p.id === activeId;
         return (
           <Pressable
@@ -114,6 +158,18 @@ export default function ProjectsScreen() {
               </Text>
             </View>
             <Pressable
+              onPress={() => {
+                setShowForm(false);
+                setEditing(p);
+              }}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={`Edit ${p.name}`}
+              style={({ pressed }) => [styles.trashBtn, pressed && styles.pressed]}
+            >
+              <Ionicons name="pencil-outline" size={17} color={theme.fgDim} />
+            </Pressable>
+            <Pressable
               onPress={() => remove(p.id, p.name)}
               hitSlop={10}
               accessibilityRole="button"
@@ -130,18 +186,30 @@ export default function ProjectsScreen() {
         <Text style={styles.dim}>
           No projects yet. Create one to group a directory + connection.
         </Text>
+      ) : !loading && filtered.length === 0 ? (
+        <Text style={styles.dim}>No projects match "{query.trim()}".</Text>
       ) : null}
     </ScrollView>
   );
 }
 
-function ProjectForm({ onSaved }: { onSaved: () => Promise<void> | void }) {
+function ProjectForm({
+  project,
+  onSaved,
+  onCancel,
+}: {
+  project?: Project;
+  onSaved: () => Promise<void> | void;
+  onCancel: () => void;
+}) {
   const connections = useAppStore((s) => s.connections);
   const createProject = useAppStore((s) => s.createProject);
 
-  const [name, setName] = useState("");
-  const [directory, setDirectory] = useState("");
-  const [connectionId, setConnectionId] = useState<number | null>(null);
+  const [name, setName] = useState(project?.name ?? "");
+  const [directory, setDirectory] = useState(project?.directory ?? "");
+  const [connectionId, setConnectionId] = useState<number | null>(
+    project?.connectionId ?? null,
+  );
   const [pickerOpen, setPickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -153,22 +221,49 @@ function ProjectForm({ onSaved }: { onSaved: () => Promise<void> | void }) {
     }
     setBusy(true);
     setError(null);
-    const input: CreateProjectInput = {
-      name: name.trim(),
-      ...(directory.trim() && { directory: directory.trim() }),
-      ...(connectionId != null && { connectionId }),
-    };
-    const created = await createProject(input);
-    setBusy(false);
-    if (!created) {
-      setError(useAppStore.getState().error ?? "Failed to create project.");
+    try {
+      if (project) {
+        await projectsApi.update(project.id, {
+          name: name.trim(),
+          directory: directory.trim() || null,
+          connectionId,
+        });
+      } else {
+        const input: CreateProjectInput = {
+          name: name.trim(),
+          ...(directory.trim() && { directory: directory.trim() }),
+          ...(connectionId != null && { connectionId }),
+        };
+        const created = await createProject(input);
+        if (!created) {
+          setError(useAppStore.getState().error ?? "Failed to create project.");
+          return;
+        }
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
       return;
+    } finally {
+      setBusy(false);
     }
     await onSaved();
   };
 
   return (
     <View style={styles.form}>
+      <View style={styles.formHead}>
+        <Text style={styles.formTitle}>
+          {project ? "Edit project" : "New project"}
+        </Text>
+        <Pressable
+          onPress={onCancel}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel"
+        >
+          <Text style={styles.cancelText}>Cancel</Text>
+        </Pressable>
+      </View>
       <Field label="Name" value={name} onChangeText={setName} placeholder="my-app" />
       <Field
         label="Directory"
@@ -222,7 +317,7 @@ function ProjectForm({ onSaved }: { onSaved: () => Promise<void> | void }) {
         onPress={() => void submit()}
         disabled={busy}
         accessibilityRole="button"
-        accessibilityLabel="Create project"
+        accessibilityLabel={project ? "Save changes" : "Create project"}
         style={({ pressed }) => [
           styles.save,
           busy && styles.saveDisabled,
@@ -232,7 +327,9 @@ function ProjectForm({ onSaved }: { onSaved: () => Promise<void> | void }) {
         {busy ? (
           <ActivityIndicator color={theme.onPrimary} />
         ) : (
-          <Text style={styles.saveText}>Create project</Text>
+          <Text style={styles.saveText}>
+            {project ? "Save changes" : "Create project"}
+          </Text>
         )}
       </Pressable>
 
@@ -297,6 +394,26 @@ function Field({
 
 const styles = StyleSheet.create({
   list: { padding: theme.pad, gap: 8 },
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: theme.border,
+    backgroundColor: theme.bg,
+    minHeight: 40,
+  },
+  searchInput: { flex: 1, color: theme.fg, paddingVertical: 8, fontSize: 13 },
+  formHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  formTitle: { color: theme.fg, fontSize: 14, fontWeight: "600" },
+  cancelText: { color: theme.fgDim, fontSize: 13 },
   addBtn: {
     borderWidth: 1,
     borderColor: theme.border,

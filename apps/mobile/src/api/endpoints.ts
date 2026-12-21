@@ -62,6 +62,8 @@ export const connectionsApi = {
   },
   create: (input: CreateConnectionInput) =>
     api.post<SSHConnection>("/api/connections", input),
+  update: (id: number, input: CreateConnectionInput) =>
+    api.patch<SSHConnection>(`/api/connections/${id}`, input),
   remove: (id: number) => api.delete<{ ok: boolean }>(`/api/connections/${id}`),
 };
 
