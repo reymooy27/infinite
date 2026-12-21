@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.25.0](https://github.com/reymooy27/infinite/compare/infinite-v1.24.0...infinite-v1.25.0) (2026-12-21)
+
+
+### Features
+
+* **mobile:** browse upload destination ([#104](https://github.com/reymooy27/infinite/issues/104)) ([12d6869](https://github.com/reymooy27/infinite/commit/12d68699243b16b44273b524fa2d034170bcd666))
+
+
+### Bug Fixes
+
+* **mobile:** move terminal key bar below ([#106](https://github.com/reymooy27/infinite/issues/106)) ([7675ce5](https://github.com/reymooy27/infinite/commit/7675ce59d405a87117ac662d68a434a12856fd86))
+* **mobile:** stop voice cancel on app pause ([#105](https://github.com/reymooy27/infinite/issues/105)) ([5bafb6a](https://github.com/reymooy27/infinite/commit/5bafb6ac30920edae83e0a1cb3543a2d11c897d5))
+* resolve audit security and runtime bugs ([#107](https://github.com/reymooy27/infinite/issues/107)) ([386cd6f](https://github.com/reymooy27/infinite/commit/386cd6fc907d826f3a675febd39614e87ae78b65))
+
 ## [1.24.0](https://github.com/reymooy27/infinite/compare/infinite-v1.23.1...infinite-v1.24.0) (2026-12-21)
 
 
