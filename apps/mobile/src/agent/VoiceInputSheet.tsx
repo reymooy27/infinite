@@ -105,9 +105,12 @@ export function VoiceInputSheet({
         {status === "error" ? (
           <View style={styles.center}>
             <Text style={styles.error}>{error?.message || "Terjadi kesalahan voice input."}</Text>
-            <Text style={styles.hint}>
-              Pastikan server Infinite aktif dan npm run setup:whisper sudah dijalankan di host.
-            </Text>
+            {error && /server|whisper|terhubung|respons/i.test(error.message) ? (
+              <Text style={styles.hint}>
+                Pastikan server Infinite aktif dan npm run setup:whisper sudah
+                dijalankan di host.
+              </Text>
+            ) : null}
             <View style={styles.errorActions}>
               <Pressable
                 onPress={onRetry}
