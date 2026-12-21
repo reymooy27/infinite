@@ -39,6 +39,17 @@ async function proxyRouterUsage(req: Request, res: Response, path: "/api/usage/s
     if (upstream.protocol !== "http:" && upstream.protocol !== "https:") {
       throw new Error("Invalid protocol");
     }
+    if (upstream.username || upstream.password) {
+      throw new Error("Credentials not allowed in URL");
+    }
+    const host = upstream.hostname.toLowerCase();
+    if (
+      host === "169.254.169.254" ||
+      host === "metadata.google.internal" ||
+      host.startsWith("169.254.")
+    ) {
+      throw new Error("Blocked metadata host");
+    }
   } catch {
     res.status(400).json({ error: "Invalid 9router URL" });
     return;
@@ -47,6 +58,7 @@ async function proxyRouterUsage(req: Request, res: Response, path: "/api/usage/s
   try {
     const apiRes = await fetch(upstream, {
       method: "GET",
+      redirect: "error",
       // @ts-ignore -- cache is supported in Node 22+ but not in all TS RequestInit versions
       cache: "no-store",
       signal: AbortSignal.timeout(8000),

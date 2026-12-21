@@ -11,51 +11,54 @@ export async function readFirstDataEvent(
   const decoder = new TextDecoder();
   let buf = "";
   let dataLines: string[] = [];
+  const tryFlush = (): string | undefined => {
+    if (dataLines.length === 0) return undefined;
+    const combined = dataLines.join("\n");
+    dataLines = [];
+    try {
+      JSON.parse(combined);
+      return combined;
+    } catch {
+      return undefined;
+    }
+  };
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        buf += decoder.decode();
+        if (buf.trim()) {
+          const tail = buf.replace(/\r$/, "");
+          if (tail.startsWith("data:")) dataLines.push(tail.slice(5).trim());
+        }
+        return tryFlush();
+      }
       buf += decoder.decode(value, { stream: true });
       const lines = buf.split("\n");
-      // Keep all lines until we have a complete event (empty line or EOF)
-      // but we only care about the first event.
-      for (const line of lines) {
+      buf = lines.pop() ?? "";
+      for (const rawLine of lines) {
+        const line = rawLine.replace(/\r$/, "");
         if (line.startsWith("data:")) {
           dataLines.push(line.slice(5).trim());
-        } else if (line === "" && dataLines.length > 0) {
-          // Found an empty line after data lines => event complete
-          // If we have a complete JSON, we can return early.
-          const combined = dataLines.join("\n");
-          try {
-            JSON.parse(combined);
-            return combined;
-          } catch {
-            // Not valid JSON yet, continue collecting more data lines.
-          }
+        } else if (line === "") {
+          const parsed = tryFlush();
+          if (parsed !== undefined) return parsed;
         }
       }
-      // If we have dataLines but no empty line yet, we might still have a complete JSON (if the data is a single line).
-      // But we already checked if we can parse, and if we can't, we need more data.
-      // However, we might have the entire JSON on one line without a trailing empty line.
-      // So we should also try to parse when we have dataLines and we've read all available data.
-      // But we can't know if we've read all data until the stream ends.
-      // Simpler: we can check after each chunk if we can parse the accumulated dataLines as JSON.
-      const combined = dataLines.join("\n");
-      if (combined) {
+      // Handle single-line JSON data events sent without a trailing blank line yet.
+      if (dataLines.length > 0) {
+        const candidate = dataLines.join("\n");
         try {
-          JSON.parse(combined);
-          // If it parses, return it (even if no empty line)
-          return combined;
+          JSON.parse(candidate);
+          return candidate;
         } catch {
-          // continue
+          // Wait for remaining chunks/lines.
         }
       }
     }
   } finally {
     await reader.cancel();
   }
-  // If we reach here, no valid JSON was found.
-  return undefined;
 }
 
 // Proxy console logs from translator service

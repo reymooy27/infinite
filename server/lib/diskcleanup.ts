@@ -71,13 +71,13 @@ export function parseSizeWithUnit(raw: string): number {
 // Exported for scripts/check-diskcleanup.ts (bash -n + parser check).
 export function buildScanScript(): string {
   return [
-    "printf 'trash\\t'; du -sk \"$HOME/.local/share/Trash\" 2>/dev/null | cut -f1",
+    "v=$(du -sk \"${XDG_DATA_HOME:-$HOME/.local/share}/Trash\" 2>/dev/null | cut -f1); printf 'trash\\t%s\\n' \"${v:-0}\"",
     // du of a whole tree is slower than summing file sizes; find+awk only walks
     // stale files, which is also exactly what the cleanup deletes.
-    `printf 'tmp\\t'; find /tmp /var/tmp -xdev -type f -mtime +${TMP_MAX_AGE_DAYS} -printf '%s\\n' 2>/dev/null | awk '{s+=$1} END {printf "%d\\n", s/1024}'`,
-    `printf 'pkgcache\\t'; for d in ${PKG_CACHE_DIRS.join(" ")}; do [ -d "$d" ] && du -sk "$d" 2>/dev/null | cut -f1 && break; done`,
-    "printf 'logs\\t'; du -sk /var/log 2>/dev/null | cut -f1",
-    `printf 'journal\\t'; ${JOURNAL_RAW_PIPELINE}`,
+    `v=$(find /tmp /var/tmp -xdev -type f -mtime +${TMP_MAX_AGE_DAYS} -printf '%s\\n' 2>/dev/null | awk '{s+=$1} END {printf "%d", s/1024}'); printf 'tmp\\t%s\\n' "\${v:-0}"`,
+    `v=$(for d in ${PKG_CACHE_DIRS.join(" ")}; do [ -d "$d" ] && du -sk "$d" 2>/dev/null | cut -f1 && break; done); printf 'pkgcache\\t%s\\n' "\${v:-0}"`,
+    "v=$(du -sk /var/log 2>/dev/null | cut -f1); printf 'logs\\t%s\\n' \"${v:-0}\"",
+    `v=$(${JOURNAL_RAW_PIPELINE}); printf 'journal\\t%s\\n' "$v"`,
   ].join("; ");
 }
 
@@ -86,8 +86,8 @@ export function buildScanScript(): string {
 function parseScan(stdout: string): Map<string, string> {
   const map = new Map<string, string>();
   for (const raw of stdout.split("\n")) {
-    const line = raw.replace(/\r/g, "").trim();
-    if (!line) continue;
+    const line = raw.replace(/\r/g, "");
+    if (!line.trim()) continue;
     const tab = line.indexOf("\t");
     if (tab === -1) continue;
     map.set(line.slice(0, tab).trim(), line.slice(tab + 1).trim());

@@ -601,7 +601,7 @@ export async function getCommitDetails(options: {
     .filter(Boolean)
     .map((line) => {
       const [status, ...pathParts] = line.split("\t");
-      if (status === "R") {
+      if (status?.startsWith("R") || status?.startsWith("C")) {
         return {
           status: "renamed" as const,
           originalPath: pathParts[0],
@@ -609,7 +609,7 @@ export async function getCommitDetails(options: {
         };
       }
       return {
-        status: (status === "A" ? "added" : status === "M" ? "modified" : "deleted") as GitCommitFile["status"],
+        status: (status?.startsWith("A") ? "added" : status?.startsWith("M") ? "modified" : "deleted") as GitCommitFile["status"],
         path: pathParts.join("\t"),
       };
     });
