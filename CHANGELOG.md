@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.24.0](https://github.com/reymooy27/infinite/compare/infinite-v1.23.1...infinite-v1.24.0) (2026-12-21)
+
+
+### Features
+
+* add clickable terminal command suggestions panel ([12e4baf](https://github.com/reymooy27/infinite/commit/12e4bafc2f4cce647c6eaaef015ee81d38f04954))
+* **mobile:** add 9router usage panel ([19828d1](https://github.com/reymooy27/infinite/commit/19828d1f1c6baf7115002862bfd3229a47a45caa))
+* **mobile:** batch web parity features ([576d31a](https://github.com/reymooy27/infinite/commit/576d31ae3bd2a997a237982aa455150b82363917))
+* **mobile:** edit connections and projects ([7c192b1](https://github.com/reymooy27/infinite/commit/7c192b173d140326f3e8abc411621ae6f3ce9baf))
+* **mobile:** list all threads in sidebar ([186c311](https://github.com/reymooy27/infinite/commit/186c3110ecfd6dd13f3c04ffaebfcb9cfb51a7cd))
+* **mobile:** pin sidebar session search ([7b03314](https://github.com/reymooy27/infinite/commit/7b03314929685dc1fd0b2707bcc031d754594ddf))
+* **mobile:** restore thread checkpoints ([3ad73ae](https://github.com/reymooy27/infinite/commit/3ad73ae6a4a1c868356b07a9b5b3adf1d3f84f35))
+* **mobile:** terminal shortcut key bar ([ed6edb9](https://github.com/reymooy27/infinite/commit/ed6edb9e58b92c2c4a2f44f8820f4df650e856dc))
+* paginate and pin sidebar sessions ([199951a](https://github.com/reymooy27/infinite/commit/199951a316df4ed75558d57877172e88698396f4))
+* paginate sidebar sessions ([8c99cde](https://github.com/reymooy27/infinite/commit/8c99cde868e8896d9d0051838b4fcc787428a14a))
+* terminal ghost text and clickable suggestions ([5757d9b](https://github.com/reymooy27/infinite/commit/5757d9b6d6f0a557adcc5af2f714085011b3db93))
+
+
+### Bug Fixes
+
+* **mobile:** constrain terminal key bar height ([7789375](https://github.com/reymooy27/infinite/commit/778937536f7719262ae28d527110ff516e9af656))
+* **mobile:** constrain terminal key bar height ([698ed6d](https://github.com/reymooy27/infinite/commit/698ed6d0a97ff980a1dc7b272e09aad4fd89f530))
+* pin terminal ghost text to cursor ([96693e6](https://github.com/reymooy27/infinite/commit/96693e63855b3d5db4823a511640cb11f12fb06f))
+* prefer multi-word ghost completion ([f3a8def](https://github.com/reymooy27/infinite/commit/f3a8def1186ab23651a09e985ef9dfd7712a901e))
+* track all terminal input and add long command suggestions ([889657e](https://github.com/reymooy27/infinite/commit/889657e2d4453c2b788296caa57c129b2f24d3ea))
+
 ## [1.23.1](https://github.com/reymooy27/infinite/compare/infinite-v1.23.0...infinite-v1.23.1) (2026-12-20)
 
 
