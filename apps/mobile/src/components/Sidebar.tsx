@@ -286,6 +286,13 @@ function SessionsSection({
     return conn ? conn.name : `Connection #${connectionId}`;
   };
 
+  const isRunning = (entry: SessionEntry) =>
+    entry.thread.status === "running" ||
+    (entry.thread.harnessId === "opencode" &&
+      !!entry.thread.providerSessionId &&
+      !!ocBusy[entry.project.id]?.[entry.thread.providerSessionId]) ||
+    busySince[threadBusyKey(entry.thread)] != null;
+
   const entries = useMemo(() => {
     const out: SessionEntry[] = [];
     for (const project of projects) {
@@ -302,17 +309,13 @@ function SessionsSection({
       const aActive = isActive(a);
       const bActive = isActive(b);
       if (aActive !== bActive) return aActive ? -1 : 1;
+      const aRunning = isRunning(a);
+      const bRunning = isRunning(b);
+      if (aRunning !== bRunning) return aRunning ? -1 : 1;
       return Date.parse(b.thread.updatedAt) - Date.parse(a.thread.updatedAt);
     });
     return out;
-  }, [projects, threadsByProject, connections, activeAgentKey]);
-
-  const isRunning = (entry: SessionEntry) =>
-    entry.thread.status === "running" ||
-    (entry.thread.harnessId === "opencode" &&
-      !!entry.thread.providerSessionId &&
-      !!ocBusy[entry.project.id]?.[entry.thread.providerSessionId]) ||
-    busySince[threadBusyKey(entry.thread)] != null;
+  }, [projects, threadsByProject, connections, activeAgentKey, ocBusy, busySince]);
 
   const anyRunning = entries.some(isRunning);
   useEffect(() => {
