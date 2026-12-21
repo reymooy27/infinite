@@ -179,6 +179,7 @@ export default function TerminalScreen() {
             horizontal
             showsHorizontalScrollIndicator={false}
             keyboardShouldPersistTaps="always"
+            style={styles.keyBarScroll}
             contentContainerStyle={styles.keyBar}
           >
             {[
@@ -278,6 +279,7 @@ const styles = StyleSheet.create({
     borderLeftWidth: StyleSheet.hairlineWidth,
     borderLeftColor: theme.border,
   },
+  keyBarScroll: { flexGrow: 0, flexShrink: 0, maxHeight: 52 },
   keyBar: {
     alignItems: "center",
     gap: 6,
