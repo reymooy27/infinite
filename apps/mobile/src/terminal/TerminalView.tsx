@@ -27,6 +27,7 @@ export interface TerminalViewProps {
 
 export interface TerminalViewHandle {
   cleanup: () => void;
+  write: (data: string) => void;
 }
 
 export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
@@ -69,6 +70,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
       ref,
       () => ({
         cleanup: () => socketRef.current?.send({ type: "cleanup" }),
+        write: (data: string) => socketRef.current?.write(data),
       }),
       [],
     );
