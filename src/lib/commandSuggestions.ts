@@ -7,8 +7,12 @@ const COMMON_COMMANDS = [
   "ls", "pwd", "cd", "cat", "grep", "sudo", "top", "ps", "htop", "df",
   "du", "tail", "less", "rm", "cp", "mv", "mkdir", "touch", "chmod", "git",
   "git status", "git log", "git pull", "git push", "docker", "docker ps",
-  "docker compose", "npm", "npm run dev", "npm install", "pm2", "pm2 list",
-  "pm2 restart", "systemctl", "journalctl", "nginx -t", "curl", "wget",
+  "docker compose", "docker compose up", "docker compose up -d",
+  "docker compose up -d --build", "docker compose down", "docker compose logs -f",
+  "docker compose ps", "docker compose restart", "docker system prune -af",
+  "npm", "npm run dev", "npm run build", "npm install", "pm2", "pm2 list",
+  "pm2 restart all", "pm2 logs", "systemctl", "systemctl restart nginx",
+  "journalctl", "journalctl -u nginx -f", "nginx -t", "curl", "wget",
   "apt", "apt update", "apt upgrade", "apt install", "ssh", "scp", "rsync",
   "tar", "find", "which", "whoami", "env", "history", "clear", "echo",
   "free", "ip", "ping", "ss", "netstat", "tmux", "tmux ls", "vim", "nano",
@@ -65,14 +69,21 @@ export function recordCommand(cmd: string) {
 /** Top `limit` commands that start with `prefix` (case-insensitive). */
 export function suggest(prefix: string, limit = 5): CommandSuggestion[] {
   const p = prefix.toLowerCase();
-  const matches = load()
+  const rank = (a: CommandSuggestion, b: CommandSuggestion) => {
+    const ae = a.cmd.toLowerCase() === p ? 1 : 0;
+    const be = b.cmd.toLowerCase() === p ? 1 : 0;
+    if (ae !== be) return ae - be;
+    return b.count - a.count || b.lastUsed - a.lastUsed;
+  };
+  const history = load()
     .filter((e) => e.cmd.toLowerCase().startsWith(p))
-    .sort((a, b) => b.count - a.count || b.lastUsed - a.lastUsed)
-    .slice(0, limit);
-  if (matches.length > 0) return matches;
+    .sort(rank);
+  if (history.some((e) => e.cmd.length > prefix.length))
+    return history.slice(0, limit);
   return COMMON_COMMANDS.filter((c) => c.toLowerCase().startsWith(p))
-    .slice(0, limit)
-    .map((cmd) => ({ cmd, count: 0, lastUsed: 0 }));
+    .map((cmd) => ({ cmd, count: 0, lastUsed: 0 }))
+    .sort(rank)
+    .slice(0, limit);
 }
 
 /**

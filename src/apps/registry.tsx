@@ -79,6 +79,7 @@ export const SSHPane = ({
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const suggestBufRef = useRef("");
+  const inputTrackerRef = useRef<((data: string) => void) | null>(null);
   const [voiceOverlayOpen, setVoiceOverlayOpen] = useState(false);
   const showTerminalShortcuts = useSettingsStore(
     (s) => s.showTerminalShortcuts,
@@ -578,121 +579,161 @@ export const SSHPane = ({
     let bellTitle = "Terminal";
     let askedNotify = false;
 
+    // DOM overlay instead of an xterm decoration: the decoration marker parked
+    // the ghost a row below and only repainted after the SSH echo came back.
+    const container = terminalRef.current;
+    const ghostEl = document.createElement("div");
+    ghostEl.style.cssText = `position:absolute;display:none;pointer-events:auto;cursor:pointer;white-space:pre;z-index:5;font-family:"JetBrains Mono",monospace;color:rgba(255,255,255,0.38);user-select:none;`;
+    container.appendChild(ghostEl);
+
+    const panelEl = document.createElement("div");
+    panelEl.style.cssText = `position:absolute;display:none;pointer-events:auto;z-index:6;min-width:160px;max-width:min(520px,100%);max-height:180px;overflow-y:auto;background:#18181b;border:1px solid #3f3f46;border-radius:6px;padding:2px;box-shadow:0 6px 18px rgba(0,0,0,0.45);font-family:"JetBrains Mono",monospace;`;
+    container.appendChild(panelEl);
+
+    const acceptCompletion = (cmdBuf: string) => {
+      const buf = suggestBufRef.current;
+      const suffix = cmdBuf.slice(buf.length);
+      if (!suffix) return;
+      suggestBufRef.current = buf + suffix;
+      updateGhost();
+      if (wsRef.current?.readyState === WebSocket.OPEN)
+        wsRef.current.send(JSON.stringify({ type: "data", data: suffix }));
+    };
+
+    let lastPanelKey = "";
+    const updateGhost = () => {
+      const buf = suggestBufRef.current;
+      const b = term.buffer.active;
+      const cursorLine =
+        b.getLine(b.baseY + b.cursorY)?.translateToString().trimEnd() ?? "";
+      const prompt = isShellPromptLine(cursorLine);
+      const matches =
+        buf && prompt
+          ? suggest(buf, 8).filter((e) => e.cmd.length > buf.length)
+          : [];
+      const suffix = matches[0]?.cmd.slice(buf.length) ?? "";
+      const row = b.baseY + b.cursorY - b.viewportY;
+      const screen = term.element?.querySelector(".xterm-screen");
+      if (!suffix || !screen || row < 0 || row >= term.rows) {
+        ghostEl.style.display = "none";
+        panelEl.style.display = "none";
+        return;
+      }
+      const cell = term._core?._renderService?.dimensions?.css?.cell;
+      const cellW = cell?.width || screen.clientWidth / term.cols;
+      const cellH = cell?.height || screen.clientHeight / term.rows;
+      const sr = screen.getBoundingClientRect();
+      const cr = container.getBoundingClientRect();
+      const cursorTop = sr.top - cr.top + row * cellH;
+      const cursorLeft = sr.left - cr.left + b.cursorX * cellW;
+      ghostEl.textContent = suffix;
+      ghostEl.style.display = "block";
+      ghostEl.style.left = `${cursorLeft}px`;
+      ghostEl.style.top = `${cursorTop}px`;
+      ghostEl.style.height = `${cellH}px`;
+      ghostEl.style.lineHeight = `${cellH}px`;
+      ghostEl.style.fontSize = `${terminalFontSize}px`;
+
+      const key = buf + "\0" + matches.map((e) => e.cmd).join("\0");
+      if (key !== lastPanelKey) {
+        lastPanelKey = key;
+        panelEl.textContent = "";
+        for (const item of matches) {
+          const rowEl = document.createElement("div");
+          rowEl.style.cssText = `display:flex;justify-content:space-between;gap:12px;padding:3px 8px;border-radius:4px;cursor:pointer;white-space:pre-wrap;word-break:break-all;font-size:${Math.max(10, terminalFontSize - 1)}px;color:#e4e4e7;`;
+          const cmdEl = document.createElement("span");
+          const typed = document.createElement("span");
+          typed.textContent = item.cmd.slice(0, buf.length);
+          typed.style.color = "#71717a";
+          const rest = document.createElement("span");
+          rest.textContent = item.cmd.slice(buf.length);
+          cmdEl.append(typed, rest);
+          rowEl.append(cmdEl);
+          if (item.count > 0) {
+            const countEl = document.createElement("span");
+            countEl.textContent = `×${item.count}`;
+            countEl.style.cssText = "color:#71717a;font-size:11px;";
+            rowEl.append(countEl);
+          }
+          rowEl.addEventListener("pointerenter", () => {
+            rowEl.style.background = "#27272a";
+          });
+          rowEl.addEventListener("pointerleave", () => {
+            rowEl.style.background = "";
+          });
+          rowEl.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+          rowEl.addEventListener("pointerup", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            acceptCompletion(item.cmd);
+          });
+          panelEl.append(rowEl);
+        }
+      }
+      panelEl.style.display = "block";
+      const maxLeft = Math.max(0, cr.width - 260);
+      const left = Math.max(0, Math.min(cursorLeft, maxLeft));
+      panelEl.style.left = `${left}px`;
+      panelEl.style.maxWidth = `${Math.max(160, cr.width - left - 8)}px`;
+      const panelHeight = panelEl.offsetHeight;
+      const below = cursorTop + cellH + panelHeight <= cr.height;
+      panelEl.style.top = below
+        ? `${cursorTop + cellH}px`
+        : `${Math.max(0, cursorTop - panelHeight)}px`;
+    };
+
+    ghostEl.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    ghostEl.addEventListener("pointerup", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const id = suggest(suggestBufRef.current, 8).find(
+        (e) => e.cmd.length > suggestBufRef.current.length,
+      );
+      if (id) acceptCompletion(id.cmd);
+    });
+
+    // Single funnel for keyboard, quick bar, paste and voice input.
+    const trackInput = (data: string) => {
+      const b = term.buffer.active;
+      const cursorLine =
+        b.getLine(b.baseY + b.cursorY)?.translateToString().trimEnd() ?? "";
+      if (isShellPromptLine(cursorLine)) {
+        let buf = suggestBufRef.current;
+        if (data === "\r" || data === "\n") {
+          recordCommand(buf);
+          buf = "";
+        } else if (data === "\x7f" || data === "\x08") {
+          buf = buf.slice(0, -1);
+        } else if (data === "\x03" || data === "\x15" || data === "\x04") {
+          buf = "";
+        } else if (/^[\x20-\x7e]+$/.test(data)) {
+          buf = (buf + data).slice(-200);
+        }
+        if (buf !== suggestBufRef.current) suggestBufRef.current = buf;
+      } else if (suggestBufRef.current !== "") {
+        suggestBufRef.current = "";
+      }
+      updateGhost();
+    };
+    inputTrackerRef.current = trackInput;
+
     term.onData((data) => {
-      // Asking here keeps the prompt inside a real keydown gesture (Safari requires it).
-      // Once per session: onData fires per keystroke, and a dismissed prompt leaves
-      // permission at "default" forever, so an unguarded call would re-ask on every key.
       if (!askedNotify && "Notification" in window && Notification.permission === "default") {
         askedNotify = true;
         void Notification.requestPermission();
       }
-      // Suggestion tracking mirrors the prompt line locally: printable chars
-      // append, backspace deletes, Enter commits; arrow/control escapes are
-      // dropped so they can't poison the buffer. Gated to shell prompts only —
-      // a TUI (opencode, claude code) re-renders its own input line, so
-      // mirroring desyncs and shows stale/foreign suggestions.
-      {
-        // Cursor row (baseY + cursorY), NOT buffer.length - 1: `length` counts
-        // scrollback + viewport, so in tmux or after scrolling its last line
-        // is not the row being typed on.
-        const cursorLine =
-          term.buffer.active
-            .getLine(term.buffer.active.baseY + term.buffer.active.cursorY)
-            ?.translateToString()
-            .trimEnd() ?? "";
-        if (isShellPromptLine(cursorLine)) {
-          let buf = suggestBufRef.current;
-          if (data === "\r" || data === "\n") {
-            recordCommand(buf);
-            buf = "";
-          } else if (data === "\x7f" || data === "\x08") {
-            buf = buf.slice(0, -1);
-          } else if (data === "\x03" || data === "\x15" || data === "\x04") {
-            buf = "";
-          } else if (data.length === 1 && data >= " " && data !== "\x7f") {
-            buf = (buf + data).slice(-200);
-          }
-          if (buf !== suggestBufRef.current) suggestBufRef.current = buf;
-        } else if (suggestBufRef.current !== "") {
-          // Left the shell prompt (TUI or output) — drop the stale mirror.
-          suggestBufRef.current = "";
-        }
-      }
+      trackInput(data);
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: "data", data }));
       }
     });
 
-    // Fish-style inline completion: the top suggestion's remaining suffix is
-    // drawn as dim ghost text right after the cursor — no dropdown covering
-    // the terminal. Redrawn on each parsed write so it follows the echoed
-    // cursor; pointerup on the ghost sends the completion.
-    // xterm 6 quirks: the decoration element is created at RENDER time (style
-    // it via onRender, it's undefined right after registerDecoration), the
-    // renderer rewrites width/top every frame (undo the 1-cell width clip
-    // there), and x-position is the `x` option in cells (no pixel offsetX).
-    let ghostDeco = undefined;
-    let ghostMarker = undefined;
-    let ghostStyledEl = undefined;
-    const drawGhost = () => {
-      ghostDeco?.dispose();
-      ghostDeco = undefined;
-      ghostMarker?.dispose();
-      ghostMarker = undefined;
-      ghostStyledEl = undefined;
-      const buf = suggestBufRef.current;
-      if (!buf) return;
-      const cursorLine =
-        term.buffer.active
-          .getLine(term.buffer.active.baseY + term.buffer.active.cursorY)
-          ?.translateToString()
-          .trimEnd() ?? "";
-      if (!isShellPromptLine(cursorLine)) return;
-      const suffix = suggest(buf, 1)[0]?.cmd.slice(buf.length) ?? "";
-      if (!suffix) return;
-      ghostMarker = term.registerMarker(0);
-      ghostDeco =
-        ghostMarker &&
-        term.registerDecoration({
-          marker: ghostMarker,
-          anchor: "left",
-          x: term.buffer.active.cursorX,
-        });
-      ghostDeco?.onRender((el) => {
-        // Re-pin to the LIVE cursor every frame. The marker line was captured
-        // at write-time, but async prompt redraws (powerlevel10k, zsh async
-        // jobs) move the cursor after the parse — a marker captured during
-        // that transient window parks the ghost one row below the input.
-        // The renderer sets width/top every frame then fires this event, so
-        // overrides here win; resetting them here every frame is required.
-        const b = term.buffer.active;
-        const cell = term._core._renderService?.dimensions?.css?.cell;
-        if (cell?.height && cell?.width) {
-          el.style.top = `${(b.baseY + b.cursorY - b.viewportY) * cell.height}px`;
-          el.style.left = `${b.cursorX * cell.width}px`;
-        }
-        el.style.width = "auto";
-        el.style.overflow = "visible";
-        if (ghostStyledEl === el) return;
-        ghostStyledEl = el;
-        el.textContent = suffix;
-        el.title = "complete";
-        el.style.color = "rgba(255,255,255,0.38)";
-        el.style.whiteSpace = "pre";
-        el.style.pointerEvents = "auto";
-        el.style.cursor = "pointer";
-        el.addEventListener("pointerdown", (ev) => ev.stopPropagation());
-        el.addEventListener("pointerup", (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          suggestBufRef.current = "";
-          drawGhost();
-          if (wsRef.current?.readyState === WebSocket.OPEN)
-            wsRef.current.send(JSON.stringify({ type: "data", data: suffix }));
-        });
-      });
-    };
-    term.onWriteParsed(drawGhost);
+    const ghostSubs = [
+      term.onWriteParsed(updateGhost),
+      term.onRender(updateGhost),
+      term.onCursorMove(updateGhost),
+      term.onScroll(updateGhost),
+    ];
 
     // Claude Code (and any CLI) rings the bell when it finishes; forward it to the OS
     // only while the tab is in the background, otherwise it's just noise.
@@ -785,6 +826,10 @@ export const SSHPane = ({
         cancelAnimationFrame(resizeSyncRafRef.current);
       }
       pendingViewportRestoreRef.current = null;
+      ghostSubs.forEach((d) => d.dispose());
+      ghostEl.remove();
+      panelEl.remove();
+      inputTrackerRef.current = null;
       term.dispose();
       termInstanceRef.current = null;
       fitRef.current = null;
@@ -1046,6 +1091,7 @@ export const SSHPane = ({
   }, [enableTouchScroll, isMobile, autoTmux]);
 
   const sendShortcut = useCallback((data: string) => {
+    inputTrackerRef.current?.(data);
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "data", data }));
     }
@@ -1490,6 +1536,7 @@ export const SSHPane = ({
         throw new Error("Clipboard read unavailable");
       const text = await navigator.clipboard.readText();
       if (!text) return;
+      inputTrackerRef.current?.(text);
       wsRef.current.send(JSON.stringify({ type: "data", data: text }));
       showPasteFeedback();
     } catch {}
@@ -1548,6 +1595,7 @@ export const SSHPane = ({
 
   const handleVoiceSend = useCallback((text: string) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
+      inputTrackerRef.current?.(text + "\r");
       wsRef.current.send(JSON.stringify({ type: "data", data: text + "\r" }));
     }
   }, []);
@@ -1607,11 +1655,12 @@ export const SSHPane = ({
         ref={terminalRef}
         onMouseDown={lockKeyboard}
         className={mobileFocusFlow ? "w-full flex-1 min-h-0" : "w-full h-full"}
-        style={
-          enableTouchScroll && isMobile
+        style={{
+          position: "relative",
+          ...(enableTouchScroll && isMobile
             ? { touchAction: "pan-y", overscrollBehavior: "contain" }
-            : undefined
-        }
+            : {}),
+        }}
       />
 
       <input
