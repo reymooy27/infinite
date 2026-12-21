@@ -65,14 +65,21 @@ export function recordCommand(cmd: string) {
 /** Top `limit` commands that start with `prefix` (case-insensitive). */
 export function suggest(prefix: string, limit = 5): CommandSuggestion[] {
   const p = prefix.toLowerCase();
-  const matches = load()
+  const rank = (a: CommandSuggestion, b: CommandSuggestion) => {
+    const ae = a.cmd.toLowerCase() === p ? 1 : 0;
+    const be = b.cmd.toLowerCase() === p ? 1 : 0;
+    if (ae !== be) return ae - be;
+    return b.count - a.count || b.lastUsed - a.lastUsed;
+  };
+  const history = load()
     .filter((e) => e.cmd.toLowerCase().startsWith(p))
-    .sort((a, b) => b.count - a.count || b.lastUsed - a.lastUsed)
-    .slice(0, limit);
-  if (matches.length > 0) return matches;
+    .sort(rank);
+  if (history.some((e) => e.cmd.length > prefix.length))
+    return history.slice(0, limit);
   return COMMON_COMMANDS.filter((c) => c.toLowerCase().startsWith(p))
-    .slice(0, limit)
-    .map((cmd) => ({ cmd, count: 0, lastUsed: 0 }));
+    .map((cmd) => ({ cmd, count: 0, lastUsed: 0 }))
+    .sort(rank)
+    .slice(0, limit);
 }
 
 /**
