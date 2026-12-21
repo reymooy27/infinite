@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Screen } from "@/components/Screen";
 import { Sheet } from "@/components/Sheet";
+import { DirectoryPickerSheet } from "@/components/DirectoryPickerSheet";
 import { useAppStore } from "@/stores/useAppStore";
 import { useTransfer, type PickedFile, type TransferProgress } from "@/files/useTransfer";
 import { theme } from "@/theme";
@@ -46,6 +47,7 @@ export default function FilesScreen() {
 
   const [mode, setMode] = useState<Mode>("upload");
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [destPickerOpen, setDestPickerOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [selected, setSelected] = useState<PickedFile[]>([]);
   const [destPath, setDestPath] = useState("./");
@@ -202,15 +204,31 @@ export default function FilesScreen() {
             </View>
 
             <Text style={styles.label}>Destination directory</Text>
-            <TextInput
-              style={styles.input}
-              value={destPath}
-              onChangeText={setDestPath}
-              placeholder="./"
-              placeholderTextColor={theme.fgDim}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
+            <View style={styles.destRow}>
+              <TextInput
+                style={[styles.input, styles.destInput]}
+                value={destPath}
+                onChangeText={setDestPath}
+                placeholder="./"
+                placeholderTextColor={theme.fgDim}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <Pressable
+                onPress={() => setDestPickerOpen(true)}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityLabel="Browse destination folder"
+                style={({ pressed }) => [
+                  styles.browseBtn,
+                  busy && styles.disabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Ionicons name="folder-outline" size={16} color={theme.accent} />
+                <Text style={styles.browseText}>Browse</Text>
+              </Pressable>
+            </View>
           </>
         ) : (
           <>
@@ -362,6 +380,17 @@ export default function FilesScreen() {
           />
         )}
       </View>
+
+      <DirectoryPickerSheet
+        visible={destPickerOpen}
+        onClose={() => setDestPickerOpen(false)}
+        initialPath={destPath.trim() || "."}
+        connectionId={connectionId}
+        onPick={(path) => {
+          setDestPath(path);
+          setDestPickerOpen(false);
+        }}
+      />
 
       <Sheet visible={pickerOpen} onClose={() => setPickerOpen(false)} detents={[0.5, 0.9]}>
         <View style={styles.sheetPad}>
@@ -593,6 +622,20 @@ const styles = StyleSheet.create({
   cardTitle: { color: theme.fg, fontWeight: "600" },
   dim: { color: theme.fgDim, fontSize: 12 },
   label: { color: theme.fgDim, fontSize: 12, marginTop: 4 },
+  destRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  destInput: { flex: 1 },
+  browseBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 12,
+    minHeight: 46,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: theme.border,
+    backgroundColor: theme.bgAlt,
+  },
+  browseText: { color: theme.accent, fontSize: 12, fontWeight: "600" },
   input: {
     borderWidth: 1,
     borderColor: theme.border,
