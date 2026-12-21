@@ -25,6 +25,7 @@ interface AppState {
   recentProjectIds: string[];
   requestedSessionId: string | null;
   requestedThreadId: string | null;
+  activeAgentKey: string | null;
   loading: boolean;
   error: string | null;
   fetchConnections: () => Promise<void>;
@@ -38,6 +39,7 @@ interface AppState {
   clearRequestedSession: () => void;
   requestThread: (id: string) => void;
   clearRequestedThread: () => void;
+  setActiveAgentKey: (key: string | null) => void;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -48,6 +50,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   recentProjectIds: [],
   requestedSessionId: null,
   requestedThreadId: null,
+  activeAgentKey: null,
   loading: false,
   error: null,
 
@@ -124,6 +127,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   clearRequestedSession: () => set({ requestedSessionId: null }),
   requestThread: (id) => set({ requestedThreadId: id }),
   clearRequestedThread: () => set({ requestedThreadId: null }),
+  setActiveAgentKey: (key) => set({ activeAgentKey: key }),
 }));
 
 export function selectActiveProject(): Project | null {

@@ -35,6 +35,13 @@ import type {
 import { getApiBase } from "../config";
 import { api } from "./client";
 
+export interface ThreadCheckpoint {
+  id: string;
+  commit: string;
+  label: string;
+  createdAt: string;
+}
+
 export interface HistorySessionHit {
   id: string;
   title: string | null;
@@ -55,6 +62,8 @@ export const connectionsApi = {
   },
   create: (input: CreateConnectionInput) =>
     api.post<SSHConnection>("/api/connections", input),
+  update: (id: number, input: CreateConnectionInput) =>
+    api.patch<SSHConnection>(`/api/connections/${id}`, input),
   remove: (id: number) => api.delete<{ ok: boolean }>(`/api/connections/${id}`),
 };
 
@@ -66,6 +75,42 @@ export const projectsApi = {
     api.patch<{ ok: boolean }>(`/api/projects/${enc(id)}`, input),
   remove: (id: string) =>
     api.delete<{ ok: boolean }>(`/api/projects/${enc(id)}`),
+};
+
+export type RouterUsagePeriod = "today" | "24h" | "7d" | "30d" | "60d";
+
+export interface RouterUsageEntry {
+  requests?: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  cachedTokens?: number;
+  cost?: number;
+  lastUsed?: string;
+}
+
+export interface RouterUsageStats {
+  totalRequests?: number;
+  totalPromptTokens?: number;
+  totalCompletionTokens?: number;
+  totalCachedTokens?: number;
+  totalCost?: number;
+  byProvider?: Record<string, RouterUsageEntry>;
+  byModel?: Record<string, RouterUsageEntry>;
+  recentRequests?: Array<{
+    timestamp: string;
+    model: string;
+    provider?: string;
+    promptTokens: number;
+    completionTokens: number;
+    status?: string;
+  }>;
+}
+
+export const usageApi = {
+  stats: (period: RouterUsagePeriod, baseUrl?: string) =>
+    api.get<RouterUsageStats>(
+      `/api/router-usage/stats${query({ period, baseUrl })}`,
+    ),
 };
 
 export const sysmonApi = {
@@ -472,6 +517,12 @@ export const threadsApi = {
   messages: (threadId: string) =>
     api.get<OcMessageEntry[]>(`/api/threads/${enc(threadId)}/messages`),
   eventsUrl: (threadId: string) => `${getApiBase()}/api/threads/${enc(threadId)}/events`,
+  checkpoints: (threadId: string) =>
+    api.get<ThreadCheckpoint[]>(`/api/threads/${enc(threadId)}/checkpoints`),
+  restoreCheckpoint: (threadId: string, checkpointId: string) =>
+    api.post<{ ok: boolean }>(
+      `/api/threads/${enc(threadId)}/checkpoints/${enc(checkpointId)}/restore`,
+    ),
   remove: (threadId: string) =>
     api.delete<{ ok: boolean }>(`/api/threads/${enc(threadId)}`),
   interrupt: (threadId: string) =>

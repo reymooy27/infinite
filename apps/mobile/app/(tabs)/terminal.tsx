@@ -38,6 +38,7 @@ export default function TerminalScreen() {
   const fetchConnections = useAppStore((s) => s.fetchConnections);
   const fetchProjects = useAppStore((s) => s.fetchProjects);
   const autoTmux = useSettingsStore((s) => s.autoTmux);
+  const showShortcuts = useSettingsStore((s) => s.showTerminalShortcuts);
 
   useEffect(() => {
     void fetchConnections();
@@ -104,6 +105,15 @@ export default function TerminalScreen() {
     setActiveId(id);
   };
 
+  const send = (data: string) => {
+    paneRefs.current[activeId]?.write(data);
+  };
+
+  const sendTmux = (key: string) => {
+    send("\x02");
+    setTimeout(() => send(key), 80);
+  };
+
   const closeTab = (id: string) => {
     if (tabs.length <= 1) return;
     paneRefs.current[id]?.cleanup();
@@ -164,6 +174,57 @@ export default function TerminalScreen() {
           </Pressable>
         </View>
 
+        {showShortcuts ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="always"
+            contentContainerStyle={styles.keyBar}
+          >
+            {[
+              { label: "Esc", data: "\x1b" },
+              { label: "Tab", data: "\t" },
+              { label: "^C", data: "\x03" },
+              { label: "^D", data: "\x04" },
+              { label: "←", data: "\x1b[D" },
+              { label: "↑", data: "\x1b[A" },
+              { label: "↓", data: "\x1b[B" },
+              { label: "→", data: "\x1b[C" },
+            ].map((k) => (
+              <Pressable
+                key={k.label}
+                onPress={() => send(k.data)}
+                accessibilityRole="button"
+                accessibilityLabel={`Send ${k.label}`}
+                style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
+              >
+                <Text style={styles.keyText}>{k.label}</Text>
+              </Pressable>
+            ))}
+            <View style={styles.keyDivider} />
+            {[
+              { label: "n", key: "n", title: "Next window" },
+              { label: "p", key: "p", title: "Previous window" },
+              { label: "c", key: "c", title: "New window" },
+              { label: "d", key: "d", title: "Detach" },
+            ].map((k) => (
+              <Pressable
+                key={k.key}
+                onPress={() => sendTmux(k.key)}
+                accessibilityRole="button"
+                accessibilityLabel={`tmux ${k.title}`}
+                style={({ pressed }) => [
+                  styles.key,
+                  styles.keyTmux,
+                  pressed && styles.keyPressed,
+                ]}
+              >
+                <Text style={styles.keyText}>{k.label}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
+
         <View style={styles.panes}>
           {tabs.map((tab) => (
             <View
@@ -216,6 +277,35 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderLeftWidth: StyleSheet.hairlineWidth,
     borderLeftColor: theme.border,
+  },
+  keyBar: {
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.border,
+    backgroundColor: theme.bgAlt,
+  },
+  key: {
+    minWidth: 38,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+    backgroundColor: theme.bgElevated,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  keyTmux: { borderColor: theme.accent },
+  keyPressed: { opacity: 0.6 },
+  keyText: { color: theme.fg, fontSize: 12, fontFamily: theme.mono },
+  keyDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 22,
+    backgroundColor: theme.border,
+    marginHorizontal: 2,
   },
   panes: { flex: 1, position: "relative" },
   hidden: { display: "none" },
