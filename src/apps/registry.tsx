@@ -585,19 +585,37 @@ export const SSHPane = ({
     ghostEl.style.cssText = `position:absolute;display:none;pointer-events:auto;cursor:pointer;white-space:pre;z-index:5;font-family:"JetBrains Mono",monospace;color:rgba(255,255,255,0.38);user-select:none;`;
     container.appendChild(ghostEl);
 
+    const panelEl = document.createElement("div");
+    panelEl.style.cssText = `position:absolute;display:none;pointer-events:auto;z-index:6;min-width:160px;max-width:min(520px,100%);max-height:180px;overflow-y:auto;background:#18181b;border:1px solid #3f3f46;border-radius:6px;padding:2px;box-shadow:0 6px 18px rgba(0,0,0,0.45);font-family:"JetBrains Mono",monospace;`;
+    container.appendChild(panelEl);
+
+    const acceptCompletion = (cmdBuf: string) => {
+      const buf = suggestBufRef.current;
+      const suffix = cmdBuf.slice(buf.length);
+      if (!suffix) return;
+      suggestBufRef.current = buf + suffix;
+      updateGhost();
+      if (wsRef.current?.readyState === WebSocket.OPEN)
+        wsRef.current.send(JSON.stringify({ type: "data", data: suffix }));
+    };
+
+    let lastPanelKey = "";
     const updateGhost = () => {
       const buf = suggestBufRef.current;
       const b = term.buffer.active;
       const cursorLine =
         b.getLine(b.baseY + b.cursorY)?.translateToString().trimEnd() ?? "";
-      const suffix =
-        buf && isShellPromptLine(cursorLine)
-          ? (suggest(buf, 1)[0]?.cmd.slice(buf.length) ?? "")
-          : "";
+      const prompt = isShellPromptLine(cursorLine);
+      const matches =
+        buf && prompt
+          ? suggest(buf, 8).filter((e) => e.cmd.length > buf.length)
+          : [];
+      const suffix = matches[0]?.cmd.slice(buf.length) ?? "";
       const row = b.baseY + b.cursorY - b.viewportY;
       const screen = term.element?.querySelector(".xterm-screen");
       if (!suffix || !screen || row < 0 || row >= term.rows) {
         ghostEl.style.display = "none";
+        panelEl.style.display = "none";
         return;
       }
       const cell = term._core?._renderService?.dimensions?.css?.cell;
@@ -605,26 +623,72 @@ export const SSHPane = ({
       const cellH = cell?.height || screen.clientHeight / term.rows;
       const sr = screen.getBoundingClientRect();
       const cr = container.getBoundingClientRect();
+      const cursorTop = sr.top - cr.top + row * cellH;
+      const cursorLeft = sr.left - cr.left + b.cursorX * cellW;
       ghostEl.textContent = suffix;
       ghostEl.style.display = "block";
-      ghostEl.style.left = `${sr.left - cr.left + b.cursorX * cellW}px`;
-      ghostEl.style.top = `${sr.top - cr.top + row * cellH}px`;
+      ghostEl.style.left = `${cursorLeft}px`;
+      ghostEl.style.top = `${cursorTop}px`;
       ghostEl.style.height = `${cellH}px`;
       ghostEl.style.lineHeight = `${cellH}px`;
       ghostEl.style.fontSize = `${terminalFontSize}px`;
+
+      const key = buf + "\0" + matches.map((e) => e.cmd).join("\0");
+      if (key !== lastPanelKey) {
+        lastPanelKey = key;
+        panelEl.textContent = "";
+        for (const item of matches) {
+          const rowEl = document.createElement("div");
+          rowEl.style.cssText = `display:flex;justify-content:space-between;gap:12px;padding:3px 8px;border-radius:4px;cursor:pointer;white-space:pre;font-size:${Math.max(10, terminalFontSize - 1)}px;color:#e4e4e7;`;
+          const cmdEl = document.createElement("span");
+          const typed = document.createElement("span");
+          typed.textContent = item.cmd.slice(0, buf.length);
+          typed.style.color = "#71717a";
+          const rest = document.createElement("span");
+          rest.textContent = item.cmd.slice(buf.length);
+          cmdEl.append(typed, rest);
+          rowEl.append(cmdEl);
+          if (item.count > 0) {
+            const countEl = document.createElement("span");
+            countEl.textContent = `×${item.count}`;
+            countEl.style.cssText = "color:#71717a;font-size:11px;";
+            rowEl.append(countEl);
+          }
+          rowEl.addEventListener("pointerenter", () => {
+            rowEl.style.background = "#27272a";
+          });
+          rowEl.addEventListener("pointerleave", () => {
+            rowEl.style.background = "";
+          });
+          rowEl.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+          rowEl.addEventListener("pointerup", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            acceptCompletion(item.cmd);
+          });
+          panelEl.append(rowEl);
+        }
+      }
+      panelEl.style.display = "block";
+      const maxLeft = Math.max(0, cr.width - 260);
+      const left = Math.max(0, Math.min(cursorLeft, maxLeft));
+      panelEl.style.left = `${left}px`;
+      panelEl.style.maxWidth = `${Math.max(160, cr.width - left - 8)}px`;
+      const panelHeight = panelEl.offsetHeight;
+      const below = cursorTop + cellH + panelHeight <= cr.height;
+      panelEl.style.top = below
+        ? `${cursorTop + cellH}px`
+        : `${Math.max(0, cursorTop - panelHeight)}px`;
     };
 
     ghostEl.addEventListener("pointerdown", (ev) => ev.stopPropagation());
     ghostEl.addEventListener("pointerup", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
-      const buf = suggestBufRef.current;
-      const suffix = suggest(buf, 1)[0]?.cmd.slice(buf.length) ?? "";
-      if (!suffix) return;
-      suggestBufRef.current = buf + suffix;
-      updateGhost();
-      if (wsRef.current?.readyState === WebSocket.OPEN)
-        wsRef.current.send(JSON.stringify({ type: "data", data: suffix }));
+      const id = suggest(suggestBufRef.current, 8).find(
+        (e) => e.cmd.length > suggestBufRef.current.length,
+      );
+      if (id) acceptCompletion(id.cmd);
     });
 
     term.onData((data) => {
@@ -773,6 +837,7 @@ export const SSHPane = ({
       pendingViewportRestoreRef.current = null;
       ghostSubs.forEach((d) => d.dispose());
       ghostEl.remove();
+      panelEl.remove();
       term.dispose();
       termInstanceRef.current = null;
       fitRef.current = null;
