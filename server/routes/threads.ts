@@ -65,7 +65,12 @@ const router = Router();
 
 router.get("/projects/:projectId/threads", async (req: Request, res: Response) => {
   try {
-    const threads = await listThreads(String(req.params.projectId));
+    const rawLimit = Number(req.query.limit);
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(Math.floor(rawLimit), 500)
+        : 200;
+    const threads = await listThreads(String(req.params.projectId), limit);
     res.json(threads);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to list threads";

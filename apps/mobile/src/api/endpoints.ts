@@ -506,8 +506,10 @@ export const harnessApi = {
 };
 
 export const threadsApi = {
-  list: (projectId: string) =>
-    api.get<AgentThread[]>(`/api/projects/${enc(projectId)}/threads`),
+  list: (projectId: string, limit?: number) =>
+    api.get<AgentThread[]>(
+      `/api/projects/${enc(projectId)}/threads${limit ? `?limit=${limit}` : ""}`,
+    ),
   create: (
     projectId: string,
     input: { harnessId: HarnessId; title?: string; modelLabel?: string | null },

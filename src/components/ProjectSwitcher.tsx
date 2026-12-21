@@ -151,6 +151,7 @@ export default function ProjectSwitcher({
     useState<Record<string, AgentThread[]>>(cachedThreads);
   const [ocBusy, setOcBusy] = useState<Record<string, Record<string, boolean>>>({});
   const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(20);
   const [now, setNow] = useState(() => Date.now());
   const busySince = useSyncExternalStore(
     subscribeBusySince,
@@ -261,12 +262,19 @@ export default function ProjectSwitcher({
     };
   }, [isOpen, loadUsage]);
 
+  useEffect(() => {
+    if (!isOpen) setVisibleCount(20);
+  }, [isOpen]);
+
   // Poll threads (all harnesses) per project while the panel is open, plus
   // opencode session status so running opencode threads show elapsed time.
+  const searchActive = search.trim().length > 0;
+
   useEffect(() => {
     if (!isOpen || projects.length === 0) return;
 
     const controller = new AbortController();
+    const threadLimit = searchActive ? 200 : visibleCount;
     const fetchJson = async (path: string) => {
       const res = await fetch(`${API_BASE}${path}`, {
         signal: controller.signal,
@@ -282,7 +290,9 @@ export default function ProjectSwitcher({
         projects.map(async (project) => {
           const pid = encodeURIComponent(project.id);
           try {
-            const threads = await fetchJson(`/api/projects/${pid}/threads`);
+            const threads = await fetchJson(
+              `/api/projects/${pid}/threads?limit=${threadLimit}`,
+            );
             if (Array.isArray(threads)) nextThreads[project.id] = threads;
           } catch {
           }
@@ -331,7 +341,7 @@ export default function ProjectSwitcher({
       controller.abort();
       window.clearInterval(intervalId);
     };
-  }, [isOpen, projects]);
+  }, [isOpen, projects, visibleCount, searchActive]);
 
   const recentRequests = (usageStats?.recentRequests ?? []).slice(0, 3);
   const terminalBusy = anyTerminalBusy(terminals);
@@ -382,6 +392,10 @@ export default function ProjectSwitcher({
           .includes(normalizedSearch),
       )
     : sessionEntries;
+  const visibleEntries = normalizedSearch
+    ? filteredEntries
+    : filteredEntries.slice(0, visibleCount);
+  const hasMore = !normalizedSearch && filteredEntries.length >= visibleCount;
 
   const handleOpenSession = useCallback(
     async (entry: SessionEntry) => {
@@ -412,7 +426,7 @@ export default function ProjectSwitcher({
 
   const handleDropdownKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      const items = filteredEntries;
+      const items = visibleEntries;
       const totalItems = items.length + SIDEBAR_SECTIONS.length + 1;
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -433,7 +447,7 @@ export default function ProjectSwitcher({
         }
       }
     },
-    [focusedIdx, handleOpenSession, handleOpenSection, filteredEntries],
+    [focusedIdx, handleOpenSession, handleOpenSection, visibleEntries],
   );
 
   const handleButtonClick = () => {
@@ -616,7 +630,7 @@ export default function ProjectSwitcher({
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto py-1">
-            {filteredEntries.length === 0 ? (
+            {visibleEntries.length === 0 ? (
               <div className="flex items-center justify-center gap-1.5 px-3 py-3 text-[12px] text-neutral-500">
                 {projects.length === 0 ? (
                   "No projects yet"
@@ -631,9 +645,24 @@ export default function ProjectSwitcher({
                 )}
               </div>
             ) : (
-              filteredEntries.map((entry, index) =>
-                renderSessionCard(entry, index),
-              )
+              <>
+                {visibleEntries.map((entry, index) =>
+                  renderSessionCard(entry, index),
+                )}
+                {hasMore ? (
+                  <div className="px-2 pb-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setVisibleCount((v) => Math.min(v + 20, 200))
+                      }
+                      className="w-full rounded-lg border border-neutral-800 py-2 text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 cursor-pointer"
+                    >
+                      Load more
+                    </button>
+                  </div>
+                ) : null}
+              </>
             )}
           </div>
 

@@ -76,6 +76,7 @@ export function SidebarContent({ navigation }: DrawerContentComponentProps) {
   const insets = useSafeAreaInsets();
   const fetchProjects = useAppStore((s) => s.fetchProjects);
   const fetchConnections = useAppStore((s) => s.fetchConnections);
+  const [sessionQuery, setSessionQuery] = useState("");
 
   useEffect(() => {
     void fetchProjects();
@@ -112,14 +113,51 @@ export function SidebarContent({ navigation }: DrawerContentComponentProps) {
         </Pressable>
       </View>
 
+      <View style={styles.sessionsHeader}>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Sessions</Text>
+          <Pressable
+            onPress={() => go("/projects")}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Manage projects"
+            style={({ pressed }) => [styles.manageBtn, pressed && styles.pressed]}
+          >
+            <Ionicons name="add" size={16} color={theme.fgDim} />
+          </Pressable>
+        </View>
+
+        <View style={styles.search}>
+          <Ionicons name="search" size={13} color={theme.fgDim} />
+          <TextInput
+            value={sessionQuery}
+            onChangeText={setSessionQuery}
+            placeholder="Search sessions"
+            placeholderTextColor={theme.fgDim}
+            style={styles.searchInput}
+            autoCapitalize="none"
+          />
+          {sessionQuery ? (
+            <Pressable
+              onPress={() => setSessionQuery("")}
+              hitSlop={8}
+              accessibilityLabel="Clear search"
+            >
+              <Ionicons name="close" size={14} color={theme.fgDim} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.nav}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         <SessionsSection
+          query={sessionQuery}
           onClose={() => navigation.closeDrawer()}
-          onManage={() => go("/projects")}
         />
       </ScrollView>
 
@@ -156,11 +194,11 @@ function threadBusyKey(t: AgentThread): string {
 }
 
 function SessionsSection({
+  query,
   onClose,
-  onManage,
 }: {
+  query: string;
   onClose: () => void;
-  onManage: () => void;
 }) {
   const projects = useAppStore((s) => s.projects);
   const connections = useAppStore((s) => s.connections);
@@ -175,20 +213,23 @@ function SessionsSection({
     Record<string, AgentThread[]>
   >(() => Object.fromEntries(threadCache));
   const [ocBusy, setOcBusy] = useState<Record<string, Record<string, boolean>>>({});
-  const [query, setQuery] = useState("");
+  const [visibleCount, setVisibleCount] = useState(20);
   const [now, setNow] = useState(0);
   const prevBusyRef = useRef<Record<string, Set<string>>>({});
+
+  const searchActive = query.trim().length > 0;
 
   useEffect(() => {
     if (projects.length === 0) return;
     let live = true;
+    const threadLimit = searchActive ? 200 : visibleCount;
     const poll = async () => {
       const nextThreads: Record<string, AgentThread[]> = {};
       const nextBusy: Record<string, Record<string, boolean>> = {};
       await Promise.all(
         projects.map(async (project) => {
           try {
-            const list = await threadsApi.list(project.id);
+            const list = await threadsApi.list(project.id, threadLimit);
             if (Array.isArray(list)) {
               nextThreads[project.id] = list;
               threadCache.set(project.id, list);
@@ -227,7 +268,7 @@ function SessionsSection({
       live = false;
       clearInterval(timer);
     };
-  }, [projects]);
+  }, [projects, visibleCount, searchActive]);
 
   const machineName = (connectionId?: number | null) => {
     if (connectionId == null) return "No machine";
@@ -279,6 +320,8 @@ function SessionsSection({
           .includes(normalized),
       )
     : entries;
+  const visible = normalized ? filtered : filtered.slice(0, visibleCount);
+  const hasMore = !normalized && filtered.length >= visibleCount;
 
   const openThread = (projectId: string, threadId: string) => {
     if (projectId !== useAppStore.getState().activeProjectId) {
@@ -291,43 +334,13 @@ function SessionsSection({
 
   return (
     <View style={styles.section}>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Sessions</Text>
-        <Pressable
-          onPress={onManage}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Manage projects"
-          style={({ pressed }) => [styles.manageBtn, pressed && styles.pressed]}
-        >
-          <Ionicons name="add" size={16} color={theme.fgDim} />
-        </Pressable>
-      </View>
-
-      <View style={styles.search}>
-        <Ionicons name="search" size={13} color={theme.fgDim} />
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search sessions"
-          placeholderTextColor={theme.fgDim}
-          style={styles.searchInput}
-          autoCapitalize="none"
-        />
-        {query ? (
-          <Pressable onPress={() => setQuery("")} hitSlop={8} accessibilityLabel="Clear search">
-            <Ionicons name="close" size={14} color={theme.fgDim} />
-          </Pressable>
-        ) : null}
-      </View>
-
       {entries.length === 0 ? (
         <Text style={styles.emptyProjects}>No sessions yet</Text>
-      ) : filtered.length === 0 ? (
+      ) : visible.length === 0 ? (
         <Text style={styles.emptyProjects}>No match</Text>
       ) : (
         <View style={styles.sectionItems}>
-          {filtered.map((entry) => {
+          {visible.map((entry) => {
             const { project, thread, machine } = entry;
             const key = threadBusyKey(thread);
             const running = isRunning(entry);
@@ -388,6 +401,21 @@ function SessionsSection({
               </Pressable>
             );
           })}
+          {hasMore ? (
+            <Pressable
+              onPress={() =>
+                setVisibleCount((v) => Math.min(v + 20, 200))
+              }
+              accessibilityRole="button"
+              accessibilityLabel="Load more sessions"
+              style={({ pressed }) => [
+                styles.loadMore,
+                pressed && styles.rowPressed,
+              ]}
+            >
+              <Text style={styles.loadMoreText}>Load more</Text>
+            </Pressable>
+          ) : null}
         </View>
       )}
     </View>
@@ -527,6 +555,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: theme.accent,
   },
+  sessionsHeader: { gap: 8, paddingBottom: 8 },
   search: {
     flexDirection: "row",
     alignItems: "center",
@@ -579,6 +608,15 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontFamily: theme.mono,
   },
+  loadMore: {
+    minHeight: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: theme.radius,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+  },
+  loadMoreText: { color: theme.fgDim, fontSize: 12, fontWeight: "600" },
   footer: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: theme.border,
