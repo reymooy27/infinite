@@ -10,7 +10,7 @@ import {
 } from "@infinite/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text } from "@/components/Text";
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { ChatMessage } from "@/agent/ChatMessage";
 import { Composer } from "@/agent/Composer";
 import {
@@ -26,6 +26,7 @@ import {
   collectSessionDiffs,
   formatElapsed,
   lastTurnDuration,
+  relTime,
   turnStart,
   type OcMessageEntry,
   type OcModel,
@@ -39,6 +40,7 @@ import { SessionSheet } from "@/agent/SessionSheet";
 import { useAgent } from "@/agent/useAgent";
 import { useThreads } from "@/agent/useThreads";
 import { Screen } from "@/components/Screen";
+import { Sheet } from "@/components/Sheet";
 import { ProjectAvatar } from "@/components/ProjectAvatar";
 import { Spinner } from "@/components/Spinner";
 import { useAppStore } from "@/stores/useAppStore";
@@ -208,6 +210,7 @@ export default function AgentScreen() {
   const [now, setNow] = useState(0);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
+  const [checkpointOpen, setCheckpointOpen] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
   const [filePath, setFilePath] = useState<string | null>(null);
   const [snack, setSnack] = useState<string | null>(null);
@@ -512,6 +515,26 @@ export default function AgentScreen() {
           ) : null}
         </Pressable>
       ) : null}
+      {!isOpencode && activeThread && threadsState.checkpoints.length > 0 ? (
+        <Pressable
+          onPress={() => {
+            setCheckpointOpen(true);
+            void threadsState.refreshCheckpoints();
+          }}
+          hitSlop={10}
+          accessibilityLabel="Checkpoints"
+          style={styles.iconBtn}
+        >
+          <Ionicons name="time-outline" size={22} color={theme.fg} />
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>
+              {threadsState.checkpoints.length > 99
+                ? "99+"
+                : threadsState.checkpoints.length}
+            </Text>
+          </View>
+        </Pressable>
+      ) : null}
       <Pressable
         onPress={() => setSheetOpen(true)}
         hitSlop={10}
@@ -774,6 +797,92 @@ export default function AgentScreen() {
         onDelete={(id) => void deleteThread(id)}
       />
 
+      <Sheet
+        visible={checkpointOpen}
+        onClose={() => setCheckpointOpen(false)}
+        detents={[0.5, 0.9]}
+      >
+        <View style={styles.cpBody}>
+          <View style={styles.cpHead}>
+            <Text style={styles.cpTitle}>Checkpoints</Text>
+            <Pressable
+              onPress={() => setCheckpointOpen(false)}
+              hitSlop={10}
+              accessibilityLabel="Close checkpoints"
+            >
+              <Ionicons name="close" size={18} color={theme.fgDim} />
+            </Pressable>
+          </View>
+          <Text style={styles.cpHint}>
+            Restoring rolls the workspace back to that point. Uncommitted
+            changes are saved as a safety checkpoint first.
+          </Text>
+          <ScrollView contentContainerStyle={styles.cpList}>
+            {threadsState.checkpoints.length === 0 ? (
+              <Text style={styles.dim}>No checkpoints yet.</Text>
+            ) : (
+              threadsState.checkpoints.map((cp) => {
+                const when = Date.parse(cp.createdAt);
+                return (
+                  <Pressable
+                    key={cp.id}
+                    disabled={threadsState.restoring}
+                    onPress={() => {
+                      Alert.alert(
+                        "Restore checkpoint",
+                        `Roll the workspace back to "${cp.label}"?`,
+                        [
+                          { text: "Cancel", style: "cancel" },
+                          {
+                            text: "Restore",
+                            style: "destructive",
+                            onPress: () => {
+                              void threadsState
+                                .restoreCheckpoint(cp.id)
+                                .then((ok) => {
+                                  if (!ok) return;
+                                  setCheckpointOpen(false);
+                                  flash(`Restored "${cp.label}"`);
+                                });
+                            },
+                          },
+                        ],
+                      );
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Restore checkpoint ${cp.label}`}
+                    style={({ pressed }) => [
+                      styles.cpRow,
+                      pressed && styles.rowPressed,
+                    ]}
+                  >
+                    <Ionicons
+                      name="time-outline"
+                      size={15}
+                      color={theme.accent}
+                    />
+                    <View style={styles.cpText}>
+                      <Text style={styles.cpLabel} numberOfLines={1}>
+                        {cp.label}
+                      </Text>
+                      <Text style={styles.cpMeta} numberOfLines={1}>
+                        {cp.commit.slice(0, 8)}
+                        {Number.isFinite(when) ? ` · ${relTime(when)}` : ""}
+                      </Text>
+                    </View>
+                    {threadsState.restoring ? (
+                      <ActivityIndicator size="small" color={theme.fgDim} />
+                    ) : (
+                      <Text style={styles.cpRestore}>Restore</Text>
+                    )}
+                  </Pressable>
+                );
+              })
+            )}
+          </ScrollView>
+        </View>
+      </Sheet>
+
       <ModelSheet
         visible={modelOpen}
         onClose={() => setModelOpen(false)}
@@ -919,6 +1028,32 @@ const styles = StyleSheet.create({
   planRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 3 },
   planItem: { color: theme.fg, fontSize: 12, flex: 1, lineHeight: 17 },
   planItemDone: { color: theme.fgDim, textDecorationLine: "line-through" },
+  rowPressed: { opacity: 0.7 },
+  cpBody: { flex: 1, paddingHorizontal: theme.pad },
+  cpHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 14,
+  },
+  cpTitle: { color: theme.fg, fontSize: 15, fontWeight: "600" },
+  cpHint: { color: theme.fgDim, fontSize: 11, lineHeight: 16, paddingBottom: 10 },
+  cpList: { gap: 6, paddingBottom: 24 },
+  cpRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: theme.radius,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+    backgroundColor: theme.bgElevated,
+  },
+  cpText: { flex: 1, gap: 2 },
+  cpLabel: { color: theme.fg, fontSize: 13 },
+  cpMeta: { color: theme.fgDim, fontSize: 10, fontFamily: theme.mono },
+  cpRestore: { color: theme.accent, fontSize: 11, fontWeight: "600" },
   outlineBtn: {
     paddingHorizontal: 14,
     paddingVertical: 9,

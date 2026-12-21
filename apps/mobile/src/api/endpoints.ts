@@ -35,6 +35,13 @@ import type {
 import { getApiBase } from "../config";
 import { api } from "./client";
 
+export interface ThreadCheckpoint {
+  id: string;
+  commit: string;
+  label: string;
+  createdAt: string;
+}
+
 export interface HistorySessionHit {
   id: string;
   title: string | null;
@@ -472,6 +479,12 @@ export const threadsApi = {
   messages: (threadId: string) =>
     api.get<OcMessageEntry[]>(`/api/threads/${enc(threadId)}/messages`),
   eventsUrl: (threadId: string) => `${getApiBase()}/api/threads/${enc(threadId)}/events`,
+  checkpoints: (threadId: string) =>
+    api.get<ThreadCheckpoint[]>(`/api/threads/${enc(threadId)}/checkpoints`),
+  restoreCheckpoint: (threadId: string, checkpointId: string) =>
+    api.post<{ ok: boolean }>(
+      `/api/threads/${enc(threadId)}/checkpoints/${enc(checkpointId)}/restore`,
+    ),
   remove: (threadId: string) =>
     api.delete<{ ok: boolean }>(`/api/threads/${enc(threadId)}`),
   interrupt: (threadId: string) =>

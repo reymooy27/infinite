@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import EventSource from "react-native-sse";
 import type { AgentThread, HarnessEvent, HarnessId, HarnessMessagePart } from "@infinite/shared";
-import { threadsApi } from "@/api/endpoints";
+import { threadsApi, type ThreadCheckpoint } from "@/api/endpoints";
 import {
   mergeToolResultIn,
   type OcMessageEntry,
@@ -109,6 +109,8 @@ export function useThreads(projectId: string | null) {
   };
   const [question, setQuestion] = useState<OcQuestion | null>(null);
   const [compacting, setCompacting] = useState(false);
+  const [checkpoints, setCheckpoints] = useState<ThreadCheckpoint[]>([]);
+  const [restoring, setRestoring] = useState(false);
   const esRef = useRef<EventSource | null>(null);
   const eventsRef = useRef<EventSource | null>(null);
   const activeIdRef = useRef<string | null>(null);
@@ -140,8 +142,28 @@ export function useThreads(projectId: string | null) {
     setThreads([]);
     setPermissionQueue([]);
     setQuestion(null);
+    setCheckpoints([]);
     if (projectId) void refresh();
   }, [projectId, refresh]);
+
+  const loadCheckpoints = useCallback(async (threadId: string) => {
+    try {
+      const list = await threadsApi.checkpoints(threadId);
+      if (activeIdRef.current === threadId) setCheckpoints(list);
+    } catch {
+      // checkpoints are optional (git may be unavailable)
+    }
+  }, []);
+
+  const refreshCheckpoints = useCallback(async () => {
+    if (activeId) await loadCheckpoints(activeId);
+  }, [activeId, loadCheckpoints]);
+
+  useEffect(() => {
+    setCheckpoints([]);
+    if (!activeId) return;
+    void loadCheckpoints(activeId);
+  }, [activeId, loadCheckpoints]);
 
   const clear = useCallback(() => {
     esRef.current?.close();
@@ -155,6 +177,7 @@ export function useThreads(projectId: string | null) {
     setError(null);
     setPermissionQueue([]);
     setQuestion(null);
+    setCheckpoints([]);
   }, []);
 
   const stop = useCallback(() => {
@@ -184,6 +207,7 @@ export function useThreads(projectId: string | null) {
           if (eventsRef.current === es) eventsRef.current = null;
           setBusy(false);
           void refresh();
+          void loadCheckpoints(threadId);
           if (activeIdRef.current === threadId) {
             void threadsApi
               .messages(threadId)
@@ -222,7 +246,7 @@ export function useThreads(projectId: string | null) {
         setBusy(false);
       });
     },
-    [refresh],
+    [refresh, loadCheckpoints],
   );
 
   const open = useCallback(
@@ -364,9 +388,10 @@ export function useThreads(projectId: string | null) {
         if (activeIdRef.current === threadId) setBusy(false);
         if (esRef.current === es) esRef.current = null;
         void refresh();
+        void loadCheckpoints(threadId);
       });
     },
-    [busy, refresh],
+    [busy, refresh, loadCheckpoints],
   );
 
   const remove = useCallback(
@@ -386,6 +411,7 @@ export function useThreads(projectId: string | null) {
         setActiveId(null);
         setBusy(false);
         setMessages([]);
+        setCheckpoints([]);
       }
     },
     [activeId],
@@ -434,6 +460,36 @@ export function useThreads(projectId: string | null) {
     }
   }, [activeId, compacting]);
 
+  const restoreCheckpoint = useCallback(
+    async (checkpointId: string) => {
+      if (!activeId || restoring) return false;
+      setRestoring(true);
+      setError(null);
+      try {
+        await threadsApi.restoreCheckpoint(activeId, checkpointId);
+        const [fresh, msgs, list] = await Promise.all([
+          threadsApi.get(activeId).catch(() => null),
+          threadsApi.messages(activeId).catch(() => []),
+          threadsApi.checkpoints(activeId).catch(() => []),
+        ]);
+        if (activeIdRef.current === activeId) {
+          setMessages(msgs);
+          setCheckpoints(list);
+          if (fresh?.status === "running") subscribeEvents(activeId);
+        }
+        return true;
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Failed to restore checkpoint",
+        );
+        return false;
+      } finally {
+        setRestoring(false);
+      }
+    },
+    [activeId, restoring, subscribeEvents],
+  );
+
   return {
     threads,
     loading,
@@ -444,6 +500,10 @@ export function useThreads(projectId: string | null) {
     permission,
     question,
     compacting,
+    checkpoints,
+    restoring,
+    refreshCheckpoints,
+    restoreCheckpoint,
     refresh,
     open,
     create,
