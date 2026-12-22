@@ -273,17 +273,23 @@ If you change the prefix in tmux, update **Settings → Terminal → Quick bar b
 (`infinite/<slug>-xxxx`) plus a git worktree at
 `../.infinite-worktrees/<project>/<slug>` (a sibling of the project — never
 inside it, so the worktree does not pollute git status). The worktree path is
-stored on the task, and every agent route accepts a **task id wherever it took a
-project id**: `/api/opencode/:id/{start,stop,status,proxy,history}` resolves to
-the task directory. Because OpenCode sessions are keyed by directory, each task
-gets its own session list and its own `opencode serve` for free.
+stored on the task, and every agent/workspace route accepts a **task id
+wherever it took a project id**: OpenCode (`/api/opencode/:id/{start,stop,
+status,proxy,history}`), threads (`/api/projects/:id/threads`), files
+(`/api/projects/:id/files*`), and git (`/api/projects/:id/git*`) all resolve the
+task directory. Because OpenCode sessions are keyed by directory, each task
+gets its own session list and its own `opencode serve` for free; Claude/Codex
+threads record `taskId` so they run and list inside the worktree too.
 
+- **UI** — the task switcher next to the project tabs picks the project root or
+  a task worktree; the agent, Git, and Code panels follow the selected scope.
+  "New task" creates the branch + worktree; deleting a task removes its
+  worktree (uncommitted changes prompt for force).
 - Requires a local (non-SSH) project — `git worktree add` runs on the backend host
 - `DELETE /api/projects/:id/tasks/:taskId` removes the worktree; a dirty
   worktree returns `409` and needs `?force=1`
 - `git worktree prune` runs on create and delete, so worktrees left by a crash
   are reclaimed
-- Not yet exposed in the UI; drive it from the API or a client
 - `npx tsx server/lib/task-worktree.check.ts` covers isolation, force-delete,
   duplicate-branch rejection, and worktree pruning
 

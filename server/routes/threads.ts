@@ -6,7 +6,7 @@ import type { HarnessEvent } from "./claude.js";
 import { hostdConfigured } from "../lib/hostd.js";
 import { agentPreflight } from "../lib/agent-preflight.js";
 import { createCheckpoint, restoreCheckpoint } from "../lib/checkpoints.js";
-import { prisma } from "../lib/prisma.js";
+import { resolveScope } from "../lib/scope.js";
 import {
   addPendingPermission,
   addPendingQuestion,
@@ -35,7 +35,6 @@ import {
   listThreads,
   loadThreadMessages,
   partsFromHarness,
-  projectDirectory,
   setProviderSession,
   updateThread,
   type ThreadDto,
@@ -53,12 +52,11 @@ function partId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-async function projectConnectionId(projectId: string): Promise<number | null> {
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, userId: "local-user" },
-    select: { connectionId: true },
-  });
-  return project?.connectionId ?? null;
+// A thread runs in its owning task's worktree when taskId is set, otherwise in
+// the project root. Both resolve through the same scope helper the agent routes use.
+async function threadScope(thread: ThreadDto): Promise<{ directory: string | null; connectionId: number | null }> {
+  const scope = await resolveScope(thread.taskId ?? thread.projectId);
+  return { directory: scope?.directory ?? null, connectionId: scope?.connectionId ?? null };
 }
 
 const router = Router();
@@ -70,7 +68,8 @@ router.get("/projects/:projectId/threads", async (req: Request, res: Response) =
       Number.isFinite(rawLimit) && rawLimit > 0
         ? Math.min(Math.floor(rawLimit), 500)
         : 200;
-    const threads = await listThreads(String(req.params.projectId), limit);
+    const includeTasks = req.query.includeTasks === "1" || req.query.includeTasks === "true";
+    const threads = await listThreads(String(req.params.projectId), limit, { includeTasks });
     res.json(threads);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to list threads";
@@ -87,10 +86,11 @@ router.post("/projects/:projectId/threads", async (req: Request, res: Response) 
   }
   try {
     const thread = await createThread({
-      projectId: String(req.params.projectId),
+      scopeId: String(req.params.projectId),
       harnessId,
       title: typeof req.body?.title === "string" ? req.body.title : undefined,
       modelLabel: typeof req.body?.modelLabel === "string" ? req.body.modelLabel : null,
+      taskId: typeof req.body?.taskId === "string" ? req.body.taskId : null,
     });
     res.json(thread);
   } catch (err) {
@@ -246,13 +246,13 @@ router.post("/threads/:id/compact", async (req: Request, res: Response) => {
     res.status(400).json({ error: "Nothing to compact in this session yet" });
     return;
   }
-  const directory = await projectDirectory(thread.projectId);
+  const { directory, connectionId } = await threadScope(thread);
   if (!directory) {
     res.status(400).json({ error: "Project has no directory" });
     return;
   }
   const compactProblem = agentPreflight(
-    { directory, connectionId: await projectConnectionId(thread.projectId) },
+    { directory, connectionId },
     "claude",
     { checkLocalDirectory: !hostdConfigured },
   );
@@ -315,7 +315,7 @@ router.post("/threads/:id/checkpoints/:checkpointId/restore", async (req: Reques
     res.status(404).json({ error: "Checkpoint not found" });
     return;
   }
-  const directory = await projectDirectory(thread.projectId);
+  const { directory } = await threadScope(thread);
   if (!directory) {
     res.status(400).json({ error: "Project has no directory" });
     return;
@@ -376,13 +376,13 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
   };
 
   try {
-    const directory = await projectDirectory(thread.projectId);
+    const { directory, connectionId } = await threadScope(thread);
     if (!directory) {
       res.status(400).json({ error: "Project has no directory" });
       return;
     }
     const runProblem = agentPreflight(
-      { directory, connectionId: await projectConnectionId(thread.projectId) },
+      { directory, connectionId },
       thread.harnessId,
       { checkLocalDirectory: !hostdConfigured },
     );

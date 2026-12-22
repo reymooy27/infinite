@@ -124,7 +124,12 @@ router.delete("/:projectId/tasks/:id", async (req: Request, res: Response) => {
       res.status(409).json({ error: err instanceof Error ? err.message : "Failed to remove worktree" });
       return;
     }
-    await prisma.task.delete({ where: { id: task.id } });
+    // Threads of the task belong to the worktree; remove them with it so the
+    // project sidebar does not keep dangling sessions.
+    await prisma.$transaction([
+      prisma.agentThread.deleteMany({ where: { taskId: task.id } }),
+      prisma.task.delete({ where: { id: task.id } }),
+    ]);
     res.json({ ok: true });
   } catch (err) {
     fail(res, err, "Failed to delete task");

@@ -102,3 +102,14 @@ export interface Project {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface Task {
+  id: string;
+  projectId: string;
+  name: string;
+  branch: string;
+  baseBranch: string;
+  directory: string;
+  createdAt: string;
+  updatedAt: string;
+}

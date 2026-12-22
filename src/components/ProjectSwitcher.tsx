@@ -149,6 +149,7 @@ export default function ProjectSwitcher({
   const [usageError, setUsageError] = useState("");
   const [threadsByProject, setThreadsByProject] =
     useState<Record<string, AgentThread[]>>(cachedThreads);
+  const [taskNames, setTaskNames] = useState<Record<string, string>>({});
   const [ocBusy, setOcBusy] = useState<Record<string, Record<string, boolean>>>({});
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(20);
@@ -291,7 +292,7 @@ export default function ProjectSwitcher({
           const pid = encodeURIComponent(project.id);
           try {
             const threads = await fetchJson(
-              `/api/projects/${pid}/threads?limit=${threadLimit}`,
+              `/api/projects/${pid}/threads?limit=${threadLimit}&includeTasks=1`,
             );
             if (Array.isArray(threads)) nextThreads[project.id] = threads;
           } catch {
@@ -343,6 +344,30 @@ export default function ProjectSwitcher({
     };
   }, [isOpen, projects, visibleCount, searchActive]);
 
+  useEffect(() => {
+    if (!isOpen || projects.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      projects.map(async (project) => {
+        try {
+          const tasks = await api.get<Array<{ id: string; name: string }>>(
+            `/api/projects/${encodeURIComponent(project.id)}/tasks`,
+          );
+          if (cancelled || !Array.isArray(tasks)) return [];
+          return tasks.map((t) => [t.id, t.name] as const);
+        } catch {
+          return [];
+        }
+      }),
+    ).then((lists) => {
+      if (cancelled) return;
+      setTaskNames(Object.fromEntries(lists.flat()));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, projects]);
+
   const recentRequests = (usageStats?.recentRequests ?? []).slice(0, 3);
   const terminalBusy = anyTerminalBusy(terminals);
 
@@ -364,6 +389,7 @@ export default function ProjectSwitcher({
       });
     }
   }
+  const activeTaskId = useProjectStore((s) => s.activeTaskId);
   const isActiveEntry = (entry: SessionEntry) =>
     !!activeSession &&
     activeSession.projectId === entry.project.id &&
@@ -401,9 +427,17 @@ export default function ProjectSwitcher({
     async (entry: SessionEntry) => {
       if (switching) return;
       setSwitching(entry.project.id);
-      await useProjectStore
-        .getState()
-        .openThread(entry.project.id, entry.thread.id);
+      const store = useProjectStore.getState();
+      if (store.activeProjectId !== entry.project.id) {
+        await store.switchProject(entry.project.id);
+      }
+      // A task thread opens its worktree scope so the agent panel lands on the
+      // same directory the session was created in.
+      const taskId = entry.thread.taskId ?? null;
+      if (useProjectStore.getState().activeTaskId !== taskId) {
+        await useProjectStore.getState().switchTask(taskId);
+      }
+      useProjectStore.setState({ pendingOpenThread: { projectId: entry.project.id, threadId: entry.thread.id } });
       setSwitching(null);
       onOpenChange(false);
     },
@@ -506,6 +540,12 @@ export default function ProjectSwitcher({
                 {HARNESS_LABELS[thread.harnessId]}
               </span>
               <span className="min-w-0 truncate">{project.name}</span>
+              {thread.taskId && taskNames[thread.taskId] && (
+                <>
+                  <span className="shrink-0 text-neutral-700">·</span>
+                  <span className="min-w-0 truncate text-indigo-300">{taskNames[thread.taskId]}</span>
+                </>
+              )}
               <span className="shrink-0 text-neutral-700">·</span>
               <span className="min-w-0 truncate">{machine}</span>
             </div>

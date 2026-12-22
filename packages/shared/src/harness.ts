@@ -114,6 +114,7 @@ export const HARNESS_STATIC_MODELS: Record<HarnessId, HarnessModel[]> = {
 export interface AgentThread {
   id: string;
   projectId: string;
+  taskId?: string | null;
   harnessId: HarnessId;
   providerSessionId: string | null;
   title: string;

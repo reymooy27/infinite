@@ -2,11 +2,12 @@ import { create } from "zustand";
 import { api } from "@/lib/api";
 import { markProjectSwitch } from "@/lib/switchFocusGuard";
 import { getPref, setPref } from "@/lib/prefs";
-import type { Project } from "@/types";
+import type { Project, Task } from "@/types";
 
 const RECENT_PROJECTS_KEY = "recent-projects";
 const ACTIVE_PROJECT_KEY = "active-project";
 const PREVIOUS_PROJECT_KEY = "previous-project";
+const ACTIVE_TASK_KEY = "active-task";
 
 export function readRecentProjectIds(): string[] {
   const parsed = getPref<unknown>(RECENT_PROJECTS_KEY, []);
@@ -27,7 +28,9 @@ function readPreviousProjectId(): string | null {
 
 interface ProjectState {
   projects: Project[];
+  tasks: Task[];
   activeProjectId: string | null;
+  activeTaskId: string | null;
   previousProjectId: string | null;
   pendingOpenSession: { projectId: string; sessionId: string } | null;
   pendingOpenThread: { projectId: string; threadId: string } | null;
@@ -49,6 +52,10 @@ interface ProjectState {
     connectionId?: number | null,
   ) => Promise<void>;
   switchProject: (id: string) => Promise<void>;
+  fetchTasks: (projectId: string) => Promise<void>;
+  switchTask: (taskId: string | null) => Promise<void>;
+  createTask: (projectId: string, name: string) => Promise<Task | null>;
+  deleteTask: (projectId: string, taskId: string, force?: boolean) => Promise<string | null>;
   openSession: (projectId: string, sessionId: string) => Promise<void>;
   clearPendingOpenSession: () => void;
   openThread: (projectId: string, threadId: string) => Promise<void>;
@@ -62,7 +69,9 @@ interface ProjectState {
 
 export const useProjectStore = create<ProjectState>((set, get) => ({
   projects: [],
+  tasks: [],
   activeProjectId: null,
+  activeTaskId: null,
   previousProjectId: readPreviousProjectId(),
   pendingOpenSession: null,
   pendingOpenThread: null,
@@ -92,6 +101,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       set({ projects, activeProjectId: active.id, loading: false });
       markProjectOpened(active.id);
       set({ previousProjectId: readPreviousProjectId() });
+      void get().fetchTasks(active.id);
 
       const { useWindowStore } = await import("@/stores/useWindowStore");
       await useWindowStore.getState().loadProjectCanvas(active.id);
@@ -178,13 +188,72 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       void useWindowStore.getState().saveProjectCanvas(activeProjectId);
     }
 
-    set({ activeProjectId: id, previousProjectId: activeProjectId });
+    set({ activeProjectId: id, previousProjectId: activeProjectId, activeTaskId: null, tasks: [] });
     setPref(ACTIVE_PROJECT_KEY, id);
     if (activeProjectId) {
       setPref(PREVIOUS_PROJECT_KEY, activeProjectId);
     }
     markProjectOpened(id);
+    void get().fetchTasks(id);
     await useWindowStore.getState().loadProjectCanvas(id);
+  },
+
+  fetchTasks: async (projectId) => {
+    try {
+      const tasks = await api.get<Task[]>(
+        `/api/projects/${encodeURIComponent(projectId)}/tasks`,
+      );
+      if (get().activeProjectId !== projectId) return;
+      const saved = getPref<string | null>(ACTIVE_TASK_KEY, null);
+      const activeTaskId =
+        tasks.some((t) => t.id === get().activeTaskId)
+          ? get().activeTaskId
+          : saved && tasks.some((t) => t.id === saved)
+            ? saved
+            : null;
+      set({ tasks, activeTaskId });
+    } catch {
+      /* tasks are optional; project still works without them */
+    }
+  },
+
+  switchTask: async (taskId) => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    markProjectSwitch();
+    set({ activeTaskId: taskId });
+    setPref(ACTIVE_TASK_KEY, taskId);
+  },
+
+  createTask: async (projectId, name) => {
+    try {
+      const task = await api.post<Task>(
+        `/api/projects/${encodeURIComponent(projectId)}/tasks`,
+        { name },
+      );
+      if (get().activeProjectId === projectId) {
+        set((state) => ({ tasks: [task, ...state.tasks] }));
+      }
+      return task;
+    } catch (err) {
+      throw err;
+    }
+  },
+
+  deleteTask: async (projectId, taskId, force = false) => {
+    try {
+      await api.delete(
+        `/api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}${force ? "?force=1" : ""}`,
+      );
+      set((state) => {
+        const tasks = state.tasks.filter((t) => t.id !== taskId);
+        const activeTaskId = state.activeTaskId === taskId ? null : state.activeTaskId;
+        return { tasks, activeTaskId };
+      });
+      if (get().activeTaskId === null) setPref(ACTIVE_TASK_KEY, null);
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : "Failed to delete task";
+    }
   },
 
   openSession: async (projectId, sessionId) => {

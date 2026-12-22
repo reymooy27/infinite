@@ -84,6 +84,7 @@ model VpnProfile {
 model AgentThread {
   id                String   @id @default(cuid())
   projectId         String   @map("project_id")
+  taskId            String?  @map("task_id")
   userId            String   @default("local-user") @map("user_id")
   harnessId         String   @map("harness_id")
   providerSessionId String?  @map("provider_session_id")
@@ -98,6 +99,7 @@ model AgentThread {
 
   @@unique([projectId, harnessId, providerSessionId])
   @@index([projectId, updatedAt])
+  @@index([projectId, taskId, updatedAt])
   @@map("agent_threads")
 }
 
