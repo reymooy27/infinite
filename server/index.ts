@@ -86,19 +86,37 @@ const ALLOWED_ORIGINS = (
   .map((o) => o.trim())
   .filter(Boolean);
 
-const isAllowedOrigin = (origin: string | undefined): boolean => {
+const requestHost = (
+  req: { headers: Record<string, string | string[] | undefined> },
+): string => {
+  const raw = req.headers["x-forwarded-host"] ?? req.headers.host ?? "";
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return value.split(",")[0].trim().toLowerCase();
+};
+
+const isAllowedOrigin = (
+  origin: string | undefined,
+  host: string,
+): boolean => {
   if (!origin) return true; // non-browser / same-origin / native mobile requests
   if (ALLOWED_ORIGINS.includes("*")) return true;
-  return ALLOWED_ORIGINS.includes(origin);
+  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
 };
 
 app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (isAllowedOrigin(origin)) callback(null, true);
-      else callback(new Error(`Origin not allowed by CORS: ${origin}`));
-    },
-    credentials: true,
+  cors((req, callback) => {
+    const origin =
+      typeof req.headers.origin === "string" ? req.headers.origin : undefined;
+    if (!isAllowedOrigin(origin, requestHost(req))) {
+      callback(new Error(`Origin not allowed by CORS: ${origin}`));
+      return;
+    }
+    callback(null, { origin: true, credentials: true });
   }),
 );
 // ponytail: global 25mb so OpenCode image attachments (base64 file parts in a
@@ -726,7 +744,7 @@ async function loadConnection(connId: number, userId: string) {
 
 server.on("upgrade", (req: IncomingMessage, socket, head) => {
   const origin = typeof req.headers.origin === "string" ? req.headers.origin : undefined;
-  if (!isAllowedOrigin(origin)) {
+  if (!isAllowedOrigin(origin, requestHost(req))) {
     socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
     socket.destroy();
     return;
