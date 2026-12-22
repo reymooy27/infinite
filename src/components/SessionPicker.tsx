@@ -49,8 +49,17 @@ export default function SessionPicker({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? sessions.filter((s) => (s.title ?? "").toLowerCase().includes(q)) : sessions;
-  }, [sessions, query]);
+    const matched = q
+      ? sessions.filter((s) => (s.title ?? "").toLowerCase().includes(q))
+      : sessions;
+    return [...matched].sort((a, b) => {
+      const aActive = a.id === selectedId;
+      const bActive = b.id === selectedId;
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      if (!!a.busy !== !!b.busy) return a.busy ? -1 : 1;
+      return (b.updated ?? 0) - (a.updated ?? 0);
+    });
+  }, [sessions, query, selectedId]);
 
   return (
     <div className="fixed inset-0 z-[10020] flex items-start justify-center p-4 pt-16">

@@ -37,8 +37,14 @@ export function Screen({
           {back ? <BackButton /> : <MenuButton />}
           {icon ? <View style={styles.headerIcon}>{icon}</View> : null}
           <View style={styles.headerText}>
-            <Text style={styles.title}>{title}</Text>
-            {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+            <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">
+              {title}
+            </Text>
+            {subtitle ? (
+              <Text style={styles.subtitle} numberOfLines={1} ellipsizeMode="tail">
+                {subtitle}
+              </Text>
+            ) : null}
           </View>
           {right}
         </View>
@@ -59,9 +65,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: theme.border,
   },
-  headerText: { flex: 1 },
+  headerText: { flex: 1, minWidth: 0 },
   headerIcon: { marginLeft: 10 },
-  title: { color: theme.fg, fontSize: 16, fontWeight: "600" },
+  title: { color: theme.fg, fontSize: 15, fontWeight: "600" },
   subtitle: { color: theme.fgDim, fontSize: 11, marginTop: 1 },
   body: { flex: 1 },
 });

@@ -379,6 +379,9 @@ export default function ProjectSwitcher({
     const aActive = isActiveEntry(a);
     const bActive = isActiveEntry(b);
     if (aActive !== bActive) return aActive ? -1 : 1;
+    const aBusy = threadBusy(a.project.id, a.thread);
+    const bBusy = threadBusy(b.project.id, b.thread);
+    if (aBusy !== bBusy) return aBusy ? -1 : 1;
     return Date.parse(b.thread.updatedAt) - Date.parse(a.thread.updatedAt);
   });
   const sessionsReady = projects.every(

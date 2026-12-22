@@ -12,8 +12,11 @@ import { ensureNotifications } from "@/agent/notify";
 import { getPref, setPref } from "@/lib/prefs";
 import { startKeepAlive, stopKeepAlive } from "@/agent/keepAlive";
 import {
+  AVAILABLE_SHORTCUTS,
+  AVAILABLE_TMUX_SHORTCUTS,
   TERMINAL_BG_PRESETS,
   useSettingsStore,
+  type QuickBarSlot,
 } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
 
@@ -27,8 +30,24 @@ export default function SettingsScreen() {
   const terminalBg = useSettingsStore((s) => s.terminalBg);
   const autoTmux = useSettingsStore((s) => s.autoTmux);
   const showShortcuts = useSettingsStore((s) => s.showTerminalShortcuts);
+  const quickBarSlots = useSettingsStore((s) => s.quickBarSlots);
   const notify = useSettingsStore((s) => s.notify);
   const setSetting = useSettingsStore((s) => s.set);
+
+  const toggleSlot = (slot: QuickBarSlot) => {
+    const active = quickBarSlots.some(
+      (q) => q.data === slot.data && !!q.isTmux === !!slot.isTmux,
+    );
+    setSetting(
+      "quickBarSlots",
+      active
+        ? quickBarSlots.filter(
+            (q) =>
+              !(q.data === slot.data && !!q.isTmux === !!slot.isTmux),
+          )
+        : [...quickBarSlots, slot],
+    );
+  };
 
   useEffect(() => {
     void (async () => {
@@ -169,6 +188,56 @@ export default function SettingsScreen() {
       <Text style={styles.hint}>
         Row of Esc, Tab, Ctrl and tmux keys above the terminal.
       </Text>
+
+      <View style={styles.field}>
+        <Text style={styles.label}>Quick bar buttons</Text>
+        <Text style={styles.hint}>
+          Choose which shortcuts appear in the terminal quick bar.
+        </Text>
+        <View style={styles.chips}>
+          {AVAILABLE_SHORTCUTS.map((slot) => {
+            const active = quickBarSlots.some(
+              (q) => q.data === slot.data && !q.isTmux,
+            );
+            return (
+              <Pressable
+                key={slot.label}
+                onPress={() => toggleSlot(slot)}
+                accessibilityRole="button"
+                accessibilityLabel={`Shortcut ${slot.label}`}
+                accessibilityState={{ selected: active }}
+                style={[styles.chip, active && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {slot.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={styles.chips}>
+          {AVAILABLE_TMUX_SHORTCUTS.map((slot) => {
+            const active = quickBarSlots.some(
+              (q) => q.data === slot.data && !!q.isTmux,
+            );
+            return (
+              <Pressable
+                key={slot.label}
+                onPress={() => toggleSlot(slot)}
+                accessibilityRole="button"
+                accessibilityLabel={`tmux shortcut ${slot.label}`}
+                accessibilityState={{ selected: active }}
+                style={[styles.chip, active && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {slot.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text style={styles.hint}>{quickBarSlots.length} selected</Text>
+      </View>
 
       <Text style={styles.section}>Chat</Text>
 
@@ -326,6 +395,24 @@ const styles = StyleSheet.create({
   },
   rowLabel: { color: theme.fg, fontWeight: "600", flex: 1 },
   field: { gap: 8 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  chip: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+    backgroundColor: theme.bgAlt,
+    minHeight: 34,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chipActive: {
+    backgroundColor: theme.primary,
+    borderColor: theme.primary,
+  },
+  chipText: { color: theme.fgDim, fontSize: 12 },
+  chipTextActive: { color: theme.onPrimary, fontWeight: "600" },
   swatches: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   swatch: {
     width: 40,
