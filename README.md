@@ -274,7 +274,7 @@ If you change the prefix in tmux, update **Settings → Terminal → Quick bar b
 `../.infinite-worktrees/<project>/<slug>` (a sibling of the project — never
 inside it, so the worktree does not pollute git status). The worktree path is
 stored on the task, and every agent/workspace route accepts a **task id
-wherever it took a project id**: OpenCode (`/api/opencode/:id/{start,stop,
+wherever it took a project id**: OpenCode (`/api/harness/opencode/:id/{start,stop,
 status,proxy,history}`), threads (`/api/projects/:id/threads`), files
 (`/api/projects/:id/files*`), and git (`/api/projects/:id/git*`) all resolve the
 task directory. Because OpenCode sessions are keyed by directory, each task

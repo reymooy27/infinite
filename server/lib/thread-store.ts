@@ -3,7 +3,7 @@ import { prisma } from "./prisma.js";
 import { listSessions, loadTranscript } from "./opencodeDb.js";
 import { listDiskHarnessSessions, loadDiskTranscript } from "./harness-sessions.js";
 import { resolveScope } from "./scope.js";
-import type { HarnessId } from "./harness-registry.js";
+import { getHarness, type HarnessId } from "./harness-registry.js";
 type HarnessMessagePart =
   | { kind: "text"; text: string }
   | { kind: "tool"; name: string; input?: unknown; output?: unknown };
@@ -417,7 +417,7 @@ export async function appendThreadEvent(
 }
 
 export async function loadThreadMessages(thread: ThreadDto): Promise<ThreadMessageDto[]> {
-  if (thread.harnessId === "opencode" && thread.providerSessionId) {
+  if (getHarness(thread.harnessId)?.protocol === "proxy" && thread.providerSessionId) {
     return loadTranscript(thread.providerSessionId) as ThreadMessageDto[];
   }
   const rows = await prisma.threadEvent.findMany({
