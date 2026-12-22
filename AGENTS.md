@@ -31,6 +31,7 @@
 - `src/components/WindowFrame.jsx` — Draggable/resizable window
 - `src/apps/registry.tsx` — SSHTerminal component with xterm.js init, touch-to-mouse forwarding, Copy button, tmux shortcuts
 - `server/lib/ssh.ts` — SSH server with shell options (TERM type), WebSocket streaming
+- `server/lib/task-worktree.ts` + `server/routes/tasks.ts` — per-task git worktree isolation; `server/lib/scope.ts` maps a project **or** task id to the agent's working directory
 - `src/hooks/useVoiceToText.ts` — AudioWorklet 16 kHz capture + `/ws/voice` client; `src/components/VoiceInputOverlay.tsx` — voice modal with live committed/tentative transcript
 - `server/lib/whisper.ts` — manages the local `whisper-server` process; `server/lib/voice-stream.ts` — `/ws/voice` streaming session; `vendor/whisper.cpp/` — vendored engine source; `scripts/setup-whisper.mjs` — build + pinned model download
 - `src/stores/useWindowStore.js` — Zustand z-index store

@@ -267,6 +267,26 @@ If you change the prefix in tmux, update **Settings → Terminal → Quick bar b
 - **Projects** group workspace state (directory + connection) and can be switched
   with Cmd+Shift+P.
 
+### Task isolation (worktree per task)
+
+`POST /api/projects/:id/tasks` creates a task: a new branch
+(`infinite/<slug>-xxxx`) plus a git worktree at
+`../.infinite-worktrees/<project>/<slug>` (a sibling of the project — never
+inside it, so the worktree does not pollute git status). The worktree path is
+stored on the task, and every agent route accepts a **task id wherever it took a
+project id**: `/api/opencode/:id/{start,stop,status,proxy,history}` resolves to
+the task directory. Because OpenCode sessions are keyed by directory, each task
+gets its own session list and its own `opencode serve` for free.
+
+- Requires a local (non-SSH) project — `git worktree add` runs on the backend host
+- `DELETE /api/projects/:id/tasks/:taskId` removes the worktree; a dirty
+  worktree returns `409` and needs `?force=1`
+- `git worktree prune` runs on create and delete, so worktrees left by a crash
+  are reclaimed
+- Not yet exposed in the UI; drive it from the API or a client
+- `npx tsx server/lib/task-worktree.check.ts` covers isolation, force-delete,
+  duplicate-branch rejection, and worktree pruning
+
 ### Agent-first focus mode & mobile UX
 
 - **Focus mode** opens OpenCode first; the panel bar switches

@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
+import { resolveScope } from "../lib/scope.js";
 import {
   listSessions,
   searchSessions,
@@ -12,19 +12,17 @@ import {
 
 // ponytail: part LIKE search scoped to the project's sessions, no FTS.
 // Upgrade path: an own FTS index over ingested text if latency bites.
-const LOCAL_USER_ID = "local-user";
 const router = Router();
 
 function truthy(value: unknown): boolean {
   return value === "1" || value === "true" || value === "yes";
 }
 
-async function resolveProjectDirectory(projectId: string): Promise<string | null> {
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, userId: LOCAL_USER_ID },
-    select: { directory: true },
-  });
-  return project?.directory || null;
+// Accepts a project id or a task id: task history is scoped to the worktree,
+// which is exactly what the on-disk session stores are keyed by.
+async function resolveProjectDirectory(id: string): Promise<string | null> {
+  const scope = await resolveScope(id);
+  return scope?.directory || null;
 }
 
 router.get("/:projectId/history/sessions", async (req, res) => {
