@@ -58,6 +58,7 @@ import opencodeRouter from "./routes/opencode.js";
 import opencodeHistoryRouter from "./routes/opencode-history.js";
 import tasksRouter from "./routes/tasks.js";
 import harnessRouter from "./routes/harness.js";
+import { HARNESS_IDS, HARNESS_REGISTRY } from "./lib/harness-registry.js";
 import threadsRouter from "./routes/threads.js";
 import prefsRouter from "./routes/prefs.js";
 import { handleVoiceSocket } from "./lib/voice-stream.js";
@@ -147,6 +148,19 @@ app.use("/api/voice", voiceRouter);
 app.use("/api/opencode", opencodeHistoryRouter);
 app.use("/api/opencode", opencodeRouter);
 app.use("/api/harness", harnessRouter);
+app.get("/api/harnesses", (_req, res) => {
+  res.json({
+    harnesses: HARNESS_IDS.map((id) => {
+      const entry = HARNESS_REGISTRY[id];
+      return {
+        id: entry.id,
+        label: entry.label,
+        protocol: entry.protocol,
+        capabilities: entry.capabilities,
+      };
+    }),
+  });
+});
 app.use("/api/prefs", prefsRouter);
 app.use("/api", threadsRouter);
 
