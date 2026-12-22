@@ -10,7 +10,7 @@ import {
   markBusySince,
   clearBusySince,
 } from "@/lib/busySince";
-import { HARNESS_LABELS, type AgentThread } from "@infinite/shared";
+import { HARNESS_LABELS, HARNESS_PROTOCOLS, type AgentThread } from "@infinite/shared";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useActivityStore, anyTerminalBusy } from "@/stores/useActivityStore";
@@ -298,10 +298,10 @@ export default function ProjectSwitcher({
           } catch {
           }
           try {
-            const st = await fetchJson(`/api/opencode/${pid}/status`);
+            const st = await fetchJson(`/api/harness/opencode/${pid}/status`);
             if (!st?.running) return;
             const status = await fetchJson(
-              `/api/opencode/${pid}/proxy/session/status`,
+              `/api/harness/opencode/${pid}/proxy/session/status`,
             );
             const busy: Record<string, boolean> = {};
             for (const [sid, entry] of Object.entries(status ?? {})) {
@@ -311,7 +311,7 @@ export default function ProjectSwitcher({
             nextBusy[project.id] = busy;
             const list = nextThreads[project.id] ?? [];
             for (const t of list) {
-              if (t.harnessId !== "opencode" || !t.providerSessionId) continue;
+              if (HARNESS_PROTOCOLS[t.harnessId] !== "proxy" || !t.providerSessionId) continue;
               if (busy[t.providerSessionId]) markBusySince(t.providerSessionId);
               else clearBusySince(t.providerSessionId);
             }
@@ -394,11 +394,11 @@ export default function ProjectSwitcher({
     !!activeSession &&
     activeSession.projectId === entry.project.id &&
     (activeSession.sessionId === entry.thread.id ||
-      (entry.thread.harnessId === "opencode" &&
+      (HARNESS_PROTOCOLS[entry.thread.harnessId] === "proxy" &&
         entry.thread.providerSessionId === activeSession.sessionId));
   const threadBusy = (projectId: string, thread: AgentThread) =>
     thread.status === "running" ||
-    (thread.harnessId === "opencode" &&
+    (HARNESS_PROTOCOLS[thread.harnessId] === "proxy" &&
       !!thread.providerSessionId &&
       !!ocBusy[projectId]?.[thread.providerSessionId]);
   sessionEntries.sort((a, b) => {
@@ -500,7 +500,7 @@ export default function ProjectSwitcher({
     const { project, thread, machine } = entry;
     const running = threadBusy(project.id, thread);
     const busyKey =
-      thread.harnessId === "opencode" && thread.providerSessionId
+      HARNESS_PROTOCOLS[thread.harnessId] === "proxy" && thread.providerSessionId
         ? thread.providerSessionId
         : thread.id;
     const since =

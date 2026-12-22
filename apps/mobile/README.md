@@ -35,12 +35,14 @@ screens. Agent tab is live: OpenCode chat over SSE (sessions, streaming,
 permissions, questions, plan, model picker, slash commands, @mentions, session
 diff). The composer microphone streams raw 16 kHz PCM via `expo-audio` to the
 server's `/ws/voice` endpoint (local `whisper.cpp`), with live committed/
-tentative transcript; it does not use the OS/Google speech recognizer. Run
-`npm run setup:whisper` on the server first, and rebuild the native app after
-changing `expo-audio` (`npx expo prebuild -p android`). Code tab is live: lazy file tree (search, create/rename/delete), a
-CodeMirror 6 editor in a WebView (`npm run build:editor` regenerates
-`src/code/editorHtml.ts`), git diff overlay, and persisted session. Files screen
-is live: SFTP upload/download over `/ws/sftp` — pick files with the document
-picker to upload, browse the remote tree and download to a SAF folder (folders
-arrive as `.tar.gz`). Integration pending: `expo-libghostty` terminal surface
-(seam in `src/terminal/TerminalView.tsx`).
+tentative transcript; it does not use the OS/Google speech recognizer. Docker
+bakes whisper.cpp and its models into the server image; native dev runs
+`npm run setup:whisper` once. Rebuild the native app after changing
+`expo-audio` (`npx expo prebuild -p android`). Code tab is live: lazy file tree
+(search, create/rename/delete), a CodeMirror 6 editor in a WebView
+(`npm run build:editor` regenerates `src/code/editorHtml.ts`), git diff
+overlay, and persisted session. Files screen is live: SFTP upload/download over
+`/ws/sftp` — pick files with the document picker to upload, browse the remote
+tree and download to a SAF folder (folders arrive as `.tar.gz`). Terminal tab
+uses `expo-libghostty` in `src/terminal/TerminalView.tsx` (requires a native
+build / dev client; test IME on a real Android device).

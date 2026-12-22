@@ -1,6 +1,6 @@
 # Harness-agnostic agent API — plan
 
-Status: proposed (deferred until the per-task worktree work lands)
+Status: in progress — task scoping (#112), server harness registry + `GET /api/harnesses` (#114), and frontend route migration to `/api/harness/opencode/...` landed. Next: remove the legacy `/api/opencode` alias and finish capability/protocol cleanup.
 Date: 2026-12-22
 
 ## Problem
