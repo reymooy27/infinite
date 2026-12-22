@@ -11,6 +11,7 @@ export interface SshSessionParams {
 export function buildSshUrl(p: SshSessionParams): string {
   const params = new URLSearchParams({
     connectionId: String(p.connectionId),
+    windowId: `mobile-${p.projectId ?? "none"}-${p.tabId}`,
     tabId: p.tabId,
     directory: p.directory ?? "",
     projectId: p.projectId ?? "",

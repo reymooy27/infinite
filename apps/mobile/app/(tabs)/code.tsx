@@ -20,7 +20,7 @@ import { DiffView } from "@/git/DiffView";
 import { Screen } from "@/components/Screen";
 import { ProjectAvatar } from "@/components/ProjectAvatar";
 import { Sheet } from "@/components/Sheet";
-import { useAppStore } from "@/stores/useAppStore";
+import { selectProjectConnectionId, useAppStore } from "@/stores/useAppStore";
 import { theme } from "@/theme";
 
 type PromptState =
@@ -33,8 +33,11 @@ export default function CodeScreen() {
   const project = useAppStore(
     (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
   );
-  const activeConnectionId = useAppStore((s) => s.activeConnectionId);
-  const connectionId = project?.connectionId ?? activeConnectionId ?? null;
+  const connections = useAppStore((s) => s.connections);
+  const connectionId = useMemo(
+    () => selectProjectConnectionId(project, connections),
+    [project, connections],
+  );
   const ctx = useMemo(
     () => ({ connectionId, directory: project?.directory ?? null }),
     [connectionId, project?.directory],

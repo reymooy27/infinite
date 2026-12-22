@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { Text } from "@/components/Text";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Screen } from "@/components/Screen";
-import { useAppStore } from "@/stores/useAppStore";
+import { selectProjectConnectionId, useAppStore } from "@/stores/useAppStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
 import {
@@ -28,9 +28,10 @@ export default function TerminalScreen() {
   );
   const connections = useAppStore((s) => s.connections);
   const activeConnectionId = useAppStore((s) => s.activeConnectionId);
+  const projectConnectionId = selectProjectConnectionId(project, connections);
   const connection =
-    (project?.connectionId != null
-      ? connections.find((c) => c.id === project.connectionId)
+    (projectConnectionId != null
+      ? connections.find((c) => c.id === projectConnectionId)
       : undefined) ??
     connections.find((c) => c.id === activeConnectionId) ??
     connections[0] ??

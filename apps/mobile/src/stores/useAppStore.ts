@@ -1,10 +1,29 @@
 import type { CreateProjectInput, Project, SSHConnection } from "@infinite/shared";
 import { create } from "zustand";
 import { connectionsApi, projectsApi } from "../api/endpoints";
+import { getApiBase } from "../config";
 import { getPref, setPref } from "../lib/prefs";
 
 const ACTIVE_PROJECT_KEY = "active-project";
 const RECENT_PROJECTS_KEY = "recent-projects";
+const ACTIVE_CONNECTION_KEY = "mobile-active-connection";
+
+function apiHostname(): string | null {
+  try {
+    return new URL(getApiBase()).hostname;
+  } catch {
+    return null;
+  }
+}
+
+export function selectProjectConnectionId(
+  project: Project | null,
+  connections: SSHConnection[],
+): number | null {
+  if (project?.connectionId != null) return project.connectionId;
+  if (connections.length === 1) return connections[0]?.id ?? null;
+  return null;
+}
 
 async function readRecentProjects(): Promise<string[]> {
   const parsed = await getPref<unknown>(RECENT_PROJECTS_KEY, []);
@@ -59,9 +78,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const connections = await connectionsApi.list();
       const current = get().activeConnectionId;
-      const keep = connections.some((c) => c.id === current)
-        ? current
-        : (connections[0]?.id ?? null);
+      const stored = await getPref<number | null>(ACTIVE_CONNECTION_KEY, null);
+      const host = apiHostname();
+      const keep =
+        connections.find((c) => c.id === current)?.id ??
+        connections.find((c) => c.id === stored)?.id ??
+        (host ? connections.find((c) => c.host === host)?.id : undefined) ??
+        connections[0]?.id ??
+        null;
       set({ connections, activeConnectionId: keep, loading: false });
     } catch (e) {
       set({ error: e instanceof Error ? e.message : String(e), loading: false });
@@ -122,7 +146,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     void setPref(ACTIVE_PROJECT_KEY, id);
     void setPref(RECENT_PROJECTS_KEY, recentProjectIds);
   },
-  setActiveConnection: (id) => set({ activeConnectionId: id }),
+  setActiveConnection: (id) => {
+    set({ activeConnectionId: id });
+    void setPref(ACTIVE_CONNECTION_KEY, id);
+  },
   requestSession: (id) => set({ requestedSessionId: id }),
   clearRequestedSession: () => set({ requestedSessionId: null }),
   requestThread: (id) => set({ requestedThreadId: id }),
