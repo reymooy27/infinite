@@ -289,6 +289,9 @@ export default function AgentChat({
   onSelectHarness?: (harness: HarnessId) => void;
 }) {
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
+  const activeTask = useProjectStore((s) =>
+    s.tasks.find((t) => t.id === s.activeTaskId) ?? null,
+  );
   const isOpencode = harness === "opencode";
   const caps = HARNESS_CAPABILITIES[harness];
   const showAttach = caps.attachments;
@@ -296,7 +299,10 @@ export default function AgentChat({
   const showCompact = caps.compact;
 
   const [projects, setProjects] = useState<Project[]>([]);
-  const [projectId, setProjectId] = useState<string | null>(null);
+  // Scope: project root or the active task's worktree. Every agent API call is
+  // keyed by this id, so a task gets its own sessions, serve, and history.
+  const [scopeId, setScopeId] = useState<string | null>(null);
+  const projectId = scopeId;
   const [running, setRunning] = useState(false);
   const [starting, setStarting] = useState(false);
   const [sessions, setSessions] = useState<OcSession[]>([]);
@@ -444,8 +450,12 @@ export default function AgentChat({
   const projectsRef = useRef<Project[]>([]);
   projectsRef.current = projects;
   // Read at fire time: the SSE/poll closures capture the first render's state.
+  const activeTaskRef = useRef(activeTask);
+  activeTaskRef.current = activeTask;
   const notifyOc = (action: string, body: string, tag: string) => {
-    const name = projectsRef.current.find((p) => p.id === projectIdRef.current)?.name;
+    const task = activeTaskRef.current;
+    const name =
+      task?.name ?? projectsRef.current.find((p) => p.id === projectIdRef.current)?.name;
     notify(`${name ?? "Project"} — OpenCode ${action}`, body, tag);
   };
   const activeSessionIdRef = useRef<string | null>(null);
@@ -761,7 +771,7 @@ export default function AgentChat({
         const active = useProjectStore.getState().activeProjectId;
         const initial =
           active && data.some((p) => p.id === active) ? active : data[0]?.id ?? null;
-        setProjectId((prev) => prev ?? initial);
+        setScopeId((prev) => prev ?? initial);
       })
       .catch(() => {});
     return () => {
@@ -1054,14 +1064,15 @@ export default function AgentChat({
   // Fixed-project mode (focus mode): the panel follows the active project,
   // no selector, and starts opencode serve by itself.
   const lastFixedRef = useRef<string | null>(null);
+  const fixedScopeId = activeTask?.id ?? fixedProjectId ?? null;
   useEffect(() => {
-    if (!fixedProjectId || lastFixedRef.current === fixedProjectId) return;
-    lastFixedRef.current = fixedProjectId;
+    if (!fixedScopeId || lastFixedRef.current === fixedScopeId) return;
+    lastFixedRef.current = fixedScopeId;
     harnessAbortRef.current?.abort();
     harnessAbortRef.current = null;
     closeHarnessEvents();
     activeThreadIdRef.current = null;
-    setProjectId(fixedProjectId);
+    setScopeId(fixedScopeId);
     setActiveSessionId(null);
     activeSessionIdRef.current = null;
     setActiveThreadId(null);
@@ -1071,7 +1082,7 @@ export default function AgentChat({
     setSessionBusy({});
     setPermissionQueue([]);
     setQuestion(null);
-  }, [fixedProjectId]);
+  }, [fixedScopeId]);
 
   const autoSelectedRef = useRef(false);
   useEffect(() => {
@@ -1410,10 +1421,13 @@ export default function AgentChat({
 
   useEffect(() => {
     const sessionId = activeThreadId ?? activeSessionId;
+    // activeSession is keyed by owning project (ProjectSwitcher matches on it),
+    // even when this panel is scoped to a task worktree.
+    const ownerProjectId = activeProjectId ?? projectId;
     useProjectStore.getState().setActiveSession(
-      sessionId && projectId ? { projectId, sessionId } : null,
+      sessionId && ownerProjectId ? { projectId: ownerProjectId, sessionId } : null,
     );
-  }, [activeThreadId, activeSessionId, projectId]);
+  }, [activeThreadId, activeSessionId, projectId, activeProjectId]);
 
   const slashQuery = /^\/(\S*)$/.exec(input)?.[1];
   const modelQuery = /^\/model\s+(\S*)$/.exec(input)?.[1];
@@ -1745,7 +1759,11 @@ export default function AgentChat({
 
   const pendingOpenThread = useProjectStore((s) => s.pendingOpenThread);
   useEffect(() => {
-    if (!pendingOpenThread || pendingOpenThread.projectId !== projectId) return;
+    if (!pendingOpenThread) return;
+    // The store keys pending threads by owning project; scopeId is either the
+    // project root or a task worktree, so compare against the owning project.
+    const activeProjectNow = useProjectStore.getState().activeProjectId;
+    if (pendingOpenThread.projectId !== activeProjectNow) return;
     const { threadId } = pendingOpenThread;
     useProjectStore.getState().clearPendingOpenThread();
     const existing = threads.find((t) => t.id === threadId);
@@ -1756,7 +1774,7 @@ export default function AgentChat({
     void threadsApi
       .get(threadId)
       .then((thread) => {
-        if (projectIdRef.current === pendingOpenThread.projectId) {
+        if (useProjectStore.getState().activeProjectId === pendingOpenThread.projectId) {
           void openThread(thread);
         }
       })
@@ -1876,7 +1894,7 @@ export default function AgentChat({
       await sendHarness(text);
       return;
     }
-    const root = projects.find((p) => p.id === projectId)?.directory?.replace(/\/+$/, "") ?? "";
+    const root = (activeTask?.directory ?? projects.find((p) => p.id === projectId)?.directory ?? "").replace(/\/+$/, "");
     const mentionParts = buildMentionParts(text, mentions, root);
     const optimisticId = `optimistic-${Date.now()}`;
     const optimistic: OcMessageEntry = {
@@ -2481,7 +2499,7 @@ export default function AgentChat({
                 )}
                 <SessionDiff
                   diffs={sessionDiffs}
-                  root={projects.find((p) => p.id === projectId)?.directory}
+                  root={activeTask?.directory ?? projects.find((p) => p.id === projectId)?.directory}
                 />
               </div>
             ) : loadingHistory && shownMessages.length === 0 ? (

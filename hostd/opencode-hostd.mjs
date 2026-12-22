@@ -125,7 +125,20 @@ function harnessBin(name) {
   return null;
 }
 
-function streamExec(req, res, name, args, dir) {
+// Only task-scoped env reaches host children: a reserved dev-server PORT and
+// INFINITE_TASK_* metadata. Anything else (PATH, HOME, LD_PRELOAD, …) stays
+// with the daemon's own environment.
+const ENV_KEY = /^(PORT|TASK_[A-Z0-9_]+|INFINITE_TASK_[A-Z0-9_]+)$/;
+function pickedEnv(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (ENV_KEY.test(k) && typeof v === "string" && v.length <= 4096) out[k] = v;
+  }
+  return out;
+}
+
+function streamExec(req, res, name, args, dir, extraEnv = {}) {
   res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-cache, no-transform" });
   const frame = (obj) => {
     if (!res.writableEnded) res.write(JSON.stringify(obj) + "\n");
@@ -138,7 +151,9 @@ function streamExec(req, res, name, args, dir) {
     return;
   }
   const envPath = [path.dirname(binPath), nodeDir(), process.env.PATH || ""].filter(Boolean).join(path.delimiter);
-  const proc = spawn(binPath, args, { cwd: dir, env: { ...process.env, PATH: envPath }, stdio: ["pipe", "pipe", "pipe"] });
+  const baseEnv = { ...process.env };
+  delete baseEnv.PORT; // only a task env may set PORT; never the daemon's own
+  const proc = spawn(binPath, args, { cwd: dir, env: { ...baseEnv, PATH: envPath, ...extraEnv }, stdio: ["pipe", "pipe", "pipe"] });
   const execId = crypto.randomBytes(12).toString("hex");
   execs.set(execId, proc);
   proc.stdin.on("error", () => {});
@@ -336,7 +351,7 @@ async function isLive(entry) {
   return alive(entry.pid) && (await health(entry.port, 2000));
 }
 
-async function beginStart(dir, cancel = { hit: false }) {
+async function beginStart(dir, cancel = { hit: false }, extraEnv = {}) {
   const existing = serves.get(dir);
   if (existing) {
     if (await isLive(existing)) return { status: 200, body: { running: true, port: existing.port } };
@@ -354,7 +369,14 @@ async function beginStart(dir, cancel = { hit: false }) {
   const port = await findFreePort();
   if (!port) return { status: 429, body: { error: `no free port in ${RANGE_START}-${RANGE_END}` } };
 
-  const proc = spawn(binPath, ["serve", "--port", String(port), "--hostname", SERVE_HOST], { cwd: dir, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  const serveBaseEnv = { ...process.env };
+  delete serveBaseEnv.PORT;
+  const proc = spawn(binPath, ["serve", "--port", String(port), "--hostname", SERVE_HOST], {
+    cwd: dir,
+    env: { ...serveBaseEnv, ...extraEnv },
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   let spawnError = null;
   let outputTail = "";
   const absorb = (chunk) => {
@@ -456,7 +478,7 @@ const server = http.createServer(async (req, res) => {
       let job = pending.get(dir);
       if (!job || job.cancel.hit) {
         const cancel = { hit: false };
-        const promise = beginStart(dir, cancel);
+        const promise = beginStart(dir, cancel, pickedEnv(body?.env));
         job = { promise, cancel };
         pending.set(dir, job);
         void promise.finally(() => {
@@ -503,7 +525,7 @@ const server = http.createServer(async (req, res) => {
       if (!Array.isArray(body.args) || body.args.some((a) => typeof a !== "string")) {
         return send(400, { error: "args must be an array of strings" });
       }
-      return streamExec(req, res, body.bin, body.args, dir);
+      return streamExec(req, res, body.bin, body.args, dir, pickedEnv(body.env));
     }
     const execInput = /^\/exec\/([a-z0-9]+)\/input$/.exec(url.pathname);
     if (req.method === "POST" && execInput) {
@@ -546,6 +568,11 @@ async function runSelfcheck(port) {
     assert.equal((await post("/exec", { bin: "claude", args: [], dir: "rel" }, auth)).status, 400, "exec relative dir must 400");
     assert.equal((await post("/exec/deadbeef/input", { data: "x" }, auth)).status, 404, "input for unknown exec must 404");
     assert.equal((await fetch(`${base}/nope`, { headers: auth })).status, 404, "unknown route 404");
+    assert.deepEqual(pickedEnv({ PORT: "3101", PATH: "/evil", LD_PRELOAD: "x", INFINITE_TASK_ID: "t1" }), {
+      PORT: "3101",
+      INFINITE_TASK_ID: "t1",
+    }, "env allowlist keeps only task keys");
+    assert.deepEqual(pickedEnv(null), {}, "missing env is empty");
     fs.rmSync(tmp, { recursive: true, force: true });
     assert.equal(idleDecision(null, 1_000, null, 500).action, "skip", "unknown status never releases");
     assert.equal(idleDecision(null, 1_000, true, 500).action, "busy", "busy resets the idle clock");

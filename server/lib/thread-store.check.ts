@@ -16,10 +16,13 @@ import {
   updateThread,
 } from "./thread-store.js";
 
-const projectId = `check-${Date.now()}`;
+const project = await prisma.project.create({
+  data: { name: `check-${Date.now()}`, canvasData: { windows: [] } },
+});
+const projectId = project.id;
 
 const thread = await createThread({
-  projectId,
+  scopeId: projectId,
   harnessId: "claude",
   title: "check thread",
   modelLabel: "sonnet",
@@ -40,7 +43,7 @@ assert.equal(messages[0].info.role, "user");
 assert.equal((messages[0].parts[0] as { text: string }).text, "hello");
 assert.equal(messages[1].parts.length, 2);
 
-const raceThread = await createThread({ projectId, harnessId: "claude", title: "race" });
+const raceThread = await createThread({ scopeId: projectId, harnessId: "claude", title: "race" });
 const results = await Promise.allSettled(
   Array.from({ length: 8 }, (_, i) =>
     appendThreadEvent(raceThread.id, "user", [{ id: `r${i}`, type: "text", text: `m${i}` }]),
@@ -51,7 +54,7 @@ const raceMessages = await loadThreadMessages(raceThread);
 assert.equal(raceMessages.length, 8, "all 8 rows stored");
 assert.equal(new Set(raceMessages.map((m) => m.info.id)).size, 8, "distinct ids");
 
-const bigThread = await createThread({ projectId, harnessId: "claude", title: "big" });
+const bigThread = await createThread({ scopeId: projectId, harnessId: "claude", title: "big" });
 await Promise.all(
   Array.from({ length: 2100 }, (_, i) =>
     appendThreadEvent(bigThread.id, "user", [{ id: `b${i}`, type: "text", text: `m${i}` }]),
@@ -90,6 +93,27 @@ assert.equal((parts[1] as { state: { output: string } }).state.output, '{"ok":tr
 await deleteThread(thread.id);
 assert.equal(await getThread(thread.id), null);
 
+// Scope isolation: a task thread lives under the task, not the project root.
+const task = await prisma.task.create({
+  data: {
+    projectId,
+    name: "check-task",
+    branch: "infinite/check",
+    baseBranch: "main",
+    directory: `/tmp/check-task-${Date.now()}`,
+  },
+});
+const taskThread = await createThread({ scopeId: task.id, harnessId: "claude", title: "task thread" });
+assert.equal(taskThread.projectId, projectId);
+assert.equal(taskThread.taskId, task.id);
+const taskList = await listThreads(task.id);
+assert.ok(taskList.some((t) => t.id === taskThread.id));
+assert.ok(taskList.every((t) => t.taskId === task.id), "task scope only returns task threads");
+const rootList = await listThreads(projectId);
+assert.ok(!rootList.some((t) => t.id === taskThread.id), "project scope excludes task threads");
+
+await prisma.project.delete({ where: { id: projectId } });
+
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-check-"));
 const dbPath = path.join(tmpDir, "opencode.db");
 const Database = createRequire(import.meta.url)("better-sqlite3");
@@ -120,5 +144,5 @@ db.close();
 delete process.env.OPENCODE_DB_PATH;
 await prisma.project.delete({ where: { id: opProjectId } });
 fs.rmSync(tmpDir, { recursive: true, force: true });
-
+await prisma.$disconnect();
 console.log("thread-store.check: ok");

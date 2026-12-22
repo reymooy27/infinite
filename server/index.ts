@@ -56,6 +56,7 @@ import translatorRouter from "./routes/translator.js";
 import voiceRouter from "./routes/voice.js";
 import opencodeRouter from "./routes/opencode.js";
 import opencodeHistoryRouter from "./routes/opencode-history.js";
+import tasksRouter from "./routes/tasks.js";
 import harnessRouter from "./routes/harness.js";
 import threadsRouter from "./routes/threads.js";
 import prefsRouter from "./routes/prefs.js";
@@ -138,6 +139,7 @@ app.use((req, res, next) => {
 app.use("/api/connections", connectionsRouter);
 app.use("/api/projects", projectsRouter);
 app.use("/api/projects", filesRouter);
+app.use("/api/projects", tasksRouter);
 app.use("/api/router-usage", routerUsageRouter);
 app.use("/api/push", pushRouter);
 app.use("/api/translator", translatorRouter);

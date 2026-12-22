@@ -8,9 +8,9 @@ export const threadsApi = {
   list: (projectId: string) =>
     api.get<AgentThread[]>(`/api/projects/${enc(projectId)}/threads`),
   create: (
-    projectId: string,
-    input: { harnessId: HarnessId; title?: string; modelLabel?: string | null },
-  ) => api.post<AgentThread>(`/api/projects/${enc(projectId)}/threads`, input),
+    scopeId: string,
+    input: { harnessId: HarnessId; title?: string; modelLabel?: string | null; taskId?: string | null },
+  ) => api.post<AgentThread>(`/api/projects/${enc(scopeId)}/threads`, input),
   get: (threadId: string) =>
     api.get<AgentThread>(`/api/threads/${enc(threadId)}`),
   messages: (threadId: string) =>

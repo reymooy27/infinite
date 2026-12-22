@@ -17,6 +17,7 @@ import FileExplorer from "@/components/FileExplorer";
 import SplitHandle from "@/components/SplitHandle";
 import ProjectSwitcher from "@/components/ProjectSwitcher";
 import ProjectTabs from "@/components/ProjectTabs";
+import TaskSwitcher from "@/components/TaskSwitcher";
 import TerminalNextButton from "@/components/TerminalNextButton";
 import TerminalPicker from "@/components/TerminalPicker";
 import TerminalPrevButton from "@/components/TerminalPrevButton";
@@ -79,10 +80,17 @@ export default function FocusModeLayout({
   const sysMonOpen = useSysMonStore((s) => s.open);
   const toggleSysMonPanel = useSysMonStore((s) => s.togglePanel);
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
+  const activeTask = useProjectStore((s) =>
+    s.tasks.find((t) => t.id === s.activeTaskId) ?? null,
+  );
   const activeProjectDirectory = useProjectStore((s) => {
     const project = s.projects.find((entry) => entry.id === s.activeProjectId);
     return project?.directory?.trim() ?? "";
   });
+  // When a task is active, workspace panels (agent, git, files) operate on the
+  // task worktree; the project root stays the fallback.
+  const activeScopeId = activeTask?.id ?? activeProjectId;
+  const activeScopeDirectory = activeTask?.directory ?? activeProjectDirectory;
   const activeProjectConnectionId = useProjectStore((s) => {
     const project = s.projects.find((entry) => entry.id === s.activeProjectId);
     return project?.connectionId ?? undefined;
@@ -178,13 +186,15 @@ export default function FocusModeLayout({
     activeSessionId ? s.terminalCwds[activeSessionId] : undefined,
   );
   const workspaceDirectory =
-    activeTerminalDirectory || activeProjectDirectory || undefined;
+    activeTerminalDirectory || activeScopeDirectory || undefined;
   // Projects saved before connectionId existed have none; with a single saved
 // connection there's no ambiguity, so use it instead of failing local access.
   const workspaceConnectionId = activeWindowId
     ? connectionId
-    : (activeProjectConnectionId ??
-      (sshConnections.length === 1 ? sshConnections[0].id : undefined));
+    : activeTask
+      ? undefined // task worktrees are always local to the backend host
+      : (activeProjectConnectionId ??
+        (sshConnections.length === 1 ? sshConnections[0].id : undefined));
   const projectConnections =
     activeProjectConnectionId != null
       ? sshConnections.filter((c) => c.id === activeProjectConnectionId)
@@ -483,6 +493,7 @@ export default function FocusModeLayout({
         <div className="hidden min-w-0 sm:contents">
           <ProjectTabs />
         </div>
+        <TaskSwitcher />
 
         <div className="flex-1" />
 
@@ -680,8 +691,9 @@ export default function FocusModeLayout({
           >
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="flex min-h-0 flex-1 flex-col">
-                {activeProjectDirectory ? (
+                {activeScopeDirectory ? (
                   <AgentChat
+                    key={`agent:${activeScopeId}`}
                     fixedProjectId={activeProjectId}
                     autoStart
                     harness={agentHarness}
@@ -805,10 +817,10 @@ export default function FocusModeLayout({
 
             {workspacePanel === "git" && (
               <FocusModeGitPanel
-                key={`git:${activeProjectId}:${workspaceConnectionId ?? "local"}:${workspaceDirectory ?? ""}`}
+                key={`git:${activeScopeId}:${workspaceConnectionId ?? "local"}:${workspaceDirectory ?? ""}`}
                 open
                 embedded
-                projectId={activeProjectId}
+                projectId={activeScopeId}
                 connectionId={workspaceConnectionId}
                 directory={workspaceDirectory}
                 onOpenFile={(path) => {
@@ -824,10 +836,10 @@ export default function FocusModeLayout({
 
             {workspacePanel === "code" && (
               <FileExplorer
-                key={`code:${activeProjectId}:${workspaceConnectionId ?? "local"}:${workspaceDirectory ?? ""}`}
+                key={`code:${activeScopeId}:${workspaceConnectionId ?? "local"}:${workspaceDirectory ?? ""}`}
                 open
                 embedded
-                projectId={activeProjectId}
+                projectId={activeScopeId}
                 connectionId={workspaceConnectionId}
                 directory={workspaceDirectory}
                 initialPath={initialFilePath}

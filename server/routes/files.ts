@@ -9,6 +9,7 @@ import { decrypt } from "../lib/crypto.js";
 import { logger } from "../lib/logger.js";
 import { runRemote, quotePowerShellArg, fromSftpPath } from "../lib/remote.js";
 import { resolveProjectIcon, iconContentType, type IconFs, type ResolvedIcon } from "../lib/project-icon.js";
+import { resolveScope } from "../lib/scope.js";
 
 const LOCAL_USER_ID = "local-user";
 const MAX_FILE_SIZE = 512 * 1024; // 512KB
@@ -33,13 +34,27 @@ type SSHConnectionConfig = {
   privateKey?: string;
 };
 
-async function loadProject(projectId: string) {
+// Accepts a project id or a task id; a task resolves to its worktree directory.
+async function loadProject(id: string) {
+  const scope = await resolveScope(id);
+  if (!scope) throw new Error("Project not found");
   const project = await prisma.project.findFirst({
-    where: { id: projectId, userId: LOCAL_USER_ID },
+    where: { id: scope.projectId, userId: LOCAL_USER_ID },
+    select: { name: true },
+  });
+  return {
+    id: scope.id,
+    name: project?.name ?? "Project",
+    directory: scope.directory,
+    connectionId: scope.connectionId,
+  };
+}
+
+async function loadProjectIconOwner(id: string) {
+  return prisma.project.findFirst({
+    where: { id, userId: LOCAL_USER_ID },
     select: { id: true, name: true, directory: true, connectionId: true },
   });
-  if (!project) throw new Error("Project not found");
-  return project;
 }
 
 async function loadConnection(connectionId: number): Promise<SSHConnectionConfig> {
@@ -854,7 +869,7 @@ export function clearProjectIconCache(projectId?: string): void {
 // GET /api/projects/:id/icon — the project's own favicon/logo for the sidebar.
 // 404 lets the client render a per-project monogram.
 router.get("/:id/icon", async (req, res) => {
-  const project = await loadProject(req.params.id).catch(() => null);
+  const project = await loadProjectIconOwner(req.params.id);
   if (!project) {
     res.status(404).end();
     return;

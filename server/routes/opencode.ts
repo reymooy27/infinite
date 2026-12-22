@@ -2,12 +2,12 @@ import { Router, type Request, type Response } from "express";
 import { spawn, type ChildProcess } from "child_process";
 import net from "net";
 import http from "http";
-import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
 import { HOSTD_URL, HOSTD_HOST, HOSTD_UNREACHABLE, hostdCall } from "../lib/hostd.js";
 import { agentPreflight, missingBinaryMessage } from "../lib/agent-preflight.js";
+import { resolveScope } from "../lib/scope.js";
+import { scopeEnv, withTaskEnv } from "../lib/task-env.js";
 
-const LOCAL_USER_ID = "local-user";
 const PORT_RANGE_START = 4791;
 const PORT_RANGE_END = 4891;
 const READY_TIMEOUT_MS = 60_000;
@@ -171,19 +171,18 @@ async function reapIdle() {
 }
 setInterval(() => void reapIdle(), IDLE_REAP_INTERVAL_MS).unref();
 
+// Resolves a project id OR a task id to the directory the agent should run in.
+// Tasks are worktrees, so a task-scoped session is isolated from the project.
 async function getProjectWithDirectory(
   req: Request,
   res: Response,
 ): Promise<{ id: string; directory: string; connectionId: number | null } | null> {
-  const projectId = String(req.params.projectId);
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, userId: LOCAL_USER_ID },
-  });
-  if (!project || !project.directory) {
+  const scope = await resolveScope(String(req.params.projectId));
+  if (!scope || !scope.directory) {
     res.status(400).json({ error: "Project not found or has no directory" });
     return null;
   }
-  return { id: project.id, directory: project.directory, connectionId: project.connectionId };
+  return { id: scope.id, directory: scope.directory, connectionId: scope.connectionId };
 }
 
 const router = Router();
@@ -207,9 +206,14 @@ router.post("/:projectId/start", async (req, res) => {
       return;
     }
 
+    const env = await scopeEnv(project.id);
+
     if (HOSTD_URL) {
       try {
-        const r = await hostdCall("/start", { method: "POST", body: { dir: project.directory } });
+        const r = await hostdCall("/start", {
+          method: "POST",
+          body: { dir: project.directory, ...(Object.keys(env).length ? { env } : {}) },
+        });
         if (r.status === 200 && typeof r.json.port === "number") {
           remotePorts.set(project.id, r.json.port);
           logger.info("[OpenCode] started via host daemon", { projectId: project.id, port: r.json.port });
@@ -233,6 +237,7 @@ router.post("/:projectId/start", async (req, res) => {
 
     const proc = spawn("opencode", ["serve", "--port", String(port), "--hostname", "127.0.0.1"], {
       cwd: project.directory,
+      env: withTaskEnv(process.env, env),
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -290,8 +295,8 @@ router.post("/:projectId/stop", async (req, res) => {
   if (HOSTD_URL) {
     remotePorts.delete(id);
     try {
-      const project = await prisma.project.findFirst({ where: { id, userId: LOCAL_USER_ID } });
-      if (project?.directory) await hostdCall("/stop", { method: "POST", body: { dir: project.directory } });
+      const scope = await resolveScope(id);
+      if (scope?.directory) await hostdCall("/stop", { method: "POST", body: { dir: scope.directory } });
     } catch (err) {
       logger.warn("[OpenCode] host daemon stop failed", { projectId: id, error: err instanceof Error ? err.message : String(err) });
     }
@@ -315,15 +320,15 @@ router.post("/:projectId/stop", async (req, res) => {
 router.get("/:projectId/status", async (req, res) => {
   const id = String(req.params.projectId);
   if (HOSTD_URL) {
-    const project = await prisma.project.findFirst({ where: { id, userId: LOCAL_USER_ID } });
-    if (!project?.directory) {
+    const scope = await resolveScope(id);
+    if (!scope?.directory) {
       res.json({ running: false, port: null });
       return;
     }
     // Unknown != stopped: a daemon hiccup must 502 so the UI keeps its last
     // known state instead of flickering to "stopped".
     try {
-      const r = await hostdCall("/status", { query: { dir: project.directory } });
+      const r = await hostdCall("/status", { query: { dir: scope.directory } });
       if (r.status !== 200) {
         res.status(502).json({ error: r.json.error || "host daemon status failed" });
         return;

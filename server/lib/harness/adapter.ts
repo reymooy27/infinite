@@ -17,6 +17,7 @@ export interface RunHarnessOptions {
   model?: string;
   resume?: string;
   mode?: RunMode;
+  env?: Record<string, string>;
   signal: AbortSignal;
   onEvent: (event: HarnessEvent) => void;
   onPermission?: (req: PendingPermission) => void;

@@ -267,6 +267,44 @@ If you change the prefix in tmux, update **Settings → Terminal → Quick bar b
 - **Projects** group workspace state (directory + connection) and can be switched
   with Cmd+Shift+P.
 
+### Task isolation (worktree per task)
+
+`POST /api/projects/:id/tasks` creates a task: a new branch
+(`infinite/<slug>-xxxx`) plus a git worktree at
+`../.infinite-worktrees/<project>/<slug>` (a sibling of the project — never
+inside it, so the worktree does not pollute git status). The worktree path is
+stored on the task, and every agent/workspace route accepts a **task id
+wherever it took a project id**: OpenCode (`/api/opencode/:id/{start,stop,
+status,proxy,history}`), threads (`/api/projects/:id/threads`), files
+(`/api/projects/:id/files*`), and git (`/api/projects/:id/git*`) all resolve the
+task directory. Because OpenCode sessions are keyed by directory, each task
+gets its own session list and its own `opencode serve` for free; Claude/Codex
+threads record `taskId` so they run and list inside the worktree too.
+
+- **UI** — the task switcher next to the project tabs picks the project root or
+  a task worktree; the agent, Git, and Code panels follow the selected scope.
+  "New task" creates the branch + worktree; deleting a task removes its
+  worktree (uncommitted changes prompt for force).
+- **Worktree bootstrap** — creating a task copies the project's ignored env
+  files (`.env`, `.env.local`, …) into the worktree and symlinks
+  `node_modules` when present, so the task can run the project's tooling
+  immediately. Ignored files keep `git status` clean.
+- **Per-task port** — each task reserves a free port in `3100-3999` (stored on
+  the task, shown in the switcher). Agent runs in the task receive `PORT` plus
+  `INFINITE_TASK_ID` / `INFINITE_TASK_NAME` / `INFINITE_TASK_BRANCH` /
+  `INFINITE_TASK_DIR`; project-root runs get none of these and never inherit
+  the backend's own `PORT`. The host daemon allowlists these keys, so arbitrary
+  env cannot reach host-spawned processes.
+- Requires a local (non-SSH) project — `git worktree add` runs on the backend host
+- `DELETE /api/projects/:id/tasks/:taskId` removes the worktree; a dirty
+  worktree returns `409` and needs `?force=1`
+- `git worktree prune` runs on create and delete, so worktrees left by a crash
+  are reclaimed
+- `npx tsx server/lib/task-worktree.check.ts` covers isolation, force-delete,
+  duplicate-branch rejection, bootstrap, and port allocation; `task-env.check.ts`
+  covers env injection; `node hostd/opencode-hostd.mjs --selfcheck` covers the
+  env allowlist
+
 ### Agent-first focus mode & mobile UX
 
 - **Focus mode** opens OpenCode first; the panel bar switches

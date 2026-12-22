@@ -64,6 +64,7 @@ async function runBatch(opts: RunHarnessOptions): Promise<RunHarnessResult> {
     bin: "claude",
     args: buildArgs(opts, false),
     directory: opts.directory,
+    env: opts.env,
     signal: opts.signal,
     interactive: false,
     onLine: (line) => {
@@ -177,6 +178,7 @@ async function runStreaming(opts: RunHarnessOptions): Promise<RunHarnessResult> 
     bin: "claude",
     args: buildArgs(opts, true),
     directory: opts.directory,
+    env: opts.env,
     signal: opts.signal,
     interactive: true,
     onStart: (h) => {

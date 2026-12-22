@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "./prisma.js";
 import { listSessions, loadTranscript } from "./opencodeDb.js";
 import { listDiskHarnessSessions, loadDiskTranscript } from "./harness-sessions.js";
+import { resolveScope } from "./scope.js";
 
 type HarnessId = "opencode" | "claude" | "codex";
 type HarnessMessagePart =
@@ -11,6 +12,7 @@ type HarnessMessagePart =
 export interface ThreadDto {
   id: string;
   projectId: string;
+  taskId: string | null;
   harnessId: HarnessId;
   providerSessionId: string | null;
   title: string;
@@ -36,6 +38,7 @@ export interface ThreadCheckpointDto {
 function toThreadDto(row: {
   id: string;
   projectId: string;
+  taskId?: string | null;
   harnessId: string;
   providerSessionId: string | null;
   title: string;
@@ -47,6 +50,7 @@ function toThreadDto(row: {
   return {
     id: row.id,
     projectId: row.projectId,
+    taskId: row.taskId ?? null,
     harnessId: row.harnessId as HarnessId,
     providerSessionId: row.providerSessionId,
     title: row.title,
@@ -79,16 +83,15 @@ export function partsFromHarness(parts: HarnessMessagePart[], idPrefix: string):
   );
 }
 
-export async function projectDirectory(projectId: string): Promise<string | null> {
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, userId: "local-user" },
-    select: { directory: true },
-  });
-  return project?.directory || null;
+// `scopeId` is a project id (project root) or a task id (worktree). Threads
+// store the owning projectId plus taskId; task threads belong to the task dir.
+export async function scopeDirectory(scopeId: string): Promise<string | null> {
+  const scope = await resolveScope(scopeId);
+  return scope?.directory || null;
 }
 
-async function importOpencodeThreads(projectId: string): Promise<void> {
-  const directory = await projectDirectory(projectId);
+async function importOpencodeThreads(scopeId: string, projectId: string, taskId: string | null): Promise<void> {
+  const directory = await scopeDirectory(scopeId);
   if (!directory) return;
   let sessions: ReturnType<typeof listSessions>;
   try {
@@ -98,7 +101,7 @@ async function importOpencodeThreads(projectId: string): Promise<void> {
   }
   if (sessions.length === 0) return;
   const existing = await prisma.agentThread.findMany({
-    where: { projectId, harnessId: "opencode" },
+    where: { projectId, taskId, harnessId: "opencode" },
     select: {
       id: true,
       providerSessionId: true,
@@ -114,6 +117,7 @@ async function importOpencodeThreads(projectId: string): Promise<void> {
       await prisma.agentThread.createMany({
         data: missing.map((session) => ({
           projectId,
+          taskId,
           harnessId: "opencode",
           providerSessionId: session.id,
           title: session.title ?? "Untitled",
@@ -146,15 +150,17 @@ async function importOpencodeThreads(projectId: string): Promise<void> {
 }
 
 async function importDiskHarnessThreads(
+  scopeId: string,
   projectId: string,
+  taskId: string | null,
   harnessId: "claude" | "codex",
 ): Promise<void> {
-  const directory = await projectDirectory(projectId);
+  const directory = await scopeDirectory(scopeId);
   if (!directory) return;
   const sessions = listDiskHarnessSessions(harnessId, directory, 200);
   if (sessions.length === 0) return;
   const existing = await prisma.agentThread.findMany({
-    where: { projectId, harnessId },
+    where: { projectId, taskId, harnessId },
     select: { id: true, providerSessionId: true, createdAt: true, updatedAt: true },
   });
   const known = new Map(existing.map((row) => [row.providerSessionId, row]));
@@ -169,6 +175,7 @@ async function importDiskHarnessThreads(
           return {
             id,
             projectId,
+            taskId,
             harnessId,
             providerSessionId: s.providerSessionId,
             title: s.title?.trim() || "Untitled",
@@ -216,20 +223,31 @@ const IMPORT_TTL_MS = 15_000;
 const lastImport = new Map<string, number>();
 
 export async function listThreads(
-  projectId: string,
+  scopeId: string,
   limit = 200,
+  opts: { includeTasks?: boolean } = {},
 ): Promise<ThreadDto[]> {
+  const scope = await resolveScope(scopeId);
+  if (!scope) return [];
+  const projectId = scope.projectId;
+  const taskId = scope.kind === "task" ? scope.id : null;
   const now = Date.now();
-  await importOpencodeThreads(projectId);
-  if (now - (lastImport.get(projectId) ?? 0) >= IMPORT_TTL_MS) {
-    lastImport.set(projectId, now);
+  await importOpencodeThreads(scopeId, projectId, taskId);
+  if (now - (lastImport.get(scopeId) ?? 0) >= IMPORT_TTL_MS) {
+    lastImport.set(scopeId, now);
     await Promise.all([
-      importDiskHarnessThreads(projectId, "claude"),
-      importDiskHarnessThreads(projectId, "codex"),
+      importDiskHarnessThreads(scopeId, projectId, taskId, "claude"),
+      importDiskHarnessThreads(scopeId, projectId, taskId, "codex"),
     ]);
   }
+  const where =
+    scope.kind === "task"
+      ? { projectId, taskId: scope.id, userId: "local-user" }
+      : opts.includeTasks
+        ? { projectId, userId: "local-user" }
+        : { projectId, taskId: null, userId: "local-user" };
   const rows = await prisma.agentThread.findMany({
-    where: { projectId, userId: "local-user" },
+    where,
     orderBy: { updatedAt: "desc" },
     take: Math.max(1, Math.min(Math.floor(limit), 500)),
   });
@@ -244,14 +262,27 @@ export async function getThread(threadId: string): Promise<ThreadDto | null> {
 }
 
 export async function createThread(input: {
-  projectId: string;
+  scopeId: string;
   harnessId: HarnessId;
   title?: string;
   modelLabel?: string | null;
+  taskId?: string | null;
 }): Promise<ThreadDto> {
+  const scope = await resolveScope(input.scopeId);
+  if (!scope) throw new Error("Project or task not found");
+  const taskId = input.taskId ?? (scope.kind === "task" ? scope.id : null);
+  // A taskId passed alongside a project id must belong to that project.
+  if (taskId && taskId !== scope.id) {
+    const task = await prisma.task.findFirst({
+      where: { id: taskId, projectId: scope.projectId },
+      select: { id: true },
+    });
+    if (!task) throw new Error("Task not found for this project");
+  }
   const row = await prisma.agentThread.create({
     data: {
-      projectId: input.projectId,
+      projectId: scope.projectId,
+      taskId,
       harnessId: input.harnessId,
       title: input.title?.trim() || "New task",
       modelLabel: input.modelLabel ?? null,
@@ -407,7 +438,7 @@ export async function loadThreadMessages(thread: ThreadDto): Promise<ThreadMessa
   // Imported claude/codex sessions have no local events; replay the CLI's own
   // on-disk transcript so the sidebar shows the conversation without re-running.
   if (thread.harnessId !== "opencode" && thread.providerSessionId) {
-    const directory = await projectDirectory(thread.projectId);
+    const directory = await scopeDirectory(thread.taskId ?? thread.projectId);
     if (directory) {
       const disk = loadDiskTranscript(thread.harnessId, thread.providerSessionId, directory);
       if (disk && disk.length > 0) return disk as ThreadMessageDto[];

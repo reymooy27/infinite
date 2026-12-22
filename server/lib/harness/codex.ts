@@ -29,6 +29,7 @@ export const codexAdapter: HarnessAdapter = {
       bin: "codex",
       args: buildArgs(opts),
       directory: opts.directory,
+      env: opts.env,
       signal: opts.signal,
       interactive: false,
       onLine: (line) => {

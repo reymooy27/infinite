@@ -2,6 +2,7 @@ import { spawn } from "child_process";
 import { logger } from "../logger.js";
 import { hostdConfigured, hostdExec, HOSTD_UNREACHABLE } from "../hostd.js";
 import { resolveHarnessBin, type HarnessBin } from "../harness-bin.js";
+import { withTaskEnv } from "../task-env.js";
 import type { RunHarnessResult } from "./adapter.js";
 
 export interface ExecHandle {
@@ -15,6 +16,7 @@ export interface ExecOptions {
   directory: string;
   signal: AbortSignal;
   interactive: boolean;
+  env?: Record<string, string>;
   onLine: (line: string) => void;
   onStart?: (handle: ExecHandle) => void;
   onError?: (message: string) => void;
@@ -68,6 +70,7 @@ export async function execHarness(opts: ExecOptions): Promise<RunHarnessResult> 
               if (wantClose) close();
             }
           : undefined,
+        opts.env,
       )) {
         if (frame.t === "out") feedChunk(frame.d ?? "");
         else if (frame.t === "err") stderr = (stderr + (frame.d ?? "")).slice(-1000);
@@ -91,6 +94,7 @@ export async function execHarness(opts: ExecOptions): Promise<RunHarnessResult> 
   await new Promise<void>((resolve) => {
     const proc = spawn(resolveHarnessBin(opts.bin), opts.args, {
       cwd: opts.directory,
+      env: withTaskEnv(process.env, opts.env),
       stdio: [opts.interactive ? "pipe" : "ignore", "pipe", "pipe"],
     });
 

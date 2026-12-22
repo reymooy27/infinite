@@ -6,6 +6,7 @@ import { Client } from "ssh2";
 import { prisma } from "../lib/prisma.js";
 import { decrypt } from "../lib/crypto.js";
 import { detectRemoteOs, encodePowerShell, fromSftpPath, quotePowerShellArg } from "../lib/remote.js";
+import { resolveScope } from "../lib/scope.js";
 
 const LOCAL_USER_ID = "local-user";
 const execFileAsync = promisify(execFile);
@@ -360,20 +361,20 @@ async function runRemoteCommand(connection: SSHConnectionConfig, directory: stri
   });
 }
 
-async function getProject(projectId: string) {
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, userId: LOCAL_USER_ID },
-    select: { id: true, name: true, directory: true },
-  });
-
-  if (!project) {
+// Accepts a project id or a task id; a task resolves to its worktree directory.
+async function getProject(scopeId: string) {
+  const scope = await resolveScope(scopeId);
+  if (!scope) {
     throw new GitActionError("Project not found", { statusCode: 404 });
   }
-
+  const project = await prisma.project.findFirst({
+    where: { id: scope.projectId, userId: LOCAL_USER_ID },
+    select: { name: true },
+  });
   return {
-    id: project.id,
-    name: project.name,
-    directory: project.directory ?? null,
+    id: scope.id,
+    name: project?.name ?? "Project",
+    directory: scope.directory ?? null,
   } satisfies GitProjectRecord;
 }
 
