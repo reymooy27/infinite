@@ -1,6 +1,6 @@
 # Harness-agnostic agent API — plan
 
-Status: in progress — task scoping (#112), server harness registry + `GET /api/harnesses` (#114), and frontend route migration to `/api/harness/opencode/...` landed. Next: remove the legacy `/api/opencode` alias and finish capability/protocol cleanup.
+Status: in progress — task scoping (#112), server harness registry + `GET /api/harnesses` (#114), and frontend route migration to `/api/harness/opencode/...` (#116) landed. Legacy `/api/opencode` alias stays until installed mobile APKs are rebuilt; then remove it. Deferred: `HarnessServerDriver` (wait for a second persistent harness) and event unification (wait for a third harness).
 Date: 2026-12-22
 
 ## Problem
@@ -53,8 +53,8 @@ third harness forces a unified shape.
 
 ## API shape
 
-- Make `/api/harness/:harnessId/...` the canonical surface; keep `/api/opencode`
-  as a legacy alias until the frontend is migrated, then remove it.
+- Make `/api/harness/:harnessId/...` the canonical surface; keep the legacy
+  `/api/opencode` alias until installed mobile APKs are rebuilt, then remove it.
 - Scope-scoped routes take a **scope id** (project or task) uniformly, not a
   project id with a special case for tasks.
 - `AgentThread` already carries `taskId` after the worktree work; ensure thread

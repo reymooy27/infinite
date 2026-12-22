@@ -187,7 +187,7 @@ async function getProjectWithDirectory(
 
 const router = Router();
 
-// POST /api/opencode/:projectId/start
+// POST /api/harness/opencode/:projectId/start
 router.post("/:projectId/start", async (req, res) => {
   try {
     const existing = managed.get(req.params.projectId);
@@ -289,7 +289,7 @@ router.post("/:projectId/start", async (req, res) => {
   }
 });
 
-// POST /api/opencode/:projectId/stop
+// POST /api/harness/opencode/:projectId/stop
 router.post("/:projectId/stop", async (req, res) => {
   const id = String(req.params.projectId);
   if (HOSTD_URL) {
@@ -316,7 +316,7 @@ router.post("/:projectId/stop", async (req, res) => {
   res.json({ running: false });
 });
 
-// GET /api/opencode/:projectId/status
+// GET /api/harness/opencode/:projectId/status
 router.get("/:projectId/status", async (req, res) => {
   const id = String(req.params.projectId);
   if (HOSTD_URL) {
