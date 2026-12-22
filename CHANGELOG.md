@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.26.0](https://github.com/reymooy27/infinite/compare/infinite-v1.25.0...infinite-v1.26.0) (2026-12-22)
+
+
+### Features
+
+* **mobile:** polish agent and terminal UI ([#109](https://github.com/reymooy27/infinite/issues/109)) ([31a4700](https://github.com/reymooy27/infinite/commit/31a4700463c3749834908248786c04f5523313e1))
+* **tasks:** isolate agent work in per-task worktrees ([#112](https://github.com/reymooy27/infinite/issues/112)) ([147a0e7](https://github.com/reymooy27/infinite/commit/147a0e7bdbb060602a1a7379525ecc863729c592))
+
+
+### Bug Fixes
+
+* **server:** allow same-host CORS and WS origins ([#110](https://github.com/reymooy27/infinite/issues/110)) ([f9e3e02](https://github.com/reymooy27/infinite/commit/f9e3e024db87f99e3e47dc22be143f23ba93bf70))
+
 ## [1.25.0](https://github.com/reymooy27/infinite/compare/infinite-v1.24.0...infinite-v1.25.0) (2026-12-21)
 
 
