@@ -2255,11 +2255,6 @@ export default function AgentChat({
     }
   }, []);
 
-  const filteredThreads = useMemo(() => {
-    const q = sessionQuery.trim().toLowerCase();
-    return q ? threads.filter((t) => t.title.toLowerCase().includes(q)) : threads;
-  }, [threads, sessionQuery]);
-
   const threadBusy = (t: AgentThread) =>
     t.status === "running" ||
     (t.harnessId === "opencode" && t.providerSessionId
@@ -2268,6 +2263,36 @@ export default function AgentChat({
   const threadActive = (t: AgentThread) =>
     t.id === activeThreadId ||
     (t.harnessId === "opencode" && !!t.providerSessionId && t.providerSessionId === activeSessionId);
+
+  const filteredThreads = useMemo(() => {
+    const q = sessionQuery.trim().toLowerCase();
+    const sorted = [...threads].sort((a, b) => {
+      const aActive =
+        a.id === activeThreadId ||
+        (a.harnessId === "opencode" &&
+          !!a.providerSessionId &&
+          a.providerSessionId === activeSessionId);
+      const bActive =
+        b.id === activeThreadId ||
+        (b.harnessId === "opencode" &&
+          !!b.providerSessionId &&
+          b.providerSessionId === activeSessionId);
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      const aBusy =
+        a.status === "running" ||
+        (a.harnessId === "opencode" &&
+          !!a.providerSessionId &&
+          !!sessionBusy[a.providerSessionId]);
+      const bBusy =
+        b.status === "running" ||
+        (b.harnessId === "opencode" &&
+          !!b.providerSessionId &&
+          !!sessionBusy[b.providerSessionId]);
+      if (aBusy !== bBusy) return aBusy ? -1 : 1;
+      return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+    });
+    return q ? sorted.filter((t) => t.title.toLowerCase().includes(q)) : sorted;
+  }, [threads, sessionQuery, activeThreadId, activeSessionId, sessionBusy]);
 
   const renderThreadRow = (t: AgentThread) => (
     <div

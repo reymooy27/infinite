@@ -13,12 +13,67 @@ export const TERMINAL_BG_PRESETS = [
   "#1a0f0f",
 ] as const;
 
+export interface QuickBarSlot {
+  label: string;
+  data: string;
+  isTmux?: boolean;
+}
+
+export const AVAILABLE_SHORTCUTS: QuickBarSlot[] = [
+  { label: "C-c", data: "\x03" },
+  { label: "C-d", data: "\x04" },
+  { label: "C-u", data: "\x15" },
+  { label: "C-w", data: "\x17" },
+  { label: "C-l", data: "\x0c" },
+  { label: "C-a", data: "\x01" },
+  { label: "C-e", data: "\x05" },
+  { label: "C-r", data: "\x12" },
+  { label: "C-z", data: "\x1a" },
+  { label: "C-k", data: "\x0b" },
+  { label: "Tab", data: "\x09" },
+  { label: "↑", data: "\x1b[A" },
+  { label: "↓", data: "\x1b[B" },
+  { label: "←", data: "\x1b[D" },
+  { label: "→", data: "\x1b[C" },
+  { label: "Esc", data: "\x1b" },
+  { label: "Enter", data: "\r" },
+];
+
+export const AVAILABLE_TMUX_SHORTCUTS: QuickBarSlot[] = [
+  { label: "next", data: "n", isTmux: true },
+  { label: "prev", data: "p", isTmux: true },
+  { label: "new", data: "c", isTmux: true },
+  { label: "vsplt", data: "%", isTmux: true },
+  { label: "hsplt", data: '"', isTmux: true },
+  { label: "zoom", data: "z", isTmux: true },
+  { label: "kill", data: "x", isTmux: true },
+  { label: "win", data: "w", isTmux: true },
+  { label: "detach", data: "d", isTmux: true },
+  { label: "rename", data: ",", isTmux: true },
+  { label: "scroll", data: "[", isTmux: true },
+  { label: "paste", data: "]", isTmux: true },
+];
+
+const DEFAULT_QUICK_BAR: QuickBarSlot[] = [
+  { label: "C-c", data: "\x03" },
+  { label: "C-d", data: "\x04" },
+  { label: "Tab", data: "\x09" },
+  { label: "Esc", data: "\x1b" },
+  { label: "↑", data: "\x1b[A" },
+  { label: "↓", data: "\x1b[B" },
+  { label: "C-u", data: "\x15" },
+  { label: "C-w", data: "\x17" },
+  { label: "C-r", data: "\x12" },
+  { label: "Enter", data: "\r" },
+];
+
 export interface MobileSettings {
   terminalFontSize: number;
   chatFontSize: number;
   terminalBg: string;
   autoTmux: boolean;
   showTerminalShortcuts: boolean;
+  quickBarSlots: QuickBarSlot[];
   notify: boolean;
 }
 
@@ -28,6 +83,7 @@ export const DEFAULT_SETTINGS: MobileSettings = {
   terminalBg: theme.bg,
   autoTmux: true,
   showTerminalShortcuts: true,
+  quickBarSlots: DEFAULT_QUICK_BAR,
   notify: true,
 };
 
@@ -61,6 +117,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       terminalBg,
       autoTmux,
       showTerminalShortcuts,
+      quickBarSlots,
       notify,
     } = get();
     void AsyncStorage.setItem(
@@ -71,6 +128,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         terminalBg,
         autoTmux,
         showTerminalShortcuts,
+        quickBarSlots,
         notify,
       }),
     );

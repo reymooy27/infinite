@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Text } from "@/components/Text";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Screen } from "@/components/Screen";
@@ -39,6 +39,7 @@ export default function TerminalScreen() {
   const fetchProjects = useAppStore((s) => s.fetchProjects);
   const autoTmux = useSettingsStore((s) => s.autoTmux);
   const showShortcuts = useSettingsStore((s) => s.showTerminalShortcuts);
+  const quickBarSlots = useSettingsStore((s) => s.quickBarSlots);
 
   useEffect(() => {
     void fetchConnections();
@@ -194,55 +195,39 @@ export default function TerminalScreen() {
           ))}
         </View>
 
-        {showShortcuts ? (
+        {showShortcuts && quickBarSlots.length > 0 ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             keyboardShouldPersistTaps="always"
+            nestedScrollEnabled
+            directionalLockEnabled
             style={styles.keyBarScroll}
             contentContainerStyle={styles.keyBar}
           >
-            {[
-              { label: "Esc", data: "\x1b" },
-              { label: "Tab", data: "\t" },
-              { label: "^C", data: "\x03" },
-              { label: "^D", data: "\x04" },
-              { label: "←", data: "\x1b[D" },
-              { label: "↑", data: "\x1b[A" },
-              { label: "↓", data: "\x1b[B" },
-              { label: "→", data: "\x1b[C" },
-            ].map((k) => (
-              <Pressable
-                key={k.label}
-                onPress={() => send(k.data)}
-                accessibilityRole="button"
-                accessibilityLabel={`Send ${k.label}`}
-                style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
-              >
-                <Text style={styles.keyText}>{k.label}</Text>
-              </Pressable>
-            ))}
-            <View style={styles.keyDivider} />
-            {[
-              { label: "n", key: "n", title: "Next window" },
-              { label: "p", key: "p", title: "Previous window" },
-              { label: "c", key: "c", title: "New window" },
-              { label: "d", key: "d", title: "Detach" },
-            ].map((k) => (
-              <Pressable
-                key={k.key}
-                onPress={() => sendTmux(k.key)}
-                accessibilityRole="button"
-                accessibilityLabel={`tmux ${k.title}`}
-                style={({ pressed }) => [
-                  styles.key,
-                  styles.keyTmux,
-                  pressed && styles.keyPressed,
-                ]}
-              >
-                <Text style={styles.keyText}>{k.label}</Text>
-              </Pressable>
-            ))}
+            {quickBarSlots.map((k, i) => {
+              const prev = quickBarSlots[i - 1];
+              const divider = k.isTmux && !prev?.isTmux;
+              return (
+                <Fragment key={`${k.label}-${k.isTmux ? "tmux" : "key"}`}>
+                  {divider ? <View style={styles.keyDivider} /> : null}
+                  <Pressable
+                    onPress={() => (k.isTmux ? sendTmux(k.data) : send(k.data))}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      k.isTmux ? `tmux ${k.label}` : `Send ${k.label}`
+                    }
+                    style={({ pressed }) => [
+                      styles.key,
+                      k.isTmux && styles.keyTmux,
+                      pressed && styles.keyPressed,
+                    ]}
+                  >
+                    <Text style={styles.keyText}>{k.label}</Text>
+                  </Pressable>
+                </Fragment>
+              );
+            })}
           </ScrollView>
         ) : null}
       </View>
@@ -279,15 +264,19 @@ const styles = StyleSheet.create({
     borderLeftWidth: StyleSheet.hairlineWidth,
     borderLeftColor: theme.border,
   },
-  keyBarScroll: { flexGrow: 0, flexShrink: 0, maxHeight: 52 },
+  keyBarScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+    maxHeight: 52,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.border,
+    backgroundColor: theme.bgAlt,
+  },
   keyBar: {
     alignItems: "center",
     gap: 6,
     paddingHorizontal: 8,
     paddingVertical: 6,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: theme.border,
-    backgroundColor: theme.bgAlt,
   },
   key: {
     minWidth: 38,

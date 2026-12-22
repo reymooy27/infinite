@@ -597,13 +597,8 @@ export default function AgentScreen() {
 
   return (
     <Screen
-      title="Agent"
-      subtitle={
-        activeThread?.title ||
-        activeSession?.title ||
-        project?.name ||
-        HARNESS_LABELS[harness]
-      }
+      title={activeThread?.title || activeSession?.title || "New session"}
+      subtitle={project?.name ?? HARNESS_LABELS[harness]}
       icon={
         project ? (
           <ProjectAvatar projectId={project.id} name={project.name} style={{ width: 22, height: 22, borderRadius: 6 }} />

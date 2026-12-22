@@ -288,7 +288,7 @@ export const Composer = ({
           >
             <Ionicons
               name={mode === "plan" ? "list" : "hammer"}
-              size={16}
+              size={14}
               color={mode === "plan" ? theme.accent : theme.fgDim}
             />
           </Pressable>
@@ -302,21 +302,26 @@ export const Composer = ({
           {modelsLoading ? (
             <ActivityIndicator size="small" color={theme.fgDim} />
           ) : (
-            <Ionicons name="cube-outline" size={16} color={theme.fgDim} />
+            <Ionicons name="cube-outline" size={14} color={theme.fgDim} />
           )}
         </Pressable>
-        <TextInput
-          value={input}
-          onChangeText={(v) => {
-            setInput(v);
-            setMentionDismissed(false);
-          }}
-          placeholder="Ask anything"
-          placeholderTextColor={theme.fgDim}
-          multiline
-          editable={!busy}
-          style={styles.input}
-        />
+        <View style={styles.inputWrap}>
+          {!input ? (
+            <Text pointerEvents="none" style={styles.placeholder}>
+              Ask anything
+            </Text>
+          ) : null}
+          <TextInput
+            value={input}
+            onChangeText={(v) => {
+              setInput(v);
+              setMentionDismissed(false);
+            }}
+            multiline
+            editable={!busy}
+            style={styles.input}
+          />
+        </View>
         {busy ? (
           <Pressable
             style={styles.stopBtn}
@@ -341,7 +346,7 @@ export const Composer = ({
             >
               <Ionicons
                 name={voiceOpen ? "mic" : "mic-outline"}
-                size={18}
+                size={15}
                 color={voiceOpen ? theme.accent : theme.fgDim}
               />
             </Pressable>
@@ -478,9 +483,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    height: 40,
-    paddingHorizontal: 10,
-    borderRadius: 12,
+    height: 32,
+    paddingHorizontal: 8,
+    borderRadius: 10,
     backgroundColor: theme.bg,
   },
   modeBtnPlan: { backgroundColor: `${theme.accent}1f` },
@@ -488,13 +493,24 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    height: 40,
-    paddingHorizontal: 10,
-    borderRadius: 12,
+    height: 32,
+    paddingHorizontal: 8,
+    borderRadius: 10,
     backgroundColor: theme.bg,
   },
-  input: {
+  inputWrap: {
     flex: 1,
+    justifyContent: "center",
+    minHeight: 32,
+  },
+  placeholder: {
+    position: "absolute",
+    left: 0,
+    top: 8,
+    color: theme.fgDim,
+    fontSize: 12,
+  },
+  input: {
     color: theme.fg,
     fontSize: 15,
     maxHeight: 120,
@@ -511,9 +527,9 @@ const styles = StyleSheet.create({
   },
   sendBtnDisabled: { opacity: 0.35 },
   micBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: theme.bg,

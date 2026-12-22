@@ -56,7 +56,23 @@ export function SessionSheet({
   }, [query, onSearch]);
 
   const remote = query.trim().length >= 2 && !!onSearch;
-  const list: Array<OcSession & { snippet?: string | null }> = remote ? hits ?? [] : filtered;
+  const list = useMemo(() => {
+    const base: Array<OcSession & { snippet?: string | null }> = remote
+      ? hits ?? []
+      : filtered;
+    return [...base].sort((a, b) => {
+      const aActive = a.id === activeId;
+      const bActive = b.id === activeId;
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      const aBusy = !!busy[a.id];
+      const bBusy = !!busy[b.id];
+      if (aBusy !== bBusy) return aBusy ? -1 : 1;
+      return (
+        (b.time?.updated ?? b.time?.created ?? 0) -
+        (a.time?.updated ?? a.time?.created ?? 0)
+      );
+    });
+  }, [remote, hits, filtered, activeId, busy]);
 
   return (
     <Sheet
