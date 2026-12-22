@@ -2,7 +2,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import {
   HARNESS_CAPABILITIES,
+  HARNESS_IDS,
   HARNESS_LABELS,
+  HARNESS_PROTOCOLS,
   HARNESS_STATIC_MODELS,
   type AgentThread,
   type HarnessId,
@@ -122,7 +124,7 @@ export default function AgentScreen() {
     void getPref<HarnessId>("agent-harness", "opencode").then((saved) => {
       if (!live) return;
       harnessReadyRef.current = true;
-      if (saved === "opencode" || saved === "claude" || saved === "codex") {
+      if (HARNESS_IDS.includes(saved)) {
         setHarness(saved);
         setDraftHarness(saved);
       }
@@ -138,15 +140,15 @@ export default function AgentScreen() {
   }, [harness]);
 
   const agent = useAgent(activeProjectId);
-  const isOpencode = harness === "opencode";
+  const isProxy = HARNESS_PROTOCOLS[harness] === "proxy";
   const caps = HARNESS_CAPABILITIES[harness];
   const [harnessModel, setHarnessModelState] = useState<HarnessModel | null>(null);
   const threadsState = useThreads(activeProjectId);
 
   const openThreadEntry = (thread: AgentThread) => {
-    if (thread.harnessId === "opencode" && thread.providerSessionId) {
-      setHarness("opencode");
-      setDraftHarness("opencode");
+    if (HARNESS_PROTOCOLS[thread.harnessId] === "proxy" && thread.providerSessionId) {
+      setHarness(thread.harnessId);
+      setDraftHarness(thread.harnessId);
       setDraftModel(null);
       agent.selectSession(thread.providerSessionId);
       return;
@@ -178,7 +180,7 @@ export default function AgentScreen() {
   }, [harness, threadsState.clear]);
 
   useEffect(() => {
-    if (isOpencode) {
+    if (isProxy) {
       setHarnessModelState(null);
       return;
     }
@@ -200,12 +202,12 @@ export default function AgentScreen() {
     return () => {
       live = false;
     };
-  }, [harness, isOpencode, draftModel]);
+  }, [harness, isProxy, draftModel]);
 
   useEffect(() => {
-    if (!isOpencode) return;
+    if (!isProxy) return;
     void threadsState.refresh();
-  }, [isOpencode, agent.activeSessionId, agent.activeBusy, threadsState.refresh]);
+  }, [isProxy, agent.activeSessionId, agent.activeBusy, threadsState.refresh]);
 
   const busySince = useBusySince();
   const [now, setNow] = useState(0);
@@ -228,23 +230,23 @@ export default function AgentScreen() {
   const activeThread = threadsState.threads.find((t) => t.id === threadsState.activeId) ?? null;
   const shownMessages = useMemo(
     () =>
-      isOpencode
+      isProxy
         ? agent.pending
           ? [...agent.messages, agent.pending]
           : agent.messages
         : threadsState.messages,
-    [isOpencode, agent.messages, agent.pending, threadsState.messages],
+    [isProxy, agent.messages, agent.pending, threadsState.messages],
   );
-  const shownBusy = isOpencode
+  const shownBusy = isProxy
     ? agent.activeBusy || agent.pending !== null
     : threadsState.busy;
-  const shownError = isOpencode ? agent.error : threadsState.error;
-  const shownPermission = isOpencode ? agent.permission : threadsState.permission;
-  const activeQuestion = isOpencode ? agent.question : threadsState.question;
+  const shownError = isProxy ? agent.error : threadsState.error;
+  const shownPermission = isProxy ? agent.permission : threadsState.permission;
+  const activeQuestion = isProxy ? agent.question : threadsState.question;
   const shownModelLabel =
     draftHarness !== harness
       ? `${HARNESS_LABELS[draftHarness]} →`
-      : isOpencode
+      : isProxy
         ? agent.selectedModel?.name ||
           agent.selectedModel?.modelID ||
           (agent.modelsLoading ? "loading…" : "model")
@@ -279,10 +281,10 @@ export default function AgentScreen() {
       return;
     }
     const sessionThread =
-      isOpencode && agent.activeSessionId
+      isProxy && agent.activeSessionId
         ? threadsState.threads.find(
             (t) =>
-              t.harnessId === "opencode" &&
+              HARNESS_PROTOCOLS[t.harnessId] === "proxy" &&
               t.providerSessionId === agent.activeSessionId,
           )
         : undefined;
@@ -293,7 +295,7 @@ export default function AgentScreen() {
   }, [
     activeProjectId,
     activeThread?.id,
-    isOpencode,
+    isProxy,
     agent.activeSessionId,
     threadsState.threads,
     setActiveAgentKey,
@@ -433,7 +435,7 @@ export default function AgentScreen() {
     files: DraftAttachment[] = [],
   ) => {
     scrollToLatest();
-    if (isOpencode) {
+    if (isProxy) {
       void agent.send(text, [...parts, ...attachmentParts(files)]);
       return;
     }
@@ -472,14 +474,14 @@ export default function AgentScreen() {
 
   useEffect(() => {
     if (!pendingSendRef.current || harness !== draftHarness) return;
-    if (!isOpencode && !resolvedHarnessModel) return;
+    if (!isProxy && !resolvedHarnessModel) return;
     const pending = pendingSendRef.current;
     pendingSendRef.current = null;
     deliver(pending.text, pending.parts, pending.attachments);
-  }, [harness, draftHarness, isOpencode, resolvedHarnessModel]);
+  }, [harness, draftHarness, isProxy, resolvedHarnessModel]);
 
   const newThread = async () => {
-    if (isOpencode) {
+    if (isProxy) {
       agent.newSession();
       return;
     }
@@ -489,10 +491,10 @@ export default function AgentScreen() {
   const deleteThread = async (id: string) => {
     const t = threadsState.threads.find((x) => x.id === id);
     if (!t) {
-      if (isOpencode) void agent.deleteSession(id);
+      if (isProxy) void agent.deleteSession(id);
       return;
     }
-    if (t.harnessId === "opencode" && t.providerSessionId) {
+    if (HARNESS_PROTOCOLS[t.harnessId] === "proxy" && t.providerSessionId) {
       void agent.deleteSession(t.providerSessionId);
     }
     await threadsState.remove(id);
@@ -503,7 +505,7 @@ export default function AgentScreen() {
     for (const t of threadsState.threads) {
       out[t.id] =
         t.status === "running" ||
-        (t.harnessId === "opencode" && t.providerSessionId
+        (HARNESS_PROTOCOLS[t.harnessId] === "proxy" && t.providerSessionId
           ? !!agent.sessionBusy[t.providerSessionId]
           : false);
     }
@@ -525,7 +527,7 @@ export default function AgentScreen() {
 
   const headerRight = (
     <View style={styles.headerActions}>
-      {isOpencode ? (
+      {isProxy ? (
         <Pressable
           onPress={() => setDiffOpen(true)}
           hitSlop={10}
@@ -542,7 +544,7 @@ export default function AgentScreen() {
           ) : null}
         </Pressable>
       ) : null}
-      {!isOpencode && activeThread && threadsState.checkpoints.length > 0 ? (
+      {!isProxy && activeThread && threadsState.checkpoints.length > 0 ? (
         <Pressable
           onPress={() => {
             setCheckpointOpen(true);
@@ -612,7 +614,7 @@ export default function AgentScreen() {
         behavior="padding"
         keyboardVerticalOffset={headerHeight}
       >
-        {isOpencode && booting ? (
+        {isProxy && booting ? (
           <View style={styles.center}>
             <ActivityIndicator color={theme.accent} />
             <Text style={styles.dim}>Loading…</Text>
@@ -637,7 +639,7 @@ export default function AgentScreen() {
               removeClippedSubviews
               ListEmptyComponent={
                 <View style={styles.center}>
-                  {isOpencode ? (
+                  {isProxy ? (
                     agent.loadingHistory ? (
                       <ActivityIndicator color={theme.fgDim} />
                     ) : (
@@ -659,7 +661,7 @@ export default function AgentScreen() {
                   <View style={styles.working}>
                     <Spinner size={13} color={theme.fgDim} />
                     <Text style={styles.workingText}>
-                      {isOpencode
+                      {isProxy
                         ? agent.aborting
                           ? "stopping…"
                           : agent.sending
@@ -667,13 +669,13 @@ export default function AgentScreen() {
                             : "working…"
                         : "working…"}
                     </Text>
-                    {isOpencode ? (
+                    {isProxy ? (
                       <Text style={styles.workingElapsed}>
                         {formatElapsed(busyElapsed)}
                       </Text>
                     ) : null}
                   </View>
-                ) : isOpencode && lastDuration != null ? (
+                ) : isProxy && lastDuration != null ? (
                   <View style={styles.working}>
                     <Text style={styles.workingDone}>
                       done in {formatElapsed(lastDuration)}
@@ -699,22 +701,22 @@ export default function AgentScreen() {
             key={activeQuestion.requestID}
             question={activeQuestion}
             onAnswer={(answers) =>
-              isOpencode
+              isProxy
                 ? void agent.replyQuestion(answers)
                 : void threadsState.replyQuestion(answers)
             }
             onClose={
-              isOpencode ? agent.dismissQuestion : threadsState.dismissQuestion
+              isProxy ? agent.dismissQuestion : threadsState.dismissQuestion
             }
           />
         ) : null}
 
-        {isOpencode && agent.todos.length > 0 ? <PlanBar todos={agent.todos} /> : null}
+        {isProxy && agent.todos.length > 0 ? <PlanBar todos={agent.todos} /> : null}
 
         {shownError ? (
           <View style={styles.errorRow}>
             <Text style={styles.error}>{shownError}</Text>
-            {isOpencode ? (
+            {isProxy ? (
               <Pressable
                 onPress={() => void agent.refresh()}
                 hitSlop={8}
@@ -732,7 +734,7 @@ export default function AgentScreen() {
           <PermissionBar
             permission={shownPermission}
             onReply={(reply) =>
-              isOpencode
+              isProxy
                 ? void agent.replyPermission(reply)
                 : void threadsState.replyPermission(reply)
             }
@@ -743,29 +745,29 @@ export default function AgentScreen() {
           mode={agent.mode}
           onToggleMode={toggleMode}
           modelLabel={shownModelLabel}
-          modelsLoading={isOpencode ? agent.modelsLoading : false}
-          running={isOpencode ? agent.running : true}
+          modelsLoading={isProxy ? agent.modelsLoading : false}
+          running={isProxy ? agent.running : true}
           onOpenModel={() => {
-            if (isOpencode && !agent.running && agent.models.length === 0) {
+            if (isProxy && !agent.running && agent.models.length === 0) {
               void agent.startServer();
             }
             setModelOpen(true);
           }}
           busy={shownBusy}
-          sending={isOpencode ? agent.sending : shownBusy}
-          aborting={isOpencode ? agent.aborting : false}
-          compacting={isOpencode ? agent.activeCompacting : threadsState.compacting}
-          context={isOpencode ? agent.context : null}
+          sending={isProxy ? agent.sending : shownBusy}
+          aborting={isProxy ? agent.aborting : false}
+          compacting={isProxy ? agent.activeCompacting : threadsState.compacting}
+          context={isProxy ? agent.context : null}
           onCompact={() => {
-            if (isOpencode) void agent.compact();
+            if (isProxy) void agent.compact();
             else void threadsState.compact();
           }}
           onSend={(text, parts) => send(text, parts)}
           onStop={() => {
-            if (isOpencode) void agent.stop();
+            if (isProxy) void agent.stop();
             else threadsState.stop();
           }}
-          findFiles={isOpencode ? agent.findFiles : async () => []}
+          findFiles={isProxy ? agent.findFiles : async () => []}
           directory={project?.directory ?? null}
           commands={agent.commands}
           snack={snack}
@@ -787,23 +789,23 @@ export default function AgentScreen() {
         busy={threadBusyMap}
         activeId={
           activeThread?.id ??
-          (isOpencode
+          (isProxy
             ? threadsState.threads.find(
                 (t) =>
-                  t.harnessId === "opencode" &&
+                  HARNESS_PROTOCOLS[t.harnessId] === "proxy" &&
                   t.providerSessionId === agent.activeSessionId,
               )?.id ?? null
             : null)
         }
         loading={threadsState.loading}
-        hits={isOpencode ? agent.searchHits : []}
-        searching={isOpencode ? agent.searchLoading : false}
-        onSearch={isOpencode ? agent.searchSessions : undefined}
+        hits={isProxy ? agent.searchHits : []}
+        searching={isProxy ? agent.searchLoading : false}
+        onSearch={isProxy ? agent.searchSessions : undefined}
         onSelect={(id) => {
           setSheetOpen(false);
           const thread = threadsState.threads.find((t) => t.id === id);
           if (!thread) {
-            if (isOpencode) {
+            if (isProxy) {
               setDraftHarness("opencode");
               setDraftModel(null);
               agent.selectSession(id);
@@ -909,19 +911,19 @@ export default function AgentScreen() {
         visible={modelOpen}
         onClose={() => setModelOpen(false)}
         models={
-          draftHarness === "opencode"
+          HARNESS_PROTOCOLS[draftHarness] === "proxy"
             ? agent.models
             : HARNESS_STATIC_MODELS[draftHarness]
         }
-        loading={draftHarness === "opencode" ? agent.modelsLoading : false}
+        loading={HARNESS_PROTOCOLS[draftHarness] === "proxy" ? agent.modelsLoading : false}
         selected={
-          draftHarness === harness && draftHarness === "opencode"
+          draftHarness === harness && HARNESS_PROTOCOLS[draftHarness] === "proxy"
             ? agent.selectedModel
             : draftHarness === harness
               ? harnessModel
               : draftModel
         }
-        selectedVariant={isOpencode ? agent.selectedVariant : undefined}
+        selectedVariant={isProxy ? agent.selectedVariant : undefined}
         harness={draftHarness}
         onSelectHarness={selectHarnessDraft}
         onSelect={(m) => {
@@ -933,7 +935,7 @@ export default function AgentScreen() {
           }
           setDraftHarness(harness);
           setDraftModel(null);
-          if (isOpencode) {
+          if (isProxy) {
             chooseModel(m);
           } else {
             setHarnessModelState(m);
@@ -942,7 +944,7 @@ export default function AgentScreen() {
           }
         }}
         onSelectVariant={(variant) => {
-          if (!isOpencode) return;
+          if (!isProxy) return;
           agent.chooseVariant(variant);
           flash(variant ? `Variant: ${variant}` : "Variant: default");
         }}

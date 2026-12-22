@@ -11,7 +11,7 @@ import { formatElapsed, relTime } from "@/agent/opencode";
 import { clearBusySince, markBusySince, useBusySince } from "@/agent/busySince";
 import { useAttention } from "@/agent/attention";
 import { opencodeApi, threadsApi } from "@/api/endpoints";
-import { HARNESS_LABELS, type AgentThread } from "@infinite/shared";
+import { HARNESS_LABELS, HARNESS_PROTOCOLS, type AgentThread } from "@infinite/shared";
 import { getApiBase } from "@/config";
 import { Spinner } from "@/components/Spinner";
 import { useAppStore } from "@/stores/useAppStore";
@@ -198,7 +198,7 @@ interface SessionEntry {
 const threadCache = new Map<string, AgentThread[]>();
 
 function threadBusyKey(t: AgentThread): string {
-  return t.harnessId === "opencode" && t.providerSessionId
+  return HARNESS_PROTOCOLS[t.harnessId] === "proxy" && t.providerSessionId
     ? t.providerSessionId
     : t.id;
 }
@@ -244,7 +244,7 @@ function SessionsSection({
               nextThreads[project.id] = list;
               threadCache.set(project.id, list);
               for (const t of list) {
-                if (t.harnessId === "opencode") continue;
+                if (HARNESS_PROTOCOLS[t.harnessId] === "proxy") continue;
                 if (t.status === "running") markBusySince(t.id);
                 else clearBusySince(t.id);
               }
@@ -288,7 +288,7 @@ function SessionsSection({
 
   const isRunning = (entry: SessionEntry) =>
     entry.thread.status === "running" ||
-    (entry.thread.harnessId === "opencode" &&
+    (HARNESS_PROTOCOLS[entry.thread.harnessId] === "proxy" &&
       !!entry.thread.providerSessionId &&
       !!ocBusy[entry.project.id]?.[entry.thread.providerSessionId]) ||
     busySince[threadBusyKey(entry.thread)] != null;

@@ -26,6 +26,7 @@ import { clip, notify } from "@/lib/notify";
 import {
   HARNESS_CAPABILITIES,
   HARNESS_LABELS,
+  HARNESS_PROTOCOLS,
   HARNESS_STATIC_MODELS,
   type AgentThread,
   type HarnessEvent,
@@ -87,9 +88,10 @@ import {
 } from "@/lib/modelPrefs";
 import type { Project } from "@/types";
 
-// Backend contract: /api/opencode/:projectId/{start,stop,status} + proxy to the
-// opencode HTTP server. ponytail: proxy may 404/409 while the backend agent
-// wires it up — every call treats those as "not running", never a hard error.
+// Backend contract: /api/harness/opencode/:scopeId/{start,stop,status} + proxy
+// to the opencode HTTP server. ponytail: proxy may 404/409 while the backend
+// agent wires it up — every call treats those as "not running", never a hard
+// error.
 
 interface OcSession {
   id: string;
@@ -292,7 +294,7 @@ export default function AgentChat({
   const activeTask = useProjectStore((s) =>
     s.tasks.find((t) => t.id === s.activeTaskId) ?? null,
   );
-  const isOpencode = harness === "opencode";
+  const isProxy = HARNESS_PROTOCOLS[harness] === "proxy";
   const caps = HARNESS_CAPABILITIES[harness];
   const showAttach = caps.attachments;
   const showPlanToggle = caps.planMode;
@@ -441,7 +443,7 @@ export default function AgentChat({
   const harnessSeqRef = useRef(0);
   const harnessQuestionRef = useRef<OcQuestion | null>(null);
   const harnessPermissionRef = useRef<OcPermission | null>(null);
-  const catalogModels = isOpencode ? models : HARNESS_STATIC_MODELS[harness];
+  const catalogModels = isProxy ? models : HARNESS_STATIC_MODELS[harness];
 
   const controllersRef = useRef<Set<AbortController>>(new Set());
   const falseStreakRef = useRef(0);
@@ -480,10 +482,10 @@ export default function AgentChat({
   // Server-truth busy, keyed per session. The old messages-derived busy (last
   // assistant without time.completed) stuck forever on aborted turns, and a
   // global sending flag leaked across session switches.
-  const activeBusy = isOpencode
+  const activeBusy = isProxy
     ? sending || pending !== null || (activeSessionId !== null && !!sessionBusy[activeSessionId])
     : harnessBusy;
-  const threadReady = isOpencode ? !!activeSessionId || pending !== null : true;
+  const threadReady = isProxy ? !!activeSessionId || pending !== null : true;
   const shownMessages = pending ? [...messages, pending] : messages;
 
   const turnStartMs = useMemo(
@@ -544,7 +546,7 @@ export default function AgentChat({
     setStarting(true);
     setError(null);
     try {
-      await ocReq(`/api/opencode/${encodeURIComponent(pid ?? "")}/start`, {
+      await ocReq(`/api/harness/opencode/${encodeURIComponent(pid ?? "")}/start`, {
         method: "POST",
       });
       if (projectIdRef.current === pid) setRunning(true);
@@ -582,7 +584,7 @@ export default function AgentChat({
       const ctrl = track(new AbortController());
       try {
         const data = await ocReq<OcSession[]>(
-          `/api/opencode/${encodeURIComponent(pid)}/proxy/session`,
+          `/api/harness/opencode/${encodeURIComponent(pid)}/proxy/session`,
           { signal: ctrl.signal },
         );
         if (projectIdRef.current !== pid) return data;
@@ -612,7 +614,7 @@ export default function AgentChat({
             updated: number | null;
             model: string | null;
           }>;
-        }>(`/api/opencode/${encodeURIComponent(pid)}/history/sessions`, { signal: ctrl.signal });
+        }>(`/api/harness/opencode/${encodeURIComponent(pid)}/history/sessions`, { signal: ctrl.signal });
         const mapped: OcSession[] = (data.sessions ?? []).map((s) => ({
           id: s.id,
           title: s.title ?? undefined,
@@ -660,7 +662,7 @@ export default function AgentChat({
       const ctrl = track(new AbortController());
       try {
         const data = await ocReq<Record<string, { type?: string }>>(
-          `/api/opencode/${encodeURIComponent(pid)}/proxy/session/status`,
+          `/api/harness/opencode/${encodeURIComponent(pid)}/proxy/session/status`,
           { signal: ctrl.signal },
         );
         if (projectIdRef.current !== pid) return;
@@ -732,7 +734,7 @@ export default function AgentChat({
       const ctrl = track(new AbortController());
       try {
         const data = await ocReq<OcMessageEntry[]>(
-          `/api/opencode/${encodeURIComponent(pid)}/proxy/session/${encodeURIComponent(sid)}/message`,
+          `/api/harness/opencode/${encodeURIComponent(pid)}/proxy/session/${encodeURIComponent(sid)}/message`,
           { signal: ctrl.signal },
         );
         if (projectIdRef.current !== pid || activeSessionIdRef.current !== sid) return data;
@@ -742,7 +744,7 @@ export default function AgentChat({
       } catch (err) {
         try {
           const data = await ocReq<OcMessageEntry[]>(
-            `/api/opencode/${encodeURIComponent(pid)}/history/sessions/${encodeURIComponent(sid)}`,
+            `/api/harness/opencode/${encodeURIComponent(pid)}/history/sessions/${encodeURIComponent(sid)}`,
           );
           if (projectIdRef.current === pid && activeSessionIdRef.current === sid) {
             noteEcho(data);
@@ -781,7 +783,7 @@ export default function AgentChat({
 
   // A transient /status failure must not flip a live server to "stopped".
   useEffect(() => {
-    if (!projectId || !isOpencode) return;
+    if (!projectId || !isProxy) return;
     falseStreakRef.current = 0;
     setRunning(false);
     setStarting(false);
@@ -802,7 +804,7 @@ export default function AgentChat({
       const ctrl = track(new AbortController());
       try {
         const st = await ocReq<{ running: boolean; port?: number }>(
-          `/api/opencode/${encodeURIComponent(projectId)}/status`,
+          `/api/harness/opencode/${encodeURIComponent(projectId)}/status`,
           { signal: ctrl.signal },
         );
         if (!stopped && typeof st?.running === "boolean") {
@@ -826,12 +828,12 @@ export default function AgentChat({
       stopped = true;
       clearInterval(t);
     };
-  }, [projectId, track, isOpencode]);
+  }, [projectId, track, isProxy]);
 
   const sessionDiffs = useMemo(() => collectSessionDiffs(messages), [messages]);
 
   useEffect(() => {
-    if (!showDiff || !activeThreadId || isOpencode) {
+    if (!showDiff || !activeThreadId || isProxy) {
       setCheckpoints([]);
       return;
     }
@@ -845,7 +847,7 @@ export default function AgentChat({
     return () => {
       live = false;
     };
-  }, [showDiff, activeThreadId, isOpencode, harnessBusy]);
+  }, [showDiff, activeThreadId, isProxy, harnessBusy]);
 
   const restoreCheckpoint = async (cp: { id: string; label: string }) => {
     if (!activeThreadId) return;
@@ -861,16 +863,16 @@ export default function AgentChat({
   };
 
   // Load sessions whenever the server is up.
-  useEffect(() => {    if (!projectId || !running || !isOpencode) return;
+  useEffect(() => {    if (!projectId || !running || !isProxy) return;
     void fetchSessions(projectId);
     void fetchStatus(projectId);
-  }, [projectId, running, fetchSessions, fetchStatus, isOpencode]);
+  }, [projectId, running, fetchSessions, fetchStatus, isProxy]);
 
   // While stopped, list history straight from opencode's store (no serve).
   useEffect(() => {
-    if (!projectId || running || !isOpencode) return;
+    if (!projectId || running || !isProxy) return;
     void fetchHistorySessions(projectId);
-  }, [projectId, running, fetchHistorySessions, isOpencode]);
+  }, [projectId, running, fetchHistorySessions, isProxy]);
 
   const loadCatalog = useCallback(
     async (pid: string) => {
@@ -878,7 +880,7 @@ export default function AgentChat({
       const ctrl = track(new AbortController());
       const ctrl2 = track(new AbortController());
       try {
-        void ocReq<OcCommand[]>(`/api/opencode/${encodeURIComponent(pid)}/proxy/command`, {
+        void ocReq<OcCommand[]>(`/api/harness/opencode/${encodeURIComponent(pid)}/proxy/command`, {
           signal: ctrl.signal,
         })
           .then((d) => {
@@ -890,10 +892,10 @@ export default function AgentChat({
           .catch(() => setCommands(getCachedCommands()))
           .finally(() => controllersRef.current.delete(ctrl));
         const [catalog, cfg] = await Promise.all([
-          ocReq<ProviderCatalog>(`/api/opencode/${encodeURIComponent(pid)}/proxy/provider`, {
+          ocReq<ProviderCatalog>(`/api/harness/opencode/${encodeURIComponent(pid)}/proxy/provider`, {
             signal: ctrl2.signal,
           }),
-          ocReq<{ model?: string }>(`/api/opencode/${encodeURIComponent(pid)}/proxy/config`, {
+          ocReq<{ model?: string }>(`/api/harness/opencode/${encodeURIComponent(pid)}/proxy/config`, {
             signal: ctrl2.signal,
           }).catch(() => ({}) as { model?: string }),
         ]);
@@ -922,15 +924,15 @@ export default function AgentChat({
   // Load slash commands + model catalog whenever the server is up. While it is
   // down the picker falls back to the last cached catalog so it stays usable.
   useEffect(() => {
-    if (!projectId || !running || !isOpencode) {
+    if (!projectId || !running || !isProxy) {
       setCommands(getCachedCommands());
-      if (isOpencode) setModels(getCachedCatalog());
-      if (isOpencode) setConfigDefault(null);
-      if (isOpencode) setModelsLoading(false);
+      if (isProxy) setModels(getCachedCatalog());
+      if (isProxy) setConfigDefault(null);
+      if (isProxy) setModelsLoading(false);
       return;
     }
     void loadCatalog(projectId);
-  }, [projectId, running, loadCatalog, isOpencode]);
+  }, [projectId, running, loadCatalog, isProxy]);
 
   useEffect(() => {
     harnessAbortRef.current?.abort();
@@ -948,11 +950,11 @@ export default function AgentChat({
     setPermissionQueue([]);
     setQuestion(null);
     setShowDiff(false);
-    if (isOpencode) {
+    if (isProxy) {
       setActiveThreadId(null);
       setTodos([]);
       const draft = draftModelRef.current;
-      setSelectedModel(draft && draft.harnessId === "opencode" ? draft : null);
+      setSelectedModel(draft && HARNESS_PROTOCOLS[draft.harnessId] === "proxy" ? draft : null);
       setSelectedVariant(undefined);
       if (projectIdRef.current && activeSessionIdRef.current) {
         void fetchMessages(projectIdRef.current, activeSessionIdRef.current);
@@ -979,7 +981,7 @@ export default function AgentChat({
     setActiveSessionId(null);
     setMessages([]);
     setTodos([]);
-  }, [harness, isOpencode, fetchMessages]);
+  }, [harness, isProxy, fetchMessages]);
 
   useEffect(() => {
     if (!pendingSendRef.current || harness !== draftHarness) return;
@@ -1041,14 +1043,14 @@ export default function AgentChat({
   // debounced so each keystroke isn't a round-trip.
   const atQuery = /(?:^|\s)@([\w./@+-]*)$/.exec(input)?.[1];
   useEffect(() => {
-    if (!projectId || !running || atQuery === undefined || !isOpencode) {
+    if (!projectId || !running || atQuery === undefined || !isProxy) {
       setFileHits([]);
       return;
     }
     const ctrl = track(new AbortController());
     const t = setTimeout(() => {
       ocReq<string[]>(
-        `/api/opencode/${encodeURIComponent(projectId)}/proxy/find/file?query=${encodeURIComponent(atQuery)}&type=file&limit=80`,
+        `/api/harness/opencode/${encodeURIComponent(projectId)}/proxy/find/file?query=${encodeURIComponent(atQuery)}&type=file&limit=80`,
         { signal: ctrl.signal },
       )
         .then((d) => setFileHits(Array.isArray(d) ? d.slice(0, 30) : []))
@@ -1059,7 +1061,7 @@ export default function AgentChat({
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [atQuery, projectId, running, track, isOpencode]);
+  }, [atQuery, projectId, running, track, isProxy]);
 
   // Fixed-project mode (focus mode): the panel follows the active project,
   // no selector, and starts opencode serve by itself.
@@ -1100,7 +1102,7 @@ export default function AgentChat({
   // reconcile on session.idle. Reconnects with a fixed 3s backoff; closed on
   // unmount / project change.
   useEffect(() => {
-    if (!projectId || !running || !isOpencode) return;
+    if (!projectId || !running || !isProxy) return;
     let es: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let closed = false;
@@ -1118,7 +1120,7 @@ export default function AgentChat({
     const connect = () => {
       if (closed) return;
       es = new EventSource(
-        `${API_BASE}/api/opencode/${encodeURIComponent(projectId)}/proxy/event`,
+        `${API_BASE}/api/harness/opencode/${encodeURIComponent(projectId)}/proxy/event`,
       );
       es.onmessage = (ev) => {
         let data: { type?: string; properties?: Record<string, unknown> };
@@ -1276,7 +1278,7 @@ export default function AgentChat({
       if (retryTimer) clearTimeout(retryTimer);
       es?.close();
     };
-  }, [projectId, running, fetchMessages, fetchSessions, markBusy, markCompacting, setAttentionFor, isOpencode, fetchThreads]);
+  }, [projectId, running, fetchMessages, fetchSessions, markBusy, markCompacting, setAttentionFor, isProxy, fetchThreads]);
 
   // Hydrate pending questions by polling GET /question. SSE only delivers
   // questions asked while connected, so a reload, session switch, or SSE gap
@@ -1284,13 +1286,13 @@ export default function AgentChat({
   // ponytail: 5s fixed poll; upgrade path is refetching on es.onopen + session
   // switch instead of a timer if the request ever gets expensive.
   useEffect(() => {
-    if (!projectId || !running || !isOpencode) return;
+    if (!projectId || !running || !isProxy) return;
     let stopped = false;
     const tick = async () => {
       try {
         const list = await ocReq<
           { id?: string; sessionID?: string; questions?: unknown }[]
-        >(`/api/opencode/${encodeURIComponent(projectId)}/proxy/question`);
+        >(`/api/harness/opencode/${encodeURIComponent(projectId)}/proxy/question`);
         if (stopped || !Array.isArray(list) || list.length === 0) return;
         const q = toQuestion(list[0]);
         if (q && !answeredQuestionsRef.current.has(q.requestID)) {
@@ -1311,7 +1313,7 @@ export default function AgentChat({
       stopped = true;
       clearInterval(t);
     };
-  }, [projectId, running, setAttentionFor, isOpencode]);
+  }, [projectId, running, setAttentionFor, isProxy]);
 
   // Cleanup on unmount: abort in-flight fetches, drop pending debounce.
   useEffect(() => {
@@ -1326,17 +1328,17 @@ export default function AgentChat({
   // Server-truth reconcile while busy: a session.idle lost during an SSE gap
   // would otherwise leave the spinner up and the composer locked forever.
   useEffect(() => {
-    if (!projectId || !running || !activeBusy || !isOpencode) return;
+    if (!projectId || !running || !activeBusy || !isProxy) return;
     const t = setInterval(() => void fetchStatus(projectId), 4000);
     return () => clearInterval(t);
-  }, [projectId, running, activeBusy, fetchStatus, isOpencode]);
+  }, [projectId, running, activeBusy, fetchStatus, isProxy]);
 
   useEffect(() => {
-    if (isOpencode || !projectId) return;
+    if (isProxy || !projectId) return;
     if (!harnessBusy && !threads.some((t) => t.status === "running")) return;
     const t = setInterval(() => void fetchThreads(projectId), 3000);
     return () => clearInterval(t);
-  }, [isOpencode, projectId, harnessBusy, threads, fetchThreads]);
+  }, [isProxy, projectId, harnessBusy, threads, fetchThreads]);
 
   // Always follow new input/output like the mobile client. The ResizeObserver
   // covers the case where messages resolve while the container has no size yet
@@ -1499,7 +1501,7 @@ export default function AgentChat({
     const ctrl = track(new AbortController());
     try {
       const s = await withRestart(() =>
-        ocReq<OcSession>(`/api/opencode/${encodeURIComponent(projectId)}/proxy/session`, {
+        ocReq<OcSession>(`/api/harness/opencode/${encodeURIComponent(projectId)}/proxy/session`, {
           method: "POST",
           body: "{}",
           signal: ctrl.signal,
@@ -1721,7 +1723,7 @@ export default function AgentChat({
     setHarnessBusy(false);
     if (thread.harnessId !== harness) openingThreadRef.current = true;
     onSelectHarness?.(thread.harnessId);
-    if (thread.harnessId === "opencode" && thread.providerSessionId) {
+    if (HARNESS_PROTOCOLS[thread.harnessId] === "proxy" && thread.providerSessionId) {
       selectSession(thread.providerSessionId);
       setActiveThreadId(thread.id);
       return;
@@ -1786,7 +1788,7 @@ export default function AgentChat({
     harnessAbortRef.current?.abort();
     harnessAbortRef.current = null;
     closeHarnessEvents();
-    if (isOpencode) {
+    if (isProxy) {
       newSession();
       return;
     }
@@ -1810,10 +1812,10 @@ export default function AgentChat({
 
   const deleteThreadRow = async (id: string) => {
     const thread = threads.find((t) => t.id === id);
-    if (thread?.harnessId === "opencode" && thread.providerSessionId && projectId) {
+    if (thread && HARNESS_PROTOCOLS[thread.harnessId] === "proxy" && thread.providerSessionId && projectId) {
       try {
         await ocReq(
-          `/api/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(thread.providerSessionId)}`,
+          `/api/harness/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(thread.providerSessionId)}`,
           { method: "DELETE" },
         );
       } catch {
@@ -1846,7 +1848,7 @@ export default function AgentChat({
       commitDraftHarness();
       return;
     }
-    if (isOpencode) {
+    if (isProxy) {
       if (!running && starting) return;
       if (!running && !(await startServer())) return;
     }
@@ -1890,7 +1892,7 @@ export default function AgentChat({
       }
       return;
     }
-    if (!isOpencode) {
+    if (!isProxy) {
       await sendHarness(text);
       return;
     }
@@ -1954,7 +1956,7 @@ export default function AgentChat({
     const deliver = async () => {
       if (cmd) {
         await ocReq(
-          `/api/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(sid)}/command`,
+          `/api/harness/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(sid)}/command`,
           {
             method: "POST",
             body: JSON.stringify({
@@ -1971,7 +1973,7 @@ export default function AgentChat({
         return;
       }
       const res = await ocReq<OcMessageEntry>(
-        `/api/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(sid)}/message`,
+        `/api/harness/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(sid)}/message`,
         {
           method: "POST",
           body: JSON.stringify({
@@ -2012,7 +2014,7 @@ export default function AgentChat({
 
   const compact = async () => {
     if (activeCompacting) return;
-    if (!isOpencode) {
+    if (!isProxy) {
       if (harness !== "claude" || !activeThreadId) return;
       setHarnessBusy(true);
       const threadId = activeThreadId;
@@ -2034,7 +2036,7 @@ export default function AgentChat({
     try {
       await withRestart(() =>
         ocReq(
-          `/api/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(sid)}/summarize`,
+          `/api/harness/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(sid)}/summarize`,
           {
             method: "POST",
             body: JSON.stringify({
@@ -2054,7 +2056,7 @@ export default function AgentChat({
   };
 
   const stop = async () => {
-    if (!isOpencode) {
+    if (!isProxy) {
       harnessAbortRef.current?.abort();
       return;
     }
@@ -2063,7 +2065,7 @@ export default function AgentChat({
     const ctrl = track(new AbortController());
     try {
       await ocReq(
-        `/api/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(activeSessionId)}/abort`,
+        `/api/harness/opencode/${encodeURIComponent(projectId)}/proxy/session/${encodeURIComponent(activeSessionId)}/abort`,
         { method: "POST", signal: ctrl.signal },
       );
     } catch {
@@ -2079,7 +2081,7 @@ export default function AgentChat({
     const req = permission;
     setPermissionQueue((prev) => prev.filter((x) => x.requestID !== req.requestID));
     setAttentionFor(req.sessionID, null);
-    if (!isOpencode) {
+    if (!isProxy) {
       harnessPermissionRef.current = null;
       const threadId = activeThreadId;
       if (!threadId) {
@@ -2096,7 +2098,7 @@ export default function AgentChat({
     const ctrl = track(new AbortController());
     try {
       await ocReq(
-        `/api/opencode/${encodeURIComponent(projectId)}/proxy/permission/${encodeURIComponent(req.requestID)}/reply`,
+        `/api/harness/opencode/${encodeURIComponent(projectId)}/proxy/permission/${encodeURIComponent(req.requestID)}/reply`,
         { method: "POST", body: JSON.stringify({ reply }), signal: ctrl.signal },
       );
     } catch (err) {
@@ -2113,7 +2115,7 @@ export default function AgentChat({
     answeredQuestionsRef.current.add(req.requestID);
     setQuestion(null);
     setAttentionFor(req.sessionID, null);
-    if (!isOpencode) {
+    if (!isProxy) {
       harnessQuestionRef.current = null;
       const threadId = activeThreadId;
       if (!threadId) {
@@ -2130,7 +2132,7 @@ export default function AgentChat({
     const ctrl = track(new AbortController());
     try {
       await ocReq(
-        `/api/opencode/${encodeURIComponent(projectId)}/proxy/question/${encodeURIComponent(req.requestID)}/reply`,
+        `/api/harness/opencode/${encodeURIComponent(projectId)}/proxy/question/${encodeURIComponent(req.requestID)}/reply`,
         { method: "POST", body: JSON.stringify({ answers }), signal: ctrl.signal },
       );
     } catch (err) {
@@ -2257,35 +2259,35 @@ export default function AgentChat({
 
   const threadBusy = (t: AgentThread) =>
     t.status === "running" ||
-    (t.harnessId === "opencode" && t.providerSessionId
+    (HARNESS_PROTOCOLS[t.harnessId] === "proxy" && t.providerSessionId
       ? !!sessionBusy[t.providerSessionId]
       : false);
   const threadActive = (t: AgentThread) =>
     t.id === activeThreadId ||
-    (t.harnessId === "opencode" && !!t.providerSessionId && t.providerSessionId === activeSessionId);
+    (HARNESS_PROTOCOLS[t.harnessId] === "proxy" && !!t.providerSessionId && t.providerSessionId === activeSessionId);
 
   const filteredThreads = useMemo(() => {
     const q = sessionQuery.trim().toLowerCase();
     const sorted = [...threads].sort((a, b) => {
       const aActive =
         a.id === activeThreadId ||
-        (a.harnessId === "opencode" &&
+        (HARNESS_PROTOCOLS[a.harnessId] === "proxy" &&
           !!a.providerSessionId &&
           a.providerSessionId === activeSessionId);
       const bActive =
         b.id === activeThreadId ||
-        (b.harnessId === "opencode" &&
+        (HARNESS_PROTOCOLS[b.harnessId] === "proxy" &&
           !!b.providerSessionId &&
           b.providerSessionId === activeSessionId);
       if (aActive !== bActive) return aActive ? -1 : 1;
       const aBusy =
         a.status === "running" ||
-        (a.harnessId === "opencode" &&
+        (HARNESS_PROTOCOLS[a.harnessId] === "proxy" &&
           !!a.providerSessionId &&
           !!sessionBusy[a.providerSessionId]);
       const bBusy =
         b.status === "running" ||
-        (b.harnessId === "opencode" &&
+        (HARNESS_PROTOCOLS[b.harnessId] === "proxy" &&
           !!b.providerSessionId &&
           !!sessionBusy[b.providerSessionId]);
       if (aBusy !== bBusy) return aBusy ? -1 : 1;
@@ -2306,9 +2308,9 @@ export default function AgentChat({
         className="block min-w-0 flex-1 px-3 py-1.5 text-left cursor-pointer"
       >
         <div className="flex items-center gap-1.5">
-          {t.harnessId === "opencode" && t.providerSessionId && attention[t.providerSessionId] === "question" ? (
+          {HARNESS_PROTOCOLS[t.harnessId] === "proxy" && t.providerSessionId && attention[t.providerSessionId] === "question" ? (
             <HelpCircle size={11} aria-label="Menunggu jawaban" className="shrink-0 text-amber-400" />
-          ) : t.harnessId === "opencode" && t.providerSessionId && attention[t.providerSessionId] === "permission" ? (
+          ) : HARNESS_PROTOCOLS[t.harnessId] === "proxy" && t.providerSessionId && attention[t.providerSessionId] === "permission" ? (
             <Shield size={11} aria-label="Menunggu izin" className="shrink-0 text-amber-400" />
           ) : threadBusy(t) ? (
             <Loader2 size={11} aria-label="Running" className="shrink-0 animate-spin text-indigo-300" />
@@ -2344,7 +2346,7 @@ export default function AgentChat({
       className="flex h-full w-full flex-col bg-neutral-950 text-neutral-100 select-text"
       onContextMenu={(e) => e.stopPropagation()}
     >
-      {(threads.length > 0 || running || !isOpencode) && (
+      {(threads.length > 0 || running || !isProxy) && (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-neutral-800 px-2 py-1 sm:hidden">
           <button
             onClick={() => setShowSessionPicker(true)}
@@ -2375,7 +2377,7 @@ export default function AgentChat({
           </button>
           <button
             onClick={() => void newThread()}
-            disabled={isOpencode && creatingSession}
+            disabled={isProxy && creatingSession}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-neutral-800 bg-neutral-900 text-neutral-200 hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
             title="New session"
           >
@@ -2415,7 +2417,7 @@ export default function AgentChat({
             </button>
             <button
             onClick={() => void newThread()}
-              disabled={isOpencode && creatingSession}
+              disabled={isProxy && creatingSession}
               className="rounded p-1 text-neutral-500 transition-colors hover:bg-neutral-800 hover:text-white disabled:opacity-40 cursor-pointer"
               title="New session"
             >
@@ -2470,7 +2472,7 @@ export default function AgentChat({
               </div>
             ) : showDiff ? (
               <div className="space-y-4">
-                {!isOpencode && activeThreadId && checkpoints.length > 0 && (
+                {!isProxy && activeThreadId && checkpoints.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[10px] text-neutral-500">
                       {checkpoints.length} checkpoint(s)
@@ -2651,14 +2653,14 @@ export default function AgentChat({
                 ))}
               </div>
             )}
-            {showCompact && (isOpencode ? activeSessionId && running : !!activeThreadId) && (
+            {showCompact && (isProxy ? activeSessionId && running : !!activeThreadId) && (
               <div className="mb-1.5 flex items-center justify-end px-0.5">
                 <button
                   type="button"
                   onClick={() => void compact()}
-                  disabled={activeBusy || activeCompacting || (isOpencode && !selectedModel)}
+                  disabled={activeBusy || activeCompacting || (isProxy && !selectedModel)}
                   title={
-                    !isOpencode
+                    !isProxy
                       ? "Compact this conversation to free up context"
                       : ctxUsage?.pct != null && ctxUsage.limit
                         ? `Context ${ctxUsage.pct}% used (${formatTokens(ctxUsage.tokens)} / ${formatTokens(ctxUsage.limit)}) — click to compact`
@@ -2884,7 +2886,7 @@ export default function AgentChat({
           selectedId={
             activeThreadId ??
             threads.find(
-              (t) => t.harnessId === "opencode" && t.providerSessionId === activeSessionId,
+              (t) => HARNESS_PROTOCOLS[t.harnessId] === "proxy" && t.providerSessionId === activeSessionId,
             )?.id ??
             null
           }
@@ -2904,7 +2906,7 @@ export default function AgentChat({
 
       {showPicker && (
         <ModelPicker
-          models={draftHarness === "opencode" ? models : HARNESS_STATIC_MODELS[draftHarness]}
+          models={HARNESS_PROTOCOLS[draftHarness] === "proxy" ? models : HARNESS_STATIC_MODELS[draftHarness]}
           selected={draftPending ? draftModel : selectedModel}
           selectedVariant={draftPending ? undefined : activeVariant}
           harness={draftHarness}

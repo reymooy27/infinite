@@ -390,36 +390,36 @@ export const filesApi = {
 export const opencodeApi = {
   start: (projectId: string) =>
     api.post<{ running: boolean; port?: number }>(
-      `/api/opencode/${enc(projectId)}/start`,
+      `/api/harness/opencode/${enc(projectId)}/start`,
       undefined,
       120_000,
     ),
   stop: (projectId: string) =>
-    api.post<{ ok: boolean }>(`/api/opencode/${enc(projectId)}/stop`),
+    api.post<{ ok: boolean }>(`/api/harness/opencode/${enc(projectId)}/stop`),
   status: (projectId: string) =>
     api.get<{ running: boolean; port?: number | null }>(
-      `/api/opencode/${enc(projectId)}/status`,
+      `/api/harness/opencode/${enc(projectId)}/status`,
     ),
 
   sessions: (projectId: string) =>
-    api.get<OcSession[]>(`/api/opencode/${enc(projectId)}/proxy/session`),
+    api.get<OcSession[]>(`/api/harness/opencode/${enc(projectId)}/proxy/session`),
   createSession: (projectId: string) =>
-    api.post<OcSession>(`/api/opencode/${enc(projectId)}/proxy/session`, {}),
+    api.post<OcSession>(`/api/harness/opencode/${enc(projectId)}/proxy/session`, {}),
   deleteSession: (projectId: string, sessionId: string) =>
     api.delete<{ ok?: boolean }>(
-      `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}`,
+      `/api/harness/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}`,
     ),
   messages: (projectId: string, sessionId: string) =>
     api.get<OcMessageEntry[]>(
-      `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/message`,
+      `/api/harness/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/message`,
     ),
   historySessions: (projectId: string, q?: string) =>
     api.get<{ sessions: HistorySessionHit[] }>(
-      `/api/opencode/${enc(projectId)}/history/sessions${query({ q })}`,
+      `/api/harness/opencode/${enc(projectId)}/history/sessions${query({ q })}`,
     ),
   historyMessages: (projectId: string, sessionId: string) =>
     api.get<OcMessageEntry[]>(
-      `/api/opencode/${enc(projectId)}/history/sessions/${enc(sessionId)}`,
+      `/api/harness/opencode/${enc(projectId)}/history/sessions/${enc(sessionId)}`,
     ),
   sendMessage: (
     projectId: string,
@@ -432,13 +432,13 @@ export const opencodeApi = {
     },
   ) =>
     api.post<OcMessageEntry>(
-      `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/message`,
+      `/api/harness/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/message`,
       body,
       0,
     ),
   abort: (projectId: string, sessionId: string) =>
     api.post<{ ok?: boolean }>(
-      `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/abort`,
+      `/api/harness/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/abort`,
     ),
   summarize: (
     projectId: string,
@@ -446,35 +446,35 @@ export const opencodeApi = {
     body: { providerID: string; modelID: string },
   ) =>
     api.post<boolean>(
-      `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/summarize`,
+      `/api/harness/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/summarize`,
       body,
       0,
     ),
   sessionStatus: (projectId: string) =>
     api.get<Record<string, { type?: string }>>(
-      `/api/opencode/${enc(projectId)}/proxy/session/status`,
+      `/api/harness/opencode/${enc(projectId)}/proxy/session/status`,
     ),
   providers: (projectId: string) =>
-    api.get<ProviderCatalog>(`/api/opencode/${enc(projectId)}/proxy/provider`),
+    api.get<ProviderCatalog>(`/api/harness/opencode/${enc(projectId)}/proxy/provider`),
   commands: (projectId: string) =>
-    api.get<OcCommand[]>(`/api/opencode/${enc(projectId)}/proxy/command`),
+    api.get<OcCommand[]>(`/api/harness/opencode/${enc(projectId)}/proxy/command`),
   sendCommand: (
     projectId: string,
     sessionId: string,
     body: { command: string; arguments: string; model?: string; variant?: string },
   ) =>
     api.post<{ ok?: boolean }>(
-      `/api/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/command`,
+      `/api/harness/opencode/${enc(projectId)}/proxy/session/${enc(sessionId)}/command`,
       body,
       0,
     ),
   findFiles: (projectId: string, query: string) =>
     api.get<string[]>(
-      `/api/opencode/${enc(projectId)}/proxy/find/file?query=${enc(query)}&type=file&limit=80`,
+      `/api/harness/opencode/${enc(projectId)}/proxy/find/file?query=${enc(query)}&type=file&limit=80`,
     ),
   questions: (projectId: string) =>
     api.get<Array<{ id?: string; sessionID?: string; questions?: unknown }>>(
-      `/api/opencode/${enc(projectId)}/proxy/question`,
+      `/api/harness/opencode/${enc(projectId)}/proxy/question`,
     ),
   replyPermission: (
     projectId: string,
@@ -482,18 +482,18 @@ export const opencodeApi = {
     reply: PermissionReply,
   ) =>
     api.post<{ ok?: boolean }>(
-      `/api/opencode/${enc(projectId)}/proxy/permission/${enc(requestId)}/reply`,
+      `/api/harness/opencode/${enc(projectId)}/proxy/permission/${enc(requestId)}/reply`,
       { reply },
     ),
   replyQuestion: (projectId: string, requestId: string, answers: string[][]) =>
     api.post<{ ok?: boolean }>(
-      `/api/opencode/${enc(projectId)}/proxy/question/${enc(requestId)}/reply`,
+      `/api/harness/opencode/${enc(projectId)}/proxy/question/${enc(requestId)}/reply`,
       { answers },
     ),
 
   /** SSE stream of opencode events (use with react-native-sse). */
   eventUrl: (projectId: string) =>
-    `${getApiBase()}/api/opencode/${enc(projectId)}/proxy/event`,
+    `${getApiBase()}/api/harness/opencode/${enc(projectId)}/proxy/event`,
 };
 
 export const harnessApi = {
