@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.0](https://github.com/reymooy27/infinite/compare/infinite-v1.26.0...infinite-v1.27.0) (2026-12-22)
+
+
+### Features
+
+* **harness:** add server harness registry ([#114](https://github.com/reymooy27/infinite/issues/114)) ([b60d4c7](https://github.com/reymooy27/infinite/commit/b60d4c7afba824ec53340e1bcafa4c113fce2d2d))
+
 ## [1.26.0](https://github.com/reymooy27/infinite/compare/infinite-v1.25.0...infinite-v1.26.0) (2026-12-22)
 
 
