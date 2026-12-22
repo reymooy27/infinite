@@ -1,12 +1,11 @@
 import fs from "node:fs";
+import { getHarness, type AgentKind } from "./harness-registry.js";
 
-export type AgentKind = "opencode" | "claude" | "codex";
+export type { AgentKind } from "./harness-registry.js";
 
-const LABEL: Record<AgentKind, string> = {
-  opencode: "OpenCode",
-  claude: "Claude Code",
-  codex: "Codex",
-};
+function labelFor(agent: AgentKind): string {
+  return getHarness(agent)?.label ?? agent;
+}
 
 /**
  * Reason the embedded agent cannot start for this project, or null if it can.
@@ -24,7 +23,7 @@ export function agentPreflight(
   agent: AgentKind,
   opts: { checkLocalDirectory?: boolean } = {},
 ): string | null {
-  const label = LABEL[agent];
+  const label = labelFor(agent);
   if (!project.directory) {
     return "This project has no working directory. Set one in the project settings.";
   }

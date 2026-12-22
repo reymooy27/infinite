@@ -4,8 +4,15 @@
 // Claude Code, Codex). See t3 Code's control-plane model.
 
 export type HarnessId = "opencode" | "claude" | "codex";
+export type HarnessProtocol = "proxy" | "thread";
 
 export const HARNESS_IDS: readonly HarnessId[] = ["opencode", "claude", "codex"];
+
+export const HARNESS_PROTOCOLS: Record<HarnessId, HarnessProtocol> = {
+  opencode: "proxy",
+  claude: "thread",
+  codex: "thread",
+};
 
 export const HARNESS_LABELS: Record<HarnessId, string> = {
   opencode: "OpenCode",

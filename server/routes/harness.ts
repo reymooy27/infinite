@@ -1,10 +1,11 @@
 import { Router } from "express";
+import { HARNESS_IDS, getHarness, type HarnessId } from "../lib/harness-registry.js";
 import opencodeRouter from "./opencode.js";
 import opencodeHistoryRouter from "./opencode-history.js";
 import claudeRouter from "./claude.js";
 import codexRouter from "./codex.js";
 
-const harnessRouters: Record<string, Router[]> = {
+const harnessRouters: Record<HarnessId, Router[]> = {
   opencode: [opencodeHistoryRouter, opencodeRouter],
   claude: [claudeRouter],
   codex: [codexRouter],
@@ -12,21 +13,21 @@ const harnessRouters: Record<string, Router[]> = {
 
 const router = Router();
 
-for (const [harnessId, subRouters] of Object.entries(harnessRouters)) {
-  for (const sub of subRouters) router.use(`/${harnessId}`, sub);
+for (const harnessId of HARNESS_IDS) {
+  for (const sub of harnessRouters[harnessId]) router.use(`/${harnessId}`, sub);
 }
 
 router.get("/", (_req, res) => {
-  res.json({ harnesses: Object.keys(harnessRouters) });
+  res.json({ harnesses: HARNESS_IDS });
 });
 
-const known = new Set(Object.keys(harnessRouters));
 router.use("/:harnessId", (req, res) => {
-  if (known.has(String(req.params.harnessId))) {
+  const harnessId = String(req.params.harnessId);
+  if (getHarness(harnessId)) {
     res.status(404).json({ error: "not found" });
     return;
   }
-  res.status(404).json({ error: `unknown harness: ${String(req.params.harnessId)}` });
+  res.status(404).json({ error: `unknown harness: ${harnessId}` });
 });
 
 export default router;

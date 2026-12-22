@@ -3,8 +3,7 @@ import { prisma } from "./prisma.js";
 import { listSessions, loadTranscript } from "./opencodeDb.js";
 import { listDiskHarnessSessions, loadDiskTranscript } from "./harness-sessions.js";
 import { resolveScope } from "./scope.js";
-
-type HarnessId = "opencode" | "claude" | "codex";
+import type { HarnessId } from "./harness-registry.js";
 type HarnessMessagePart =
   | { kind: "text"; text: string }
   | { kind: "tool"; name: string; input?: unknown; output?: unknown };

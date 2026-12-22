@@ -5,6 +5,12 @@ import { materializeAttachments, cleanupAttachments } from "../lib/attachments.j
 import type { HarnessEvent } from "./claude.js";
 import { hostdConfigured } from "../lib/hostd.js";
 import { agentPreflight } from "../lib/agent-preflight.js";
+import {
+  HARNESS_IDS,
+  getHarness,
+  isHarnessId,
+  type HarnessId,
+} from "../lib/harness-registry.js";
 import { createCheckpoint, restoreCheckpoint } from "../lib/checkpoints.js";
 import { resolveScope } from "../lib/scope.js";
 import { scopeEnv } from "../lib/task-env.js";
@@ -41,12 +47,8 @@ import {
   type ThreadDto,
 } from "../lib/thread-store.js";
 
-const HARNESSES = new Set(["opencode", "claude", "codex"]);
-
-function asHarness(value: unknown): "opencode" | "claude" | "codex" | null {
-  return typeof value === "string" && HARNESSES.has(value)
-    ? (value as "opencode" | "claude" | "codex")
-    : null;
+function asHarness(value: unknown): HarnessId | null {
+  return isHarnessId(value) ? value : null;
 }
 
 function partId(): string {
@@ -82,7 +84,7 @@ router.get("/projects/:projectId/threads", async (req: Request, res: Response) =
 router.post("/projects/:projectId/threads", async (req: Request, res: Response) => {
   const harnessId = asHarness(req.body?.harnessId);
   if (!harnessId) {
-    res.status(400).json({ error: "harnessId must be opencode, claude, or codex" });
+    res.status(400).json({ error: `harnessId must be one of: ${HARNESS_IDS.join(", ")}` });
     return;
   }
   try {
@@ -233,13 +235,18 @@ router.post("/threads/:id/compact", async (req: Request, res: Response) => {
     res.status(404).json({ error: "Thread not found" });
     return;
   }
-  if (thread.harnessId === "opencode") {
-    res.status(400).json({ error: "OpenCode compacts through its proxy summarize endpoint" });
+  const harness = getHarness(thread.harnessId);
+  if (!harness) {
+    res.status(400).json({ error: `unknown harness: ${thread.harnessId}` });
     return;
   }
-  if (thread.harnessId === "codex") {
+  if (harness.protocol !== "thread") {
+    res.status(400).json({ error: `${harness.label} compacts through its proxy summarize endpoint` });
+    return;
+  }
+  if (!harness.capabilities.compact) {
     res.status(400).json({
-      error: "Codex exposes /compact only in its interactive CLI; not available in exec mode",
+      error: `${harness.label} exposes /compact only in its interactive CLI; not available in exec mode`,
     });
     return;
   }
@@ -254,7 +261,7 @@ router.post("/threads/:id/compact", async (req: Request, res: Response) => {
   }
   const compactProblem = agentPreflight(
     { directory, connectionId },
-    "claude",
+    harness.id,
     { checkLocalDirectory: !hostdConfigured },
   );
   if (compactProblem) {
@@ -269,7 +276,7 @@ router.post("/threads/:id/compact", async (req: Request, res: Response) => {
   }
   try {
     await runHarnessStream({
-      harness: "claude",
+      harness: harness.id,
       directory,
       env: await scopeEnv(thread.taskId ?? undefined),
       prompt: "/compact",
@@ -338,8 +345,13 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
     res.status(404).json({ error: "Thread not found" });
     return;
   }
-  if (thread.harnessId === "opencode") {
-    res.status(400).json({ error: "OpenCode threads stream through the opencode proxy" });
+  const harness = getHarness(thread.harnessId);
+  if (!harness) {
+    res.status(400).json({ error: `unknown harness: ${thread.harnessId}` });
+    return;
+  }
+  if (harness.protocol !== "thread") {
+    res.status(400).json({ error: `${harness.label} threads stream through the ${harness.id} proxy` });
     return;
   }
   const prompt = typeof req.body?.prompt === "string" ? req.body.prompt : "";
@@ -385,7 +397,7 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
     }
     const runProblem = agentPreflight(
       { directory, connectionId },
-      thread.harnessId,
+      harness.id,
       { checkLocalDirectory: !hostdConfigured },
     );
 
@@ -465,7 +477,7 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
     };
 
     await runHarnessStream({
-      harness: thread.harnessId,
+      harness: harness.id,
       directory,
       env: await scopeEnv(thread.taskId ?? undefined),
       prompt: promptWithFiles,
