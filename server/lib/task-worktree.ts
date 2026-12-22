@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 
 // Per-task isolation = one git worktree per task. Worktrees live NEXT TO the
@@ -8,6 +10,12 @@ import path from "node:path";
 
 export type GitResult = { ok: boolean; stdout: string; stderr: string };
 export type GitRunner = (args: string[]) => Promise<GitResult>;
+
+// Dev-server port range for tasks. Kept clear of opencode serve (4791-4891)
+// and the Infinite backend ports (7891/7890), so a task's dev server never
+// fights the harness for a port.
+export const TASK_PORT_START = 3100;
+export const TASK_PORT_END = 3999;
 
 export function taskSlug(name: string): string {
   const slug = name
@@ -55,4 +63,52 @@ export async function removeWorktree(
     );
   }
   await runGit(["worktree", "prune"]).catch(() => null);
+}
+
+function isPortFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once("error", () => resolve(false));
+    srv.once("listening", () => srv.close(() => resolve(true)));
+    srv.listen(port, "127.0.0.1");
+  });
+}
+
+export async function allocatePort(taken: Set<number>): Promise<number | null> {
+  for (let port = TASK_PORT_START; port <= TASK_PORT_END; port++) {
+    if (taken.has(port)) continue;
+    if (await isPortFree(port)) return port;
+  }
+  return null;
+}
+
+// Files a task worktree needs that git does not check out: ignored env files
+// and node_modules. Copying .env is safe (per-task edits stay local); a symlink
+// for node_modules is enough for Node ecosystems and costs no disk.
+// ponytail: only .env and node_modules; a project that needs another bootstrap
+// should run its own install script in the worktree.
+const ENV_FILES = [".env", ".env.local", ".env.development", ".env.development.local"];
+const LINKED_DIRS = ["node_modules"];
+
+export async function bootstrapWorktree(projectDir: string, worktreeDir: string): Promise<void> {
+  for (const name of ENV_FILES) {
+    const src = path.join(projectDir, name);
+    const dest = path.join(worktreeDir, name);
+    if (!fs.existsSync(src) || fs.existsSync(dest)) continue;
+    try {
+      fs.copyFileSync(src, dest);
+    } catch {
+      /* best-effort: a read-only env file should not block the task */
+    }
+  }
+  for (const name of LINKED_DIRS) {
+    const src = path.join(projectDir, name);
+    const dest = path.join(worktreeDir, name);
+    if (!fs.existsSync(src) || fs.existsSync(dest)) continue;
+    try {
+      fs.symlinkSync(src, dest, "dir");
+    } catch {
+      /* best-effort */
+    }
+  }
 }

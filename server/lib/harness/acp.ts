@@ -469,6 +469,7 @@ export async function runAcp(
     bin,
     args: [],
     directory: opts.directory,
+    env: opts.env,
     signal: opts.signal,
     interactive: true,
     onStart: (h) => {

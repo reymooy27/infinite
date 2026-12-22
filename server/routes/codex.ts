@@ -5,6 +5,8 @@ import { logger } from "../lib/logger.js";
 import { hostdConfigured, hostdExec, HOSTD_UNREACHABLE } from "../lib/hostd.js";
 import { resolveHarnessBin } from "../lib/harness-bin.js";
 import { agentPreflight, missingBinaryMessage } from "../lib/agent-preflight.js";
+import { resolveScope } from "../lib/scope.js";
+import { scopeEnv, withTaskEnv } from "../lib/task-env.js";
 
 const LOCAL_USER_ID = "local-user";
 
@@ -72,12 +74,14 @@ const router = Router();
 
 router.post("/:projectId/run", async (req: Request, res: Response) => {
   const projectId = String(req.params.projectId);
-  const project = await prisma.project.findFirst({ where: { id: projectId, userId: LOCAL_USER_ID } });
-  if (!project?.directory) {
+  const scope = await resolveScope(projectId);
+  if (!scope || !scope.directory) {
     res.status(400).json({ error: "Project not found or has no directory" });
     return;
   }
-  const directory = project.directory;
+  const project = { directory: scope.directory, connectionId: scope.connectionId };
+  const directory = scope.directory;
+  const env = await scopeEnv(scope.kind === "task" ? scope.id : undefined);
 
   const problem = agentPreflight(project, "codex", { checkLocalDirectory: !hostdConfigured });
   if (problem) {
@@ -150,7 +154,7 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
     req.on("close", () => controller.abort());
     void (async () => {
       try {
-        for await (const frame of hostdExec("codex", args, directory, controller.signal)) {
+        for await (const frame of hostdExec("codex", args, directory, controller.signal, undefined, env)) {
           if (frame.t === "out") feed(frame.d ?? "");
           else if (frame.t === "err") stderr = (stderr + (frame.d ?? "")).slice(-1000);
           else if (frame.t === "error") send({ type: "error", message: frame.message ?? "codex error" });
@@ -170,7 +174,8 @@ router.post("/:projectId/run", async (req: Request, res: Response) => {
   }
 
   const proc = spawn(resolveHarnessBin("codex"), args, {
-    cwd: project.directory,
+    cwd: directory,
+    env: withTaskEnv(process.env, env),
     stdio: ["ignore", "pipe", "pipe"],
   });
 

@@ -110,6 +110,8 @@ export interface Task {
   branch: string;
   baseBranch: string;
   directory: string;
+  /** Dev-server port reserved for this task; injected as PORT into agent runs. */
+  port?: number | null;
   createdAt: string;
   updatedAt: string;
 }

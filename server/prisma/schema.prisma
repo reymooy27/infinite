@@ -60,6 +60,8 @@ model Task {
   branch     String
   baseBranch String   @map("base_branch")
   directory  String
+  // Port reserved for this task's dev server, injected as PORT into agent runs.
+  port       Int?
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
 

@@ -54,6 +54,10 @@ export interface HostdReply {
   json: { running?: boolean; port?: number | null; error?: string };
 }
 
+// Env keys the backend may pass to host-spawned processes. The daemon re-checks
+// this allowlist; never let an arbitrary env (LD_PRELOAD, PATH, HOME, …) through.
+export const HOSTD_ENV_KEY = /^(PORT|TASK_[A-Z0-9_]+|INFINITE_TASK_[A-Z0-9_]+)$/;
+
 export async function hostdCall(
   pathname: string,
   opts: { method?: string; body?: unknown; query?: Record<string, string> } = {},
@@ -94,11 +98,12 @@ export async function* hostdExec(
   dir: string,
   signal?: AbortSignal,
   onStart?: (write: (line: string) => void, close: () => void) => void,
+  env?: Record<string, string>,
 ): AsyncGenerator<ExecFrame> {
   const res = await fetch(HOSTD_URL + "/exec", {
     method: "POST",
     headers: { authorization: `Bearer ${HOSTD_TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify({ bin, args, dir }),
+    body: JSON.stringify({ bin, args, dir, ...(env && Object.keys(env).length ? { env } : {}) }),
     signal,
   });
   if (!res.ok || !res.body) {

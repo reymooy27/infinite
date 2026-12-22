@@ -77,7 +77,11 @@ export default function TaskSwitcher() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        title={activeTask ? `${activeTask.name} — ${activeTask.branch}` : "Project root"}
+        title={
+          activeTask
+            ? `${activeTask.name} — ${activeTask.branch}${activeTask.port ? ` · port ${activeTask.port}` : ""}`
+            : "Project root"
+        }
         className={`flex min-w-0 items-center gap-1 rounded-md border px-1.5 py-1 text-[11px] transition-colors cursor-pointer ${
           activeTask
             ? "border-indigo-700 bg-indigo-950/60 text-indigo-200 hover:bg-indigo-950"
@@ -128,6 +132,7 @@ export default function TaskSwitcher() {
                     {t.name}
                     <span className="block truncate font-mono text-[10px] text-neutral-500">
                       {t.branch}
+                      {t.port ? ` · :${t.port}` : ""}
                     </span>
                   </span>
                   {activeTaskId === t.id && <Check size={12} className="shrink-0 text-indigo-300" />}

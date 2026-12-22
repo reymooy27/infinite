@@ -7,6 +7,7 @@ import { hostdConfigured } from "../lib/hostd.js";
 import { agentPreflight } from "../lib/agent-preflight.js";
 import { createCheckpoint, restoreCheckpoint } from "../lib/checkpoints.js";
 import { resolveScope } from "../lib/scope.js";
+import { scopeEnv } from "../lib/task-env.js";
 import {
   addPendingPermission,
   addPendingQuestion,
@@ -270,6 +271,7 @@ router.post("/threads/:id/compact", async (req: Request, res: Response) => {
     await runHarnessStream({
       harness: "claude",
       directory,
+      env: await scopeEnv(thread.taskId ?? undefined),
       prompt: "/compact",
       resume: thread.providerSessionId,
       mode: "build",
@@ -465,6 +467,7 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
     await runHarnessStream({
       harness: thread.harnessId,
       directory,
+      env: await scopeEnv(thread.taskId ?? undefined),
       prompt: promptWithFiles,
       model,
       resume: thread.providerSessionId ?? undefined,

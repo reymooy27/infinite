@@ -6,6 +6,7 @@ import { logger } from "../lib/logger.js";
 import { HOSTD_URL, HOSTD_HOST, HOSTD_UNREACHABLE, hostdCall } from "../lib/hostd.js";
 import { agentPreflight, missingBinaryMessage } from "../lib/agent-preflight.js";
 import { resolveScope } from "../lib/scope.js";
+import { scopeEnv, withTaskEnv } from "../lib/task-env.js";
 
 const PORT_RANGE_START = 4791;
 const PORT_RANGE_END = 4891;
@@ -205,9 +206,14 @@ router.post("/:projectId/start", async (req, res) => {
       return;
     }
 
+    const env = await scopeEnv(project.id);
+
     if (HOSTD_URL) {
       try {
-        const r = await hostdCall("/start", { method: "POST", body: { dir: project.directory } });
+        const r = await hostdCall("/start", {
+          method: "POST",
+          body: { dir: project.directory, ...(Object.keys(env).length ? { env } : {}) },
+        });
         if (r.status === 200 && typeof r.json.port === "number") {
           remotePorts.set(project.id, r.json.port);
           logger.info("[OpenCode] started via host daemon", { projectId: project.id, port: r.json.port });
@@ -231,6 +237,7 @@ router.post("/:projectId/start", async (req, res) => {
 
     const proc = spawn("opencode", ["serve", "--port", String(port), "--hostname", "127.0.0.1"], {
       cwd: project.directory,
+      env: withTaskEnv(process.env, env),
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
     });

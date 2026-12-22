@@ -3,6 +3,8 @@ import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
 import { createExecutionContext } from "./git-lib.js";
 import {
+  allocatePort,
+  bootstrapWorktree,
   createWorktree,
   currentBranch,
   removeWorktree,
@@ -21,6 +23,7 @@ function toDto(row: {
   branch: string;
   baseBranch: string;
   directory: string;
+  port: number | null;
   createdAt: Date;
   updatedAt: Date;
 }) {
@@ -31,6 +34,7 @@ function toDto(row: {
     branch: row.branch,
     baseBranch: row.baseBranch,
     directory: row.directory,
+    port: row.port,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -85,12 +89,20 @@ router.post("/:projectId/tasks", async (req: Request, res: Response) => {
     const branch = `infinite/${slug}-${Math.random().toString(36).slice(2, 6)}`;
     const directory = worktreeDir(project.directory, slug);
 
+    // Reserve a distinct port per task so two task dev servers never collide.
+    const existing = await prisma.task.findMany({
+      where: { projectId, port: { not: null } },
+      select: { port: true },
+    });
+    const port = await allocatePort(new Set(existing.map((t) => t.port as number)));
+
     await createWorktree(project.git, { branch, dir: directory, baseBranch });
     try {
+      await bootstrapWorktree(project.directory, directory);
       const row = await prisma.task.create({
-        data: { projectId, name, branch, baseBranch, directory },
+        data: { projectId, name, branch, baseBranch, directory, port },
       });
-      logger.info("[Tasks] created", { taskId: row.id, directory, branch });
+      logger.info("[Tasks] created", { taskId: row.id, directory, branch, port });
       res.json(toDto(row));
     } catch (err) {
       await removeWorktree(project.git, directory, true).catch(() => null);
