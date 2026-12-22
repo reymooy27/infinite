@@ -420,6 +420,57 @@ docker compose logs -f server
 docker compose logs -f frontend
 ```
 
+### 4. Access from other devices (LAN, Tailscale, phone, mobile app)
+
+Both ports are published on all interfaces: `9871` (web UI) and `7891` (API +
+WebSocket). No extra configuration is needed to reach the web UI from another
+device:
+
+- **Same-host origins are accepted automatically.** A request is allowed when
+  its `Origin` host matches the `Host` the browser used, so the UI works from
+  `http://localhost:9871`, `http://<LAN-IP>:9871`, `http://<tailscale-ip>:9871`,
+  or `https://<machine>.<tailnet>.ts.net` (e.g. `tailscale serve`) without
+  adding each address to `ALLOWED_ORIGINS`. nginx forwards the original `Host`
+  header to the backend; keep that behaviour if you put another reverse proxy
+  in front.
+- **Mobile app:** the React Native client sends no `Origin` header and talks
+  straight to `:7891`. In the app's Settings → **Server API URL**, enter
+  `http://<LAN-IP>:7891` or `http://<tailscale-ip>:7891` (or a MagicDNS name).
+- **Only list origins when needed:** set `ALLOWED_ORIGINS` (comma-separated
+  exact origins) when the frontend is served from a **different** origin than
+  the server (split-host deploy with `VITE_WS_URL`) or when a proxy rewrites the
+  `Host` header. `*` allows every origin — avoid it on shared networks. A
+  rejected request logs `Origin not allowed by CORS: <origin>` and WebSocket
+  upgrades get `403`.
+- The app has no built-in auth. Expose it only on a trusted network (LAN /
+  Tailscale) or behind an authenticating proxy.
+
+### Fresh-install checklist (Docker)
+
+Beyond copying `.env.docker` to `.env` and setting `ENCRYPTION_SECRET`:
+
+- Set `PUID` / `PGID` to `id -u` / `id -g` so files written into mounted
+  project directories are owned by your user, not root.
+- `PROJECTS_ROOT` defaults to `$HOME`. Narrow it on a shared server; it is
+  mounted at the same path inside the container.
+- `docker-compose.yml` bind-mounts `${HOME}/.local/share/opencode`,
+  `${HOME}/.claude`, and `${HOME}/.codex` read-only for OpenCode history and
+  config. Create them on the host if they do not exist yet (Docker would
+  otherwise create them as root).
+- **OpenCode agent (optional):** Docker containers cannot launch host binaries.
+  On a Linux host with a systemd user session, Node.js, and the `opencode` CLI
+  installed, run `npm run setup:opencode` once from the repo root, then
+  `docker compose up -d --force-recreate server`. It writes
+  `OPENCODE_HOSTD_URL` / `OPENCODE_HOSTD_TOKEN` into `.env` and starts a user
+  daemon the container reaches via `host.docker.internal`. The daemon binds
+  `0.0.0.0`; narrow it with `OPENCODE_HOSTD_BIND` / `OPENCODE_SERVE_HOST` on
+  untrusted networks.
+- **Voice input:** whisper.cpp and its models are built into the server image —
+  nothing to install. The browser needs `https://` or `localhost` for the
+  microphone.
+- Changes to `.env` are only picked up when the container is recreated:
+  `docker compose up -d --force-recreate server`.
+
 ### Architecture
 
 ```
@@ -491,7 +542,11 @@ Variable reference:
   — **if you lose this, saved credentials cannot be recovered**
 - `VITE_WS_URL`: leave empty for local dev; set to your server
   URL when the frontend and WS server run on different origins
-- `ALLOWED_ORIGINS`: origins allowed to call the Express/WebSocket server
+- `ALLOWED_ORIGINS`: extra origins allowed to call the Express/WebSocket
+  server. Same-host origins (whatever host you opened the UI on, including LAN
+  IP and Tailscale) and non-browser clients (mobile app, no `Origin`) are
+  already allowed; list origins only for split-host or Host-rewriting proxies.
+  See [Access from other devices](#4-access-from-other-devices-lan-tailscale-phone-mobile-app)
 - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` / `PUSH_TOKEN`:
   optional, only for web push — see [Notifications](#notifications)
 
