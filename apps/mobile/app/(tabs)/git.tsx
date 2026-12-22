@@ -21,7 +21,7 @@ import {
   parseGitHubUrl,
 } from "@/git/tree";
 import { Screen } from "@/components/Screen";
-import { useAppStore } from "@/stores/useAppStore";
+import { selectProjectConnectionId, useAppStore } from "@/stores/useAppStore";
 import { theme } from "@/theme";
 
 const BUSY_LABELS: Record<string, string> = {
@@ -60,9 +60,12 @@ export default function GitScreen() {
   const project = useAppStore(
     (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
   );
-  const activeConnectionId = useAppStore((s) => s.activeConnectionId);
+  const connections = useAppStore((s) => s.connections);
 
-  const connectionId = project?.connectionId ?? activeConnectionId ?? null;
+  const connectionId = useMemo(
+    () => selectProjectConnectionId(project, connections),
+    [project, connections],
+  );
   const directory = project?.directory ?? null;
   const ctx = useMemo(() => ({ connectionId, directory }), [connectionId, directory]);
 

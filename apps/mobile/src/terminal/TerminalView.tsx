@@ -36,6 +36,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
     const termRef = useRef<TerminalViewRef>(null);
     const socketRef = useRef<SshSocket | null>(null);
     const [status, setStatus] = useState<SshStatus>("connecting");
+    const [errorText, setErrorText] = useState<string | null>(null);
     const [connectKey, setConnectKey] = useState(0);
     const terminalFontSize = useSettingsStore((s) => s.terminalFontSize);
     const terminalBg = useSettingsStore((s) => s.terminalBg);
@@ -55,8 +56,14 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
     useEffect(() => {
       const socket = new SshSocket(url, {
         onData: (base64) => void termRef.current?.write(base64),
-        onStatus: setStatus,
-        onError: () => setStatus("disconnected"),
+        onStatus: (next) => {
+          setStatus(next);
+          if (next === "connecting") setErrorText(null);
+        },
+        onError: (message) => {
+          setErrorText(message);
+          setStatus("disconnected");
+        },
       });
       socketRef.current = socket;
       socket.connect();
@@ -96,6 +103,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
             <Text style={styles.status}>
               {status === "connecting" ? "connecting…" : "Disconnected"}
             </Text>
+            {errorText ? <Text style={styles.status}>{errorText}</Text> : null}
             {status === "disconnected" ? (
               <Pressable
                 onPress={() => setConnectKey((k) => k + 1)}

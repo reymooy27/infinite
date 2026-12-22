@@ -45,7 +45,7 @@ import { Screen } from "@/components/Screen";
 import { Sheet } from "@/components/Sheet";
 import { ProjectAvatar } from "@/components/ProjectAvatar";
 import { Spinner } from "@/components/Spinner";
-import { useAppStore } from "@/stores/useAppStore";
+import { selectProjectConnectionId, useAppStore } from "@/stores/useAppStore";
 import { threadsApi } from "@/api/endpoints";
 import { getPref, setPref } from "@/lib/prefs";
 import { theme } from "@/theme";
@@ -106,14 +106,17 @@ export default function AgentScreen() {
   const project = useAppStore(
     (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
   );
-  const activeConnectionId = useAppStore((s) => s.activeConnectionId);
+  const connections = useAppStore((s) => s.connections);
   const fetchProjects = useAppStore((s) => s.fetchProjects);
   const requestedSessionId = useAppStore((s) => s.requestedSessionId);
   const clearRequestedSession = useAppStore((s) => s.clearRequestedSession);
   const requestedThreadId = useAppStore((s) => s.requestedThreadId);
   const clearRequestedThread = useAppStore((s) => s.clearRequestedThread);
   const setActiveAgentKey = useAppStore((s) => s.setActiveAgentKey);
-  const connectionId = project?.connectionId ?? activeConnectionId ?? null;
+  const connectionId = useMemo(
+    () => selectProjectConnectionId(project, connections),
+    [project, connections],
+  );
 
   useEffect(() => {
     void fetchProjects();
