@@ -288,14 +288,20 @@ threads record `taskId` so they run and list inside the worktree too.
 - **Worktree bootstrap** — creating a task copies the project's ignored env
   files (`.env`, `.env.local`, …) into the worktree and symlinks
   `node_modules` when present, so the task can run the project's tooling
-  immediately. Ignored files keep `git status` clean.
+  immediately. Ignored files keep `git status` clean. On an SSH project this
+  runs over SSH on the remote host.
 - **Per-task port** — each task reserves a free port in `3100-3999` (stored on
   the task, shown in the switcher). Agent runs in the task receive `PORT` plus
   `INFINITE_TASK_ID` / `INFINITE_TASK_NAME` / `INFINITE_TASK_BRANCH` /
   `INFINITE_TASK_DIR`; project-root runs get none of these and never inherit
   the backend's own `PORT`. The host daemon allowlists these keys, so arbitrary
   env cannot reach host-spawned processes.
-- Requires a local (non-SSH) project — `git worktree add` runs on the backend host
+- Works for local projects (`git worktree add` on the backend host) and POSIX
+  SSH projects (`git worktree add` over SSH on the remote host); Windows SSH
+  hosts are not supported for task worktrees
+- Agents still run on the backend host, so an SSH-only worktree is for Git,
+  files, and the code editor; use an SSH terminal on that host to run agents
+  there
 - `DELETE /api/projects/:id/tasks/:taskId` removes the worktree; a dirty
   worktree returns `409` and needs `?force=1`
 - `git worktree prune` runs on create and delete, so worktrees left by a crash

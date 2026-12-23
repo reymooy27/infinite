@@ -27,8 +27,13 @@ export function taskSlug(name: string): string {
   return slug || "task";
 }
 
-export function worktreeDir(projectDir: string, slug: string): string {
-  return path.join(path.dirname(projectDir), ".infinite-worktrees", path.basename(projectDir), slug);
+export function worktreeDir(
+  projectDir: string,
+  slug: string,
+  flavor: "host" | "posix" | "windows" = "host",
+): string {
+  const p = flavor === "posix" ? path.posix : flavor === "windows" ? path.win32 : path;
+  return p.join(p.dirname(projectDir), ".infinite-worktrees", p.basename(projectDir), slug);
 }
 
 export async function currentBranch(runGit: GitRunner): Promise<string> {
@@ -82,6 +87,28 @@ export async function allocatePort(taken: Set<number>): Promise<number | null> {
   return null;
 }
 
+// Remote tasks reserve ports on the SSH host, not the backend host. Read the
+// remote listening ports (ss, falling back to netstat) and skip those too.
+export async function allocatePortRemote(
+  runShell: (script: string) => Promise<GitResult>,
+  taken: Set<number>,
+): Promise<number | null> {
+  const r = await runShell(
+    "(ss -ltnH 2>/dev/null || netstat -ltn 2>/dev/null || netstat -an 2>/dev/null) | awk '{print $4}'",
+  ).catch(() => null);
+  const used = new Set<number>();
+  for (const token of (r?.stdout ?? "").split(/\s+/)) {
+    const match = /[:.](\d+)$/.exec(token);
+    if (!match) continue;
+    const port = Number(match[1]);
+    if (port >= TASK_PORT_START && port <= TASK_PORT_END) used.add(port);
+  }
+  for (let port = TASK_PORT_START; port <= TASK_PORT_END; port++) {
+    if (!taken.has(port) && !used.has(port)) return port;
+  }
+  return null;
+}
+
 // Files a task worktree needs that git does not check out: ignored env files
 // and node_modules. Copying .env is safe (per-task edits stay local); a symlink
 // for node_modules is enough for Node ecosystems and costs no disk.
@@ -111,4 +138,29 @@ export async function bootstrapWorktree(projectDir: string, worktreeDir: string)
       /* best-effort */
     }
   }
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+// Same bootstrap on a POSIX SSH host: the worktree lives on the remote
+// filesystem, so copy env files and link node_modules over ssh instead of fs.
+export async function bootstrapWorktreeRemote(
+  runShell: (script: string) => Promise<GitResult>,
+  projectDir: string,
+  worktreeDir: string,
+): Promise<void> {
+  const lines = [`src=${shellQuote(projectDir)}`, `dest=${shellQuote(worktreeDir)}`];
+  for (const name of ENV_FILES) {
+    lines.push(
+      `if [ -e "$src/${name}" ] && [ ! -e "$dest/${name}" ]; then cp "$src/${name}" "$dest/${name}" 2>/dev/null || true; fi`,
+    );
+  }
+  for (const name of LINKED_DIRS) {
+    lines.push(
+      `if [ -d "$src/${name}" ] && [ ! -e "$dest/${name}" ]; then ln -s "$src/${name}" "$dest/${name}" 2>/dev/null || true; fi`,
+    );
+  }
+  await runShell(lines.join("\n")).catch(() => null);
 }

@@ -192,7 +192,7 @@ export default function FocusModeLayout({
   const workspaceConnectionId = activeWindowId
     ? connectionId
     : activeTask
-      ? undefined // task worktrees are always local to the backend host
+      ? (activeProjectConnectionId ?? undefined)
       : (activeProjectConnectionId ??
         (sshConnections.length === 1 ? sshConnections[0].id : undefined));
   const projectConnections =

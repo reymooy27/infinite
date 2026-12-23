@@ -4,7 +4,9 @@ import { logger } from "../lib/logger.js";
 import { createExecutionContext } from "./git-lib.js";
 import {
   allocatePort,
+  allocatePortRemote,
   bootstrapWorktree,
+  bootstrapWorktreeRemote,
   createWorktree,
   currentBranch,
   removeWorktree,
@@ -40,18 +42,22 @@ function toDto(row: {
   };
 }
 
-// Task work runs in a git worktree, so git must see the project on this host.
-// A remote (SSH-only) project has no local checkout for `git worktree add`;
-// rejecting connectionId keeps that from silently running against a local path
-// that means something else on the remote.
-async function projectGit(projectId: string): Promise<{ git: GitRunner; directory: string } | null> {
+// Task work runs in a git worktree beside the project on whichever machine
+// owns the project: the backend host for local projects, or the saved SSH host.
+async function projectHost(projectId: string) {
   const project = await prisma.project.findFirst({
     where: { id: projectId, userId: LOCAL_USER_ID },
     select: { directory: true, connectionId: true },
   });
-  if (!project?.directory || project.connectionId != null) return null;
-  const ctx = await createExecutionContext(projectId);
-  return { git: ctx.runGit as GitRunner, directory: project.directory };
+  if (!project?.directory) return null;
+  const ctx = await createExecutionContext(projectId, null, project.connectionId ?? null);
+  return {
+    git: ctx.runGit as GitRunner,
+    runShell: ctx.runShell,
+    directory: project.directory,
+    remoteOs: ctx.remoteOs,
+    connectionId: project.connectionId,
+  };
 }
 
 function fail(res: Response, err: unknown, fallback: string) {
@@ -79,26 +85,41 @@ router.post("/:projectId/tasks", async (req: Request, res: Response) => {
     return;
   }
   try {
-    const project = await projectGit(projectId);
+    const project = await projectHost(projectId);
     if (!project) {
-      res.status(400).json({ error: "Task worktrees need a project directory on the backend host" });
+      res.status(400).json({ error: "Task worktrees need a project directory configured" });
+      return;
+    }
+    if (project.remoteOs === "windows") {
+      res.status(400).json({ error: "Task worktrees are not supported on Windows SSH hosts" });
       return;
     }
     const baseBranch = baseBranchInput || (await currentBranch(project.git));
     const slug = taskSlug(name);
     const branch = `infinite/${slug}-${Math.random().toString(36).slice(2, 6)}`;
-    const directory = worktreeDir(project.directory, slug);
+    const directory = worktreeDir(project.directory, slug, project.remoteOs ? "posix" : "host");
 
-    // Reserve a distinct port per task so two task dev servers never collide.
+    // Reserve a distinct port per task on the same host so two task dev
+    // servers never collide, even across projects on that machine.
     const existing = await prisma.task.findMany({
-      where: { projectId, port: { not: null } },
+      where: {
+        port: { not: null },
+        project: { connectionId: project.connectionId },
+      },
       select: { port: true },
     });
-    const port = await allocatePort(new Set(existing.map((t) => t.port as number)));
+    const taken = new Set(existing.map((t) => t.port as number));
+    const port = project.remoteOs
+      ? await allocatePortRemote(project.runShell, taken)
+      : await allocatePort(taken);
 
     await createWorktree(project.git, { branch, dir: directory, baseBranch });
     try {
-      await bootstrapWorktree(project.directory, directory);
+      if (project.remoteOs) {
+        await bootstrapWorktreeRemote(project.runShell, project.directory, directory);
+      } else {
+        await bootstrapWorktree(project.directory, directory);
+      }
       const row = await prisma.task.create({
         data: { projectId, name, branch, baseBranch, directory, port },
       });
@@ -123,9 +144,9 @@ router.delete("/:projectId/tasks/:id", async (req: Request, res: Response) => {
     return;
   }
   try {
-    const project = await projectGit(task.projectId);
+    const project = await projectHost(task.projectId);
     if (!project) {
-      res.status(400).json({ error: "Project directory unavailable on the backend host" });
+      res.status(400).json({ error: "Project directory unavailable" });
       return;
     }
     const force = req.query.force === "1" || req.query.force === "true";
