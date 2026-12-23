@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import EventSource from "react-native-sse";
 import type { AgentThread, HarnessEvent, HarnessId, HarnessMessagePart } from "@infinite/shared";
 import { threadsApi, type ThreadCheckpoint } from "@/api/endpoints";
@@ -272,6 +273,33 @@ export function useThreads(projectId: string | null) {
     },
     [subscribeEvents],
   );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      if (projectId) void refresh();
+      const id = activeIdRef.current;
+      if (!id) return;
+      void threadsApi
+        .get(id)
+        .then((fresh) => {
+          if (activeIdRef.current !== id) return;
+          if (fresh?.status === "running") {
+            subscribeEvents(id);
+            return;
+          }
+          setBusy(false);
+          void threadsApi
+            .messages(id)
+            .then((m) => {
+              if (activeIdRef.current === id) setMessages(m);
+            })
+            .catch(() => {});
+        })
+        .catch(() => {});
+    });
+    return () => sub.remove();
+  }, [projectId, refresh, subscribeEvents]);
 
   const create = useCallback(
     async (harnessId: HarnessId, modelLabel?: string | null) => {

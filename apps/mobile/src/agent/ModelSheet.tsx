@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { HARNESS_IDS, HARNESS_LABELS, type HarnessId } from "@infinite/shared";
 import { Text, TextInput } from "@/components/Text";
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -25,7 +25,7 @@ interface ModelSheetProps {
   onSelectHarness: (harness: HarnessId) => void;
 }
 
-export function ModelSheet({
+export const ModelSheet = memo(function ModelSheet({
   visible,
   onClose,
   models,
@@ -259,7 +259,14 @@ export function ModelSheet({
       </View>
     </Sheet>
   );
-}
+}, (a, b) =>
+  a.visible === b.visible &&
+  a.models === b.models &&
+  a.loading === b.loading &&
+  a.selected === b.selected &&
+  a.selectedVariant === b.selectedVariant &&
+  a.harness === b.harness
+);
 
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: theme.pad },

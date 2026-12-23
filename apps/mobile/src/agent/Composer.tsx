@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { Text, TextInput } from "@/components/Text";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -47,7 +47,7 @@ export interface ComposerProps {
   hideCompact?: boolean;
 }
 
-export const Composer = ({
+export const Composer = memo(function Composer({
   mode,
   onToggleMode,
   modelLabel,
@@ -72,7 +72,7 @@ export const Composer = ({
   canAttach,
   hideMode,
   hideCompact,
-}: ComposerProps) => {
+}: ComposerProps) {
   const insets = useSafeAreaInsets();
   const [input, setInput] = useState("");
   const [mentions, setMentions] = useState<string[]>([]);
@@ -380,7 +380,7 @@ export const Composer = ({
       />
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   wrap: {

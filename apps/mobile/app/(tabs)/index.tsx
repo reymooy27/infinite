@@ -50,6 +50,8 @@ import { threadsApi } from "@/api/endpoints";
 import { getPref, setPref } from "@/lib/prefs";
 import { theme } from "@/theme";
 
+const noFindFiles = async () => [];
+
 function PlanBar({ todos }: { todos: OcTodo[] }) {
   const [open, setOpen] = useState(false);
   const done = todos.filter((t) => t.status === "completed").length;
@@ -256,11 +258,11 @@ export default function AgentScreen() {
         : harnessModel?.name || harnessModel?.modelID || "model";
   const threadData = useMemo(() => [...shownMessages].reverse(), [shownMessages]);
 
-  const flash = (message: string) => {
+  const flash = useCallback((message: string) => {
     setSnack(message);
     if (snackTimer.current) clearTimeout(snackTimer.current);
     snackTimer.current = setTimeout(() => setSnack(null), 1800);
-  };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -404,11 +406,11 @@ export default function AgentScreen() {
     [openFile],
   );
 
-  const toggleMode = () => {
+  const toggleMode = useCallback(() => {
     const next = agent.mode === "plan" ? "build" : "plan";
     agent.setMode(next);
     flash(`Mode: ${next}`);
-  };
+  }, [agent.mode, agent.setMode, flash]);
 
   const chooseModel = (m: OcModel) => {
     agent.chooseModel(m);
@@ -466,14 +468,40 @@ export default function AgentScreen() {
     }
     deliver(text, parts, files);
   };
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  const handleSend = useCallback((text: string, parts: OcFilePart[]) => {
+    sendRef.current(text, parts);
+  }, []);
 
-  const pickFiles = async () => {
+  const pickFiles = useCallback(async () => {
     const { files, error } = await pickAttachments(
       MAX_ATTACH - attachments.length,
     );
     if (error) flash(error);
     if (files.length > 0) setAttachments((prev) => [...prev, ...files]);
-  };
+  }, [attachments.length, flash]);
+  const handlePickAttachments = useCallback(
+    () => void pickFiles(),
+    [pickFiles],
+  );
+  const handleRemoveAttachment = useCallback((i: number) => {
+    setAttachments((prev) => prev.filter((_, idx) => idx !== i));
+  }, []);
+  const handleOpenModel = useCallback(() => {
+    if (isProxy && !agent.running && agent.models.length === 0) {
+      void agent.startServer();
+    }
+    setModelOpen(true);
+  }, [isProxy, agent.running, agent.models.length, agent.startServer]);
+  const handleCompact = useCallback(() => {
+    if (isProxy) void agent.compact();
+    else void threadsState.compact();
+  }, [isProxy, agent.compact, threadsState.compact]);
+  const handleStop = useCallback(() => {
+    if (isProxy) void agent.stop();
+    else threadsState.stop();
+  }, [isProxy, agent.stop, threadsState.stop]);
 
   useEffect(() => {
     if (!pendingSendRef.current || harness !== draftHarness) return;
@@ -639,7 +667,6 @@ export default function AgentScreen() {
               maxToRenderPerBatch={8}
               windowSize={11}
               updateCellsBatchingPeriod={50}
-              removeClippedSubviews
               ListEmptyComponent={
                 <View style={styles.center}>
                   {isProxy ? (
@@ -750,35 +777,22 @@ export default function AgentScreen() {
           modelLabel={shownModelLabel}
           modelsLoading={isProxy ? agent.modelsLoading : false}
           running={isProxy ? agent.running : true}
-          onOpenModel={() => {
-            if (isProxy && !agent.running && agent.models.length === 0) {
-              void agent.startServer();
-            }
-            setModelOpen(true);
-          }}
+          onOpenModel={handleOpenModel}
           busy={shownBusy}
           sending={isProxy ? agent.sending : shownBusy}
           aborting={isProxy ? agent.aborting : false}
           compacting={isProxy ? agent.activeCompacting : threadsState.compacting}
           context={isProxy ? agent.context : null}
-          onCompact={() => {
-            if (isProxy) void agent.compact();
-            else void threadsState.compact();
-          }}
-          onSend={(text, parts) => send(text, parts)}
-          onStop={() => {
-            if (isProxy) void agent.stop();
-            else threadsState.stop();
-          }}
-          findFiles={isProxy ? agent.findFiles : async () => []}
+          onCompact={handleCompact}
+          onSend={handleSend}
+          onStop={handleStop}
+          findFiles={isProxy ? agent.findFiles : noFindFiles}
           directory={project?.directory ?? null}
           commands={agent.commands}
           snack={snack}
           attachments={attachments}
-          onPickAttachments={() => void pickFiles()}
-          onRemoveAttachment={(i) =>
-            setAttachments((prev) => prev.filter((_, idx) => idx !== i))
-          }
+          onPickAttachments={handlePickAttachments}
+          onRemoveAttachment={handleRemoveAttachment}
           canAttach={caps.attachments}
           hideMode={!caps.planMode}
           hideCompact={!caps.compact}

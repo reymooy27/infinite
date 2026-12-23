@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Text, TextInput } from "@/components/Text";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Sheet } from "@/components/Sheet";
@@ -21,7 +21,7 @@ interface SessionSheetProps {
   onDelete: (id: string) => void;
 }
 
-export function SessionSheet({
+export const SessionSheet = memo(function SessionSheet({
   visible,
   onClose,
   sessions,
@@ -163,7 +163,16 @@ export function SessionSheet({
       </View>
     </Sheet>
   );
-}
+}, (a, b) =>
+  a.visible === b.visible &&
+  a.sessions === b.sessions &&
+  a.busy === b.busy &&
+  a.activeId === b.activeId &&
+  a.loading === b.loading &&
+  a.hits === b.hits &&
+  a.searching === b.searching &&
+  Boolean(a.onSearch) === Boolean(b.onSearch)
+);
 
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: theme.pad },
