@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.28.0](https://github.com/reymooy27/infinite/compare/infinite-v1.27.0...infinite-v1.28.0) (2026-12-23)
+
+
+### Features
+
+* **chat:** collapse activity into one live line ([#120](https://github.com/reymooy27/infinite/issues/120)) ([f15aef9](https://github.com/reymooy27/infinite/commit/f15aef91d1d1eb58e7446073cdd2b2d632b6e27d))
+
+
+### Bug Fixes
+
+* **mobile:** speed up chat and fix blank sessions ([#121](https://github.com/reymooy27/infinite/issues/121)) ([20a8417](https://github.com/reymooy27/infinite/commit/20a8417077376f70528ced71a06dda82ca886b26))
+* **mobile:** use project connection for local scopes ([#118](https://github.com/reymooy27/infinite/issues/118)) ([0e7ff6b](https://github.com/reymooy27/infinite/commit/0e7ff6bcd20dcd1e8425d56d048d92ba8e510be0))
+
 ## [1.27.0](https://github.com/reymooy27/infinite/compare/infinite-v1.26.0...infinite-v1.27.0) (2026-12-22)
 
 
