@@ -146,11 +146,13 @@ partial transcripts while recording, and commits 10s chunks with 1s audio
 overlap deduped at word boundaries. Nothing is sent to Google or a cloud STT
 provider.
 
-- **Dev setup**: `npm run setup:whisper` builds the vendored engine from
-  `vendor/whisper.cpp` into `.whisper-build/bin/whisper-server` and downloads
-  the pinned `ggml-small-id-q8_0.bin` (~252 MiB) into `server/models/`
-  (SHA-256 verified, gitignored — the model is a local runtime asset, not
-  committed to git).
+- **Dev setup**: `npm run setup` prepares `.env`, installs dependencies,
+  downloads the pinned `ggml-small-id-q8_0.bin` (~252 MiB) into
+  `server/models/`, builds the vendored engine from `vendor/whisper.cpp` into
+  `.whisper-build/bin/whisper-server`, and applies migrations; `npm run doctor`
+  checks the result. The model is SHA-256 verified, gitignored, and a local
+  runtime asset — not committed to git. (`npm run setup:whisper` still builds
+  and downloads just the voice pieces.)
 - **Docker**: `Dockerfile.server` ships only the engine binary; the model is
   not baked into the image. On first container start the entrypoint downloads
   it into the mounted `./server/models` directory (or reuses an existing model
@@ -566,6 +568,17 @@ Docker.
 - Node.js 20+
 - npm
 
+### One-command setup (recommended)
+
+```bash
+npm run setup    # install deps, create .env + secret, download Whisper model, build voice engine, apply DB migrations
+npm run doctor   # verify everything is ready
+npm run dev
+```
+
+`npm run setup -- --docker` prepares `.env` from `.env.docker` and prefetches the
+Whisper model for Docker (`docker compose up -d --build` after that).
+
 ### 1. Configure environment
 
 ```bash
@@ -876,6 +889,8 @@ npm run dev
 npm run build
 npm run start
 npm run lint
+npm run setup            # one-command local setup
+npm run doctor           # verify prerequisites and installation
 npm run db:deploy
 npm run db:migrate
 npm run db:studio
