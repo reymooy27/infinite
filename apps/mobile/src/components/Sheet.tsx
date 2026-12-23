@@ -42,7 +42,6 @@ export function Sheet({
     <TrueSheet
       ref={ref}
       detents={detents}
-      lazy={false}
       cornerRadius={16}
       grabber
       backgroundColor={theme.bgAlt}
