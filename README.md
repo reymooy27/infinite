@@ -153,7 +153,7 @@ Nothing is sent to Google or a cloud STT provider.
   the image (image grows ~260 MB), so `docker compose up` works offline.
 - **Env overrides**: `WHISPER_SERVER_BIN`, `WHISPER_MODEL_PATH`,
   `WHISPER_VAD_MODEL_PATH`, `WHISPER_THREADS` (default half the cores),
-  `WHISPER_BEAM_SIZE` (default `5`; set `2` for faster final decodes),
+  `WHISPER_BEAM_SIZE` (default `2`; set `1` for fastest final decodes),
   `WHISPER_TENTATIVE_BEAM_SIZE` (default `1`; live partial decodes),
   `WHISPER_LANGUAGE` (default `id`), `WHISPER_IDLE_TIMEOUT_MS` (default
   `600000`; `0` keeps the model loaded).

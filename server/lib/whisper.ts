@@ -300,24 +300,7 @@ export interface TranscribeOptions {
   language?: string;
   prompt?: string;
   signal?: AbortSignal;
-  fresh?: boolean;
   beamSize?: number;
-}
-
-async function reloadWhisperModel(target: WhisperEngine, signal?: AbortSignal): Promise<void> {
-  const form = new FormData();
-  form.set("model", target.modelPath);
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  const response = await fetch(`http://127.0.0.1:${target.port}/load`, {
-    method: "POST",
-    body: form,
-    signal: combined,
-  });
-  const text = await response.text().catch(() => "");
-  if (!response.ok) {
-    throw new Error(text || `Whisper reload failed (${response.status})`);
-  }
 }
 
 export async function transcribeWav(
@@ -331,7 +314,6 @@ export async function transcribeWav(
   target.busy += 1;
   target.lastUsedAt = Date.now();
   try {
-    if (options.fresh) await reloadWhisperModel(target, options.signal);
     const form = new FormData();
     form.set("file", new Blob([new Uint8Array(wav)], { type: "audio/wav" }), "audio.wav");
     form.set("response_format", "json");

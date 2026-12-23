@@ -24,7 +24,7 @@ function envInt(name: string, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
 }
 
-const FINAL_BEAM_SIZE = envInt("WHISPER_BEAM_SIZE", 5);
+const FINAL_BEAM_SIZE = envInt("WHISPER_BEAM_SIZE", 2);
 const TENTATIVE_BEAM_SIZE = envInt("WHISPER_TENTATIVE_BEAM_SIZE", 1);
 
 type AudioEncoding = "pcm16" | "float32";
@@ -134,7 +134,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
 
   const transcribeChunk = async (
     samples: Float32Array,
-    options: { fresh?: boolean; beamSize?: number; signal?: AbortSignal } = {},
+    options: { beamSize?: number; signal?: AbortSignal } = {},
   ): Promise<string> => {
     if (samples.length === 0 || rms(samples) < SILENCE_RMS) return "";
     const wav = encodeWav(samples, TARGET_SAMPLE_RATE);
@@ -145,7 +145,6 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
       language,
       prompt: committed ? committed.slice(-160) : undefined,
       signal,
-      fresh: options.fresh,
       beamSize: options.beamSize,
     });
   };
@@ -180,7 +179,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
                 : samples.length;
             const chunk = samples.subarray(0, cut);
             replaceSegment(samples.subarray(cut));
-            const text = await transcribeChunk(chunk, { fresh: true, beamSize: FINAL_BEAM_SIZE });
+            const text = await transcribeChunk(chunk, { beamSize: FINAL_BEAM_SIZE });
             if (closed) return;
             if (text) committed = appendTranscript(committed, text);
             tentative = "";
@@ -209,7 +208,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
           const cut = findQuietCut(samples, MAX_SEGMENT_SAMPLES, TARGET_SAMPLE_RATE);
           const chunk = samples.subarray(0, cut);
           replaceSegment(samples.subarray(cut));
-          const text = await transcribeChunk(chunk, { fresh: true, beamSize: FINAL_BEAM_SIZE });
+          const text = await transcribeChunk(chunk, { beamSize: FINAL_BEAM_SIZE });
           if (closed) return;
           if (text) committed = appendTranscript(committed, text);
           tentative = "";
