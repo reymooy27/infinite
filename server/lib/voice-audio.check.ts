@@ -9,6 +9,7 @@ import {
   pcm16ToFloat32,
   rms,
   TARGET_SAMPLE_RATE,
+  trimSilence,
   whisperAudioCtx,
 } from "./voice-audio.js";
 
@@ -80,4 +81,14 @@ test("whisperAudioCtx scales encoder window to clip length", () => {
   assert.equal(whisperAudioCtx(4 * TARGET_SAMPLE_RATE), 256);
   assert.equal(whisperAudioCtx(8 * TARGET_SAMPLE_RATE), 448);
   assert.equal(whisperAudioCtx(60 * TARGET_SAMPLE_RATE), 1500);
+});
+
+test("trimSilence removes padding but keeps speech", () => {
+  const rate = TARGET_SAMPLE_RATE;
+  const samples = new Float32Array(5 * rate);
+  for (let i = 2 * rate; i < 3 * rate; i++) samples[i] = Math.sin(i / 10) * 0.3;
+  const trimmed = trimSilence(samples);
+  assert.ok(trimmed.length < samples.length);
+  assert.ok(trimmed.length >= rate);
+  assert.equal(trimSilence(new Float32Array(rate)).length, 0);
 });

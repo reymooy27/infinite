@@ -1,8 +1,39 @@
 export const TARGET_SAMPLE_RATE = 16000;
+export const SILENCE_RMS = 0.0015;
 
 export function whisperAudioCtx(sampleCount: number, sampleRate = TARGET_SAMPLE_RATE): number {
   const seconds = Math.ceil(sampleCount / sampleRate);
   return Math.max(64, Math.min(1500, Math.ceil((seconds * 50) / 64) * 64));
+}
+
+export function trimSilence(samples: Float32Array, sampleRate = TARGET_SAMPLE_RATE): Float32Array {
+  if (samples.length === 0) return samples;
+  const frame = Math.max(1, Math.round(0.02 * sampleRate));
+  const frames = Math.ceil(samples.length / frame);
+  const energies = new Float32Array(frames);
+  let peak = 0;
+  for (let f = 0; f < frames; f++) {
+    const start = f * frame;
+    const end = Math.min(samples.length, start + frame);
+    let sum = 0;
+    for (let i = start; i < end; i++) {
+      const value = samples[i] ?? 0;
+      sum += value * value;
+    }
+    const value = Math.sqrt(sum / (end - start));
+    energies[f] = value;
+    if (value > peak) peak = value;
+  }
+  if (peak < SILENCE_RMS) return new Float32Array();
+  const threshold = Math.max(SILENCE_RMS, peak * 0.05);
+  let first = 0;
+  while (first < frames && energies[first]! < threshold) first++;
+  let last = frames - 1;
+  while (last > first && energies[last]! < threshold) last--;
+  const pad = Math.round(0.25 * sampleRate);
+  const start = Math.max(0, first * frame - pad);
+  const end = Math.min(samples.length, (last + 1) * frame + pad);
+  return samples.subarray(start, end);
 }
 
 export function pcm16ToFloat32(bytes: Uint8Array): Float32Array {

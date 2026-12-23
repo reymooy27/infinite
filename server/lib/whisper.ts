@@ -8,7 +8,6 @@ import { CODING_PROMPT, applyCodingVocabulary } from "./voice-vocab.js";
 import { logger } from "./logger.js";
 
 const DEFAULT_MODEL = "ggml-small-id-q8_0.bin";
-const DEFAULT_VAD_MODEL = "ggml-silero-v6.2.0.bin";
 const STARTUP_TIMEOUT_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 45_000;
 const STDERR_TAIL_CHARS = 2000;
@@ -16,7 +15,6 @@ const STDERR_TAIL_CHARS = 2000;
 interface WhisperEngine {
   child: ChildProcess;
   port: number;
-  modelPath: string;
   busy: number;
   lastUsedAt: number;
   exited: boolean;
@@ -46,10 +44,6 @@ function resolvePaths() {
     path.join(cwd, "server", "models", DEFAULT_MODEL),
     path.join("/app", "whisper", "models", DEFAULT_MODEL),
   ]);
-  const vad = candidate(process.env.WHISPER_VAD_MODEL_PATH, [
-    path.join(cwd, "server", "models", DEFAULT_VAD_MODEL),
-    path.join("/app", "whisper", "models", DEFAULT_VAD_MODEL),
-  ]);
   if (!binary || !existsSync(binary)) {
     throw new Error(
       "Whisper engine belum tersedia. Jalankan `npm run setup:whisper` atau build image Docker.",
@@ -60,12 +54,7 @@ function resolvePaths() {
       "Model Whisper belum tersedia. Jalankan `npm run setup:whisper` atau build image Docker.",
     );
   }
-  if (!vad || !existsSync(vad)) {
-    throw new Error(
-      "Model VAD Whisper belum tersedia. Jalankan `npm run setup:whisper` atau build image Docker.",
-    );
-  }
-  return { binary, model, vad };
+  return { binary, model };
 }
 
 function threads(): number {
@@ -198,7 +187,7 @@ function stopEngine(target: WhisperEngine | null = engine) {
 }
 
 async function startEngine(): Promise<WhisperEngine> {
-  const { binary, model, vad } = resolvePaths();
+  const { binary, model } = resolvePaths();
   const port = await freePort();
   const language = defaultLanguage();
   const args = [
@@ -215,22 +204,16 @@ async function startEngine(): Promise<WhisperEngine> {
     "-nt",
     "-sns",
     "-bs",
-    "5",
+    "2",
     "-ml",
     "-1",
-    "--vad",
-    "-vm",
-    vad,
-    "--vad-min-silence-duration-ms",
-    "500",
-    "--vad-speech-pad-ms",
-    "200",
   ];
   logger.info("[Whisper] Starting local engine", {
     port,
     model: path.basename(model),
     threads: threads(),
     language,
+    beam: 2,
   });
   const child = spawn(binary, args, {
     stdio: ["ignore", "pipe", "pipe"],
@@ -244,7 +227,6 @@ async function startEngine(): Promise<WhisperEngine> {
   const target: WhisperEngine = {
     child,
     port,
-    modelPath: model,
     busy: 0,
     lastUsedAt: Date.now(),
     exited: false,

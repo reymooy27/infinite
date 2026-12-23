@@ -7,7 +7,9 @@ import {
   findQuietCut,
   pcm16ToFloat32,
   rms,
+  SILENCE_RMS,
   TARGET_SAMPLE_RATE,
+  trimSilence,
 } from "./voice-audio.js";
 import { currentWhisperModel, ensureWhisperServer, transcribeWav } from "./whisper.js";
 
@@ -16,7 +18,6 @@ const MAX_FRAME_BYTES = 64_000;
 const MIN_PARTIAL_SAMPLES = 1.2 * TARGET_SAMPLE_RATE;
 const MAX_SEGMENT_SAMPLES = 20 * TARGET_SAMPLE_RATE;
 const PARTIAL_INTERVAL_MS = 2_500;
-const SILENCE_RMS = 0.0015;
 const MAX_START_BYTES = 4_096;
 
 function envInt(name: string, fallback: number): number {
@@ -59,7 +60,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
   let finishing = false;
   let processing = false;
   let dirty = false;
-  let allowPartial = true;
+  let allowPartial = false;
   let language = defaultLanguage();
   let encoding: AudioEncoding = "pcm16";
   let totalSamples = 0;
@@ -136,8 +137,9 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
     samples: Float32Array,
     options: { beamSize?: number; signal?: AbortSignal } = {},
   ): Promise<string> => {
-    if (samples.length === 0 || rms(samples) < SILENCE_RMS) return "";
-    const wav = encodeWav(samples, TARGET_SAMPLE_RATE);
+    const trimmed = trimSilence(samples, TARGET_SAMPLE_RATE);
+    if (trimmed.length === 0 || rms(trimmed) < SILENCE_RMS) return "";
+    const wav = encodeWav(trimmed, TARGET_SAMPLE_RATE);
     const signal = options.signal
       ? AbortSignal.any([abort.signal, options.signal])
       : abort.signal;
@@ -272,7 +274,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
       language = command.language;
     }
     if (command.audioEncoding) encoding = command.audioEncoding;
-    if (command.partialText === false) allowPartial = false;
+    if (command.partialText === true) allowPartial = true;
     starting = true;
     void (async () => {
       try {
