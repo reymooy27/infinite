@@ -269,6 +269,16 @@ export const Composer = memo(function Composer({
         </View>
       ) : null}
 
+      {voiceActive && (voice.committed || voice.tentative) ? (
+        <View style={styles.voicePreview}>
+          <Text style={styles.voicePreviewText} numberOfLines={3}>
+            {voice.committed ? <Text>{voice.committed}</Text> : null}
+            {voice.committed && voice.tentative ? " " : null}
+            {voice.tentative ? <Text style={styles.voiceTentative}>{voice.tentative}</Text> : null}
+          </Text>
+        </View>
+      ) : null}
+
       {voice.status === "error" ? (
         <Pressable
           style={styles.voiceErrorRow}
@@ -569,6 +579,17 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   voiceErrorText: { color: theme.danger, fontSize: 11, flex: 1 },
+  voicePreview: {
+    marginBottom: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: theme.bgAlt,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+  },
+  voicePreviewText: { color: theme.fg, fontSize: 13, lineHeight: 18 },
+  voiceTentative: { color: theme.fgDim, fontStyle: "italic" },
   stopBtn: {
     width: 40,
     height: 40,

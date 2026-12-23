@@ -219,6 +219,7 @@ export function useVoiceInput(options: VoiceInputOptions = {}) {
                 language: lang,
                 sampleRate: 16000,
                 audioEncoding: "pcm16",
+                partialText: true,
               }),
             );
           } catch {

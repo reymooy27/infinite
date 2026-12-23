@@ -403,6 +403,7 @@ export default function AgentChat({
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [cmdIdx, setCmdIdx] = useState(0);
+  const [voicePreview, setVoicePreview] = useState({ committed: "", tentative: "" });
   const [files, setFiles] = useState<DraftFile[]>([]);
   const [todos, setTodos] = useState<OcTodo[]>([]);
   const [fileHits, setFileHits] = useState<string[]>([]);
@@ -2766,6 +2767,15 @@ export default function AgentChat({
                   ))}
                 </div>
               )}
+              {voicePreview.committed || voicePreview.tentative ? (
+                <div className="mb-1.5 max-h-24 overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-950/90 px-3 py-2 text-xs leading-relaxed text-neutral-200">
+                  {voicePreview.committed ? <span>{voicePreview.committed}</span> : null}
+                  {voicePreview.committed && voicePreview.tentative ? " " : null}
+                  {voicePreview.tentative ? (
+                    <span className="italic text-neutral-500">{voicePreview.tentative}</span>
+                  ) : null}
+                </div>
+              ) : null}
               <div className="flex items-end gap-1.5 rounded-2xl border border-neutral-800 bg-neutral-900 p-1.5 shadow-lg transition-colors focus-within:border-neutral-700">
                 <button
                   onClick={() => fileInputRef.current?.click()}
@@ -2858,6 +2868,7 @@ export default function AgentChat({
                 )}
                 <VoiceInlineButton
                   onText={handleVoiceSend}
+                  onPreview={setVoicePreview}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-sky-300 cursor-pointer"
                   iconSize={15}
                 />

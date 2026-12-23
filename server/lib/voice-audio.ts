@@ -1,11 +1,6 @@
 export const TARGET_SAMPLE_RATE = 16000;
 export const SILENCE_RMS = 0.0015;
 
-export function whisperAudioCtx(sampleCount: number, sampleRate = TARGET_SAMPLE_RATE): number {
-  const seconds = Math.ceil(sampleCount / sampleRate);
-  return Math.max(64, Math.min(1500, Math.ceil((seconds * 50) / 64) * 64));
-}
-
 export function trimSilence(samples: Float32Array, sampleRate = TARGET_SAMPLE_RATE): Float32Array {
   if (samples.length === 0) return samples;
   const frame = Math.max(1, Math.round(0.02 * sampleRate));
@@ -95,6 +90,47 @@ export function appendTranscript(committed: string, addition: string): string {
   if (!next) return committed;
   const prev = committed.trim();
   return prev ? `${prev} ${next}` : next;
+}
+
+function normalizeOverlapWord(word: string): string {
+  return word.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+function overlapWords(committed: string, addition: string, maxWords = 12) {
+  const prev = committed.trim();
+  const next = addition.trim();
+  const prevWords = prev ? prev.split(/\s+/) : [];
+  const nextWords = next ? next.split(/\s+/) : [];
+  const max = Math.min(maxWords, prevWords.length, nextWords.length);
+  for (let count = max; count >= 1; count--) {
+    let match = true;
+    for (let i = 0; i < count; i++) {
+      if (
+        normalizeOverlapWord(prevWords[prevWords.length - count + i]!) !==
+        normalizeOverlapWord(nextWords[i]!)
+      ) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return { nextWords, count };
+  }
+  return { nextWords, count: 0 };
+}
+
+export function mergeOverlappedTranscript(committed: string, addition: string): string {
+  if (!addition.trim()) return committed.trim();
+  const { nextWords, count } = overlapWords(committed, addition);
+  const rest = nextWords.slice(count).join(" ");
+  if (!rest) return committed.trim();
+  const prev = committed.trim();
+  return prev ? `${prev} ${rest}` : rest;
+}
+
+export function stripOverlapPrefix(committed: string, addition: string): string {
+  if (!addition.trim()) return "";
+  const { nextWords, count } = overlapWords(committed, addition);
+  return nextWords.slice(count).join(" ");
 }
 
 export function cleanTranscript(text: string): string {

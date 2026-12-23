@@ -77,6 +77,7 @@ export const SSHPane = ({
     return window.matchMedia("(max-width: 767px)").matches;
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [voicePreview, setVoicePreview] = useState({ committed: "", tentative: "" });
   const suggestBufRef = useRef("");
   const inputTrackerRef = useRef<((data: string) => void) | null>(null);
   const showTerminalShortcuts = useSettingsStore(
@@ -1657,6 +1658,7 @@ export const SSHPane = ({
                 onPaste={handlePaste}
                 onPasteImage={handlePasteImage}
                 onVoice={handleVoiceSend}
+                onVoicePreview={setVoicePreview}
                 onToggleDrawer={() => setDrawerOpen((o) => !o)}
                 copyFeedback={copyFeedback}
                 pasteFeedback={pasteFeedback}
@@ -1798,6 +1800,7 @@ export const SSHPane = ({
             <div className="w-px h-4 bg-neutral-700" />
             <VoiceInlineButton
               onText={handleVoiceSend}
+              onPreview={setVoicePreview}
               iconSize={16}
               className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-blue-400 hover:text-blue-300 hover:bg-blue-600/20 transition-colors cursor-pointer font-mono"
             />
@@ -1821,6 +1824,15 @@ export const SSHPane = ({
           {showTmuxShortcuts && tmuxButtons}
         </div>
       )}
+      {voicePreview.committed || voicePreview.tentative ? (
+        <div className="pointer-events-none absolute bottom-20 left-1/2 z-40 w-[min(92vw,520px)] -translate-x-1/2 rounded-xl border border-neutral-700 bg-neutral-900/95 px-3 py-2 text-xs leading-relaxed text-neutral-200 shadow-2xl">
+          {voicePreview.committed ? <span>{voicePreview.committed}</span> : null}
+          {voicePreview.committed && voicePreview.tentative ? " " : null}
+          {voicePreview.tentative ? (
+            <span className="italic text-neutral-500">{voicePreview.tentative}</span>
+          ) : null}
+        </div>
+      ) : null}
       {status !== "connected" && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-white text-sm z-50">
           {status === "connecting" && (

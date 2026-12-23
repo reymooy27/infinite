@@ -6,6 +6,7 @@ const BAR_WEIGHTS = [0.45, 0.75, 1, 0.65, 0.4];
 
 interface VoiceInlineButtonProps {
   onText: (text: string) => void;
+  onPreview?: (preview: { committed: string; tentative: string }) => void;
   className?: string;
   iconSize?: number;
   title?: string;
@@ -13,14 +14,26 @@ interface VoiceInlineButtonProps {
 
 export default function VoiceInlineButton({
   onText,
+  onPreview,
   className = "",
   iconSize = 15,
   title = "Voice input",
 }: VoiceInlineButtonProps) {
-  const { status, finalTranscript, error, level, start, stop, cancel, reset } =
-    useVoiceToText({ lang: "id" });
+  const {
+    status,
+    finalTranscript,
+    interimTranscript,
+    error,
+    level,
+    start,
+    stop,
+    cancel,
+    reset,
+  } = useVoiceToText({ lang: "id" });
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
+  const onPreviewRef = useRef(onPreview);
+  onPreviewRef.current = onPreview;
 
   useEffect(() => {
     if (status !== "editable") return;
@@ -28,6 +41,17 @@ export default function VoiceInlineButton({
     if (text) onTextRef.current(text);
     reset();
   }, [status, finalTranscript, reset]);
+
+  useEffect(() => {
+    const emit = onPreviewRef.current;
+    if (!emit) return;
+    const active = status === "connecting" || status === "recording" || status === "processing";
+    emit(
+      active
+        ? { committed: finalTranscript, tentative: interimTranscript }
+        : { committed: "", tentative: "" },
+    );
+  }, [status, finalTranscript, interimTranscript]);
 
   const recording = status === "recording";
   const busy = status === "connecting" || status === "processing";

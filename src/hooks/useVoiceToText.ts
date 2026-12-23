@@ -288,6 +288,7 @@ export function useVoiceToText(options: UseVoiceToTextOptions = {}) {
               language: lang,
               sampleRate: 16000,
               audioEncoding: "pcm16",
+              partialText: true,
             }),
           );
         };

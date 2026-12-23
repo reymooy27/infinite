@@ -141,8 +141,10 @@ Voice input records raw PCM in the browser (16 kHz mono, 100 ms AudioWorklet
 chunks) and streams it over `/ws/voice` to a local `whisper.cpp` server. The
 server runs `ggml-small-id-q8_0.bin` (Indonesian fine-tune) with leading and
 trailing silence trimmed, the keyboard dictionary's 520+ coding terms converted
-into a Whisper initial prompt plus transcript normalization, and transcribes
-the recording on stop. Nothing is sent to Google or a cloud STT provider.
+into a Whisper initial prompt plus transcript normalization, streams live
+partial transcripts while recording, and commits 10s chunks with 1s audio
+overlap deduped at word boundaries. Nothing is sent to Google or a cloud STT
+provider.
 
 - **Dev setup**: `npm run setup:whisper` builds the vendored engine from
   `vendor/whisper.cpp` into `.whisper-build/bin/whisper-server` and downloads

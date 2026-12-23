@@ -3,11 +3,12 @@ import { existsSync } from "node:fs";
 import { createServer, Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { cleanTranscript, whisperAudioCtx } from "./voice-audio.js";
+import { cleanTranscript } from "./voice-audio.js";
 import { CODING_PROMPT, applyCodingVocabulary } from "./voice-vocab.js";
 import { logger } from "./logger.js";
 
 const DEFAULT_MODEL = "ggml-small-id-q8_0.bin";
+const AUDIO_CTX = 512;
 const STARTUP_TIMEOUT_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 45_000;
 const STDERR_TAIL_CHARS = 2000;
@@ -281,7 +282,6 @@ export async function ensureWhisperServer(): Promise<void> {
 export interface TranscribeOptions {
   language?: string;
   prompt?: string;
-  signal?: AbortSignal;
   beamSize?: number;
 }
 
@@ -303,18 +303,15 @@ export async function transcribeWav(
     form.set("no_timestamps", "true");
     form.set("suppress_non_speech", "true");
     form.set("temperature", "0");
-    form.set("audio_ctx", String(whisperAudioCtx(Math.floor((wav.length - 44) / 2))));
-    form.set("carry_initial_prompt", "true");
+    form.set("audio_ctx", String(AUDIO_CTX));
     if (options.beamSize) form.set("beam_size", String(options.beamSize));
     const context = options.prompt?.trim();
     form.set("prompt", context ? `${CODING_PROMPT} ${context}` : CODING_PROMPT);
 
-    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     const response = await fetch(`http://127.0.0.1:${target.port}/inference`, {
       method: "POST",
       body: form,
-      signal,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const payload = (await response.json().catch(() => null)) as
       | { text?: string; error?: string }
@@ -324,11 +321,11 @@ export async function transcribeWav(
     }
     return applyCodingVocabulary(cleanTranscript(payload?.text || ""));
   } catch (error) {
-    if (options.signal?.aborted) throw error;
     if (target.exited) {
       throw new Error("Whisper engine berhenti saat memproses audio. Coba lagi.");
     }
     if (error instanceof Error && error.name === "TimeoutError") {
+      stopEngine(target);
       throw new Error("Whisper terlalu lama memproses audio.");
     }
     throw error;

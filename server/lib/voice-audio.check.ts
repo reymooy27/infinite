@@ -6,11 +6,12 @@ import {
   encodeWav,
   findQuietCut,
   float32ToPcm16,
+  mergeOverlappedTranscript,
   pcm16ToFloat32,
   rms,
+  stripOverlapPrefix,
   TARGET_SAMPLE_RATE,
   trimSilence,
-  whisperAudioCtx,
 } from "./voice-audio.js";
 
 test("pcm16 and float32 round-trip", () => {
@@ -76,11 +77,24 @@ test("findQuietCut returns full length when already short enough", () => {
   assert.equal(findQuietCut(samples, 100, TARGET_SAMPLE_RATE), 10);
 });
 
-test("whisperAudioCtx scales encoder window to clip length", () => {
-  assert.equal(whisperAudioCtx(0), 64);
-  assert.equal(whisperAudioCtx(4 * TARGET_SAMPLE_RATE), 256);
-  assert.equal(whisperAudioCtx(8 * TARGET_SAMPLE_RATE), 448);
-  assert.equal(whisperAudioCtx(60 * TARGET_SAMPLE_RATE), 1500);
+
+test("mergeOverlappedTranscript dedupes overlap boundary words", () => {
+  assert.equal(
+    mergeOverlappedTranscript("halo dunia", "dunia indah sekali"),
+    "halo dunia indah sekali",
+  );
+  assert.equal(
+    mergeOverlappedTranscript("pakai Docker", "docker compose untuk deploy"),
+    "pakai Docker compose untuk deploy",
+  );
+  assert.equal(mergeOverlappedTranscript("halo dunia", "indah sekali"), "halo dunia indah sekali");
+  assert.equal(mergeOverlappedTranscript("", "halo dunia"), "halo dunia");
+});
+
+test("stripOverlapPrefix returns only the new tail", () => {
+  assert.equal(stripOverlapPrefix("halo dunia", "Dunia indah sekali"), "indah sekali");
+  assert.equal(stripOverlapPrefix("halo dunia", "dunia"), "");
+  assert.equal(stripOverlapPrefix("halo dunia", "indah sekali"), "indah sekali");
 });
 
 test("trimSilence removes padding but keeps speech", () => {
