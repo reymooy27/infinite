@@ -101,7 +101,7 @@ export const Composer = memo(function Composer({
     voice.status === "processing";
 
   const toggleVoice = () => {
-    if (busy) return;
+    if (busy || voice.available !== true) return;
     if (voice.status === "recording") {
       voice.stop();
       return;
@@ -403,14 +403,24 @@ export const Composer = memo(function Composer({
             <Pressable
               style={[
                 styles.micBtn,
+                voice.available !== true && styles.micBtnDisabled,
                 voiceActive && styles.micBtnActive,
                 voice.status === "recording" && styles.micBtnRecording,
               ]}
               onPress={toggleVoice}
+              disabled={busy || voice.available !== true}
               accessibilityRole="button"
-              accessibilityLabel={voice.status === "recording" ? "Stop recording" : "Voice input"}
+              accessibilityLabel={
+                voice.available !== true
+                  ? "Voice input belum tersedia — model Whisper belum terpasang"
+                  : voice.status === "recording"
+                    ? "Stop recording"
+                    : "Voice input"
+              }
             >
-              {voice.status === "recording" ? (
+              {voice.available !== true ? (
+                <Ionicons name="mic-off-outline" size={15} color={theme.fgDim} />
+              ) : voice.status === "recording" ? (
                 <View style={styles.voiceBars} accessibilityLabel="Audio level">
                   {LEVEL_BARS.map((weight, index) => (
                     <View
@@ -601,6 +611,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: theme.bg,
   },
+  micBtnDisabled: { opacity: 0.4 },
   micBtnActive: { backgroundColor: `${theme.danger}1f` },
   micBtnRecording: { paddingHorizontal: 10 },
   voiceBars: { flexDirection: "row", alignItems: "center", gap: 3 },

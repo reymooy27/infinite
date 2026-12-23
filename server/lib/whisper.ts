@@ -336,6 +336,25 @@ export async function transcribeWav(
   }
 }
 
+export function whisperStatus(): {
+  available: boolean;
+  model: string | null;
+  engine: string | null;
+  error?: string;
+} {
+  try {
+    const { binary, model } = resolvePaths();
+    return { available: true, model: path.basename(model), engine: path.basename(binary) };
+  } catch (error) {
+    return {
+      available: false,
+      model: null,
+      engine: null,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 export function currentWhisperModel(): string {
   try {
     return path.basename(resolvePaths().model).replace(/^ggml-/, "").replace(/\.bin$/, "");

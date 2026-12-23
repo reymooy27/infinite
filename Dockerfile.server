@@ -21,6 +21,7 @@ RUN apk add --no-cache tini openssl su-exec libstdc++ libgomp git \
   && git config --system --add safe.directory '*'
 COPY --from=deps /app/node_modules ./node_modules
 COPY server/ ./server/
+COPY scripts/setup-whisper.mjs ./scripts/setup-whisper.mjs
 COPY prisma.config.ts ./prisma.config.ts
 COPY --from=whisper-builder /tmp/whisper-build/bin/whisper-server ./whisper/whisper-server
 RUN mkdir -p ./whisper/models \

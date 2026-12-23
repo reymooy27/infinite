@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { logger } from "../lib/logger.js";
+import { whisperStatus } from "../lib/whisper.js";
 
 const router = Router();
 
@@ -143,6 +144,10 @@ async function translateWith9Router(text: string, apiKey?: string, model?: strin
     return null;
   }
 }
+
+router.get("/status", (_req: Request, res: Response) => {
+  res.json(whisperStatus());
+});
 
 // POST /api/voice/translate
 router.post("/translate", async (req: Request, res: Response) => {

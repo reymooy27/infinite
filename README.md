@@ -152,9 +152,10 @@ provider.
   (SHA-256 verified, gitignored — the model is a local runtime asset, not
   committed to git).
 - **Docker**: `Dockerfile.server` ships only the engine binary; the model is
-  mounted read-only from `./server/models` via `docker-compose.yml`, so it is
-  not baked into the image. Run `npm run setup:whisper -- --models-only` once
-  before `docker compose up` (or copy an existing model file there).
+  not baked into the image. On first container start the entrypoint downloads
+  it into the mounted `./server/models` directory (or reuses an existing model
+  there), so the image stays small. Voice input is disabled until the model is
+  available (`GET /api/voice/status`).
 - **Desktop shortcut**: `Ctrl/Cmd+Shift+Space` toggles voice recording for the
   active Agent or Terminal panel.
 - **Env overrides**: `WHISPER_SERVER_BIN`, `WHISPER_MODEL_PATH`,
@@ -931,7 +932,7 @@ docker build -f Dockerfile.server -t infinite-server .
 docker run -d \
   --name infinite-server \
   -p 7891:7891 \
-  -v "$PWD/server/models:/app/whisper/models:ro" \
+  -v "$PWD/server/models:/app/whisper/models" \
   -e DATABASE_URL=file:/data/infinite.db \
   -e ENCRYPTION_SECRET=... \
   -e PORT=7891 \

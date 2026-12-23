@@ -49,3 +49,7 @@ graphify-out/
 .omo/
 server-build/
 translator.check.mjs
+
+# MemKernel per-project config (local only)
+opencode.json
+.codex/

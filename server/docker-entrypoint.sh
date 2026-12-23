@@ -3,11 +3,33 @@ set -e
 # Drop root before running the app so files written into the mounted project
 # tree are owned by the host user, not root. A fresh /data volume is created
 # root-owned, so fix it first — then re-exec as PUID:PGID.
+MODEL_PATH="${WHISPER_MODEL_PATH:-/app/whisper/models/ggml-small-id-q8_0.bin}"
+MODEL_DIR="$(dirname "$MODEL_PATH")"
+
+download_model() {
+  if [ -f "$MODEL_PATH" ]; then
+    return 0
+  fi
+  echo "[whisper] model not found at $MODEL_PATH — downloading..."
+  if (cd /app && node /app/scripts/setup-whisper.mjs --models-only --model-dir "$MODEL_DIR"); then
+    return 0
+  fi
+  echo "[whisper] model download failed; voice input stays disabled until the model is available"
+  return 1
+}
+
 if [ "$(id -u)" = "0" ]; then
   PUID="${PUID:-1000}"
   PGID="${PGID:-1000}"
-  mkdir -p /data
-  chown -R "$PUID:$PGID" /data 2>/dev/null || true
+  mkdir -p /data "$MODEL_DIR"
+  chown -R "$PUID:$PGID" /data "$MODEL_DIR" 2>/dev/null || true
+  if [ ! -f "$MODEL_PATH" ]; then
+    (cd /app && su-exec "$PUID:$PGID" node /app/scripts/setup-whisper.mjs --models-only --model-dir "$MODEL_DIR") || \
+      echo "[whisper] model download failed; voice input stays disabled until the model is available"
+  fi
   exec su-exec "$PUID:$PGID" "$@"
+fi
+if [ ! -f "$MODEL_PATH" ]; then
+  download_model || true
 fi
 exec "$@"

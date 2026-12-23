@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Mic, MicOff } from "lucide-react";
 import { useVoiceToText } from "@/hooks/useVoiceToText";
+import { API_BASE } from "@/lib/api";
 
 const BAR_WEIGHTS = [0.45, 0.75, 1, 0.65, 0.4];
 
@@ -42,6 +43,35 @@ export default function VoiceInlineButton({
   onPreviewRef.current = onPreview;
   const onActiveRef = useRef(onActiveChange);
   onActiveRef.current = onActiveChange;
+  const [voiceReady, setVoiceReady] = useState(false);
+  const [readyError, setReadyError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const check = () => {
+      fetch(`${API_BASE}/api/voice/status`, { cache: "no-store" })
+        .then((res) => {
+          if (!res.ok) throw new Error("status failed");
+          return res.json() as Promise<{ available?: boolean; error?: string }>;
+        })
+        .then((data) => {
+          if (!alive) return;
+          setVoiceReady(Boolean(data.available));
+          setReadyError(data.available ? null : data.error || "Model Whisper belum terpasang.");
+        })
+        .catch(() => {
+          if (!alive) return;
+          setVoiceReady(false);
+          setReadyError("Voice server belum tersedia.");
+        });
+    };
+    check();
+    const timer = setInterval(check, 15000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
 
   const recording = status === "recording";
   const busy = status === "connecting" || status === "processing";
@@ -68,15 +98,18 @@ export default function VoiceInlineButton({
     onActiveRef.current?.(active);
   }, [active]);
 
-  const label = error
-    ? error.message
-    : recording
-      ? "Stop recording"
-      : busy
-        ? "Cancel voice input"
-        : title;
+  const label = !voiceReady
+    ? readyError || "Model Whisper belum terpasang."
+    : error
+      ? error.message
+      : recording
+        ? "Stop recording"
+        : busy
+          ? "Cancel voice input"
+          : title;
 
   const handleClick = () => {
+    if (!voiceReady) return;
     if (recording) stop();
     else if (busy) cancel();
     else {
@@ -112,11 +145,16 @@ export default function VoiceInlineButton({
       onClick={handleClick}
       title={label}
       aria-label={label}
+      disabled={!voiceReady}
       className={`${className} ${
+        !voiceReady ? "cursor-not-allowed opacity-40" : ""
+      } ${
         active ? "!w-auto min-w-9 !bg-red-500/15 px-2 !text-rose-300" : ""
       }`}
     >
-      {recording ? (
+      {!voiceReady ? (
+        <MicOff size={iconSize} />
+      ) : recording ? (
         <span className="flex h-5 items-center gap-0.5" aria-hidden="true">
           {BAR_WEIGHTS.map((weight, index) => (
             <span
