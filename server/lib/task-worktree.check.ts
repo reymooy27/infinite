@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   allocatePort,
+  allocatePortRemote,
   bootstrapWorktree,
   bootstrapWorktreeRemote,
   createWorktree,
@@ -110,6 +111,14 @@ assert.ok(p1 !== null && p1 >= 3100 && p1 <= 3999, "port in task range");
 taken.add(p1 as number);
 const p2 = await allocatePort(taken);
 assert.ok(p2 !== null && p2 !== p1, "second port differs");
+
+// remote allocation skips ports already listening on the SSH host
+const fakeListener = async () => ({
+  ok: true,
+  stdout: "0.0.0.0:3100\n[::]:3101\n127.0.0.1.3102\n",
+  stderr: "",
+});
+assert.equal(await allocatePortRemote(fakeListener, new Set()), 3103);
 
 fs.rmSync(root, { recursive: true, force: true });
 console.log("task-worktree.check: ok");

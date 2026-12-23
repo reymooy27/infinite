@@ -4,6 +4,7 @@ import { logger } from "../lib/logger.js";
 import { createExecutionContext } from "./git-lib.js";
 import {
   allocatePort,
+  allocatePortRemote,
   bootstrapWorktree,
   bootstrapWorktreeRemote,
   createWorktree,
@@ -55,6 +56,7 @@ async function projectHost(projectId: string) {
     runShell: ctx.runShell,
     directory: project.directory,
     remoteOs: ctx.remoteOs,
+    connectionId: project.connectionId,
   };
 }
 
@@ -97,12 +99,19 @@ router.post("/:projectId/tasks", async (req: Request, res: Response) => {
     const branch = `infinite/${slug}-${Math.random().toString(36).slice(2, 6)}`;
     const directory = worktreeDir(project.directory, slug, project.remoteOs ? "posix" : "host");
 
-    // Reserve a distinct port per task so two task dev servers never collide.
+    // Reserve a distinct port per task on the same host so two task dev
+    // servers never collide, even across projects on that machine.
     const existing = await prisma.task.findMany({
-      where: { projectId, port: { not: null } },
+      where: {
+        port: { not: null },
+        project: { connectionId: project.connectionId },
+      },
       select: { port: true },
     });
-    const port = await allocatePort(new Set(existing.map((t) => t.port as number)));
+    const taken = new Set(existing.map((t) => t.port as number));
+    const port = project.remoteOs
+      ? await allocatePortRemote(project.runShell, taken)
+      : await allocatePort(taken);
 
     await createWorktree(project.git, { branch, dir: directory, baseBranch });
     try {

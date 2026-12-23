@@ -87,6 +87,28 @@ export async function allocatePort(taken: Set<number>): Promise<number | null> {
   return null;
 }
 
+// Remote tasks reserve ports on the SSH host, not the backend host. Read the
+// remote listening ports (ss, falling back to netstat) and skip those too.
+export async function allocatePortRemote(
+  runShell: (script: string) => Promise<GitResult>,
+  taken: Set<number>,
+): Promise<number | null> {
+  const r = await runShell(
+    "(ss -ltnH 2>/dev/null || netstat -ltn 2>/dev/null || netstat -an 2>/dev/null) | awk '{print $4}'",
+  ).catch(() => null);
+  const used = new Set<number>();
+  for (const token of (r?.stdout ?? "").split(/\s+/)) {
+    const match = /[:.](\d+)$/.exec(token);
+    if (!match) continue;
+    const port = Number(match[1]);
+    if (port >= TASK_PORT_START && port <= TASK_PORT_END) used.add(port);
+  }
+  for (let port = TASK_PORT_START; port <= TASK_PORT_END; port++) {
+    if (!taken.has(port) && !used.has(port)) return port;
+  }
+  return null;
+}
+
 // Files a task worktree needs that git does not check out: ignored env files
 // and node_modules. Copying .env is safe (per-task edits stay local); a symlink
 // for node_modules is enough for Node ecosystems and costs no disk.
