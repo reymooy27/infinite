@@ -172,32 +172,40 @@ export function ActivityGroup({ parts }: { parts: OcPart[] }) {
       : active?.type === "reasoning"
         ? (active.text ?? "").trim().split("\n")[0]
         : "";
-  const label = [summary, current].filter(Boolean).join(" · ");
   return (
     <details
       className="my-1 select-text"
       open={open}
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
-      <summary className="flex list-none cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-[11px] text-neutral-500 transition-colors hover:bg-neutral-800/40 hover:text-neutral-300 [&::-webkit-details-marker]:hidden">
+      <summary className="flex list-none cursor-pointer items-start gap-2 rounded-md px-1 py-1 text-[11px] text-neutral-500 transition-colors hover:bg-neutral-800/40 hover:text-neutral-300 [&::-webkit-details-marker]:hidden">
         <ChevronRight
           size={12}
-          className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
+          className={`mt-0.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
         />
         {failed ? (
-          <AlertCircle size={12} className="shrink-0 text-rose-300" />
+          <AlertCircle size={12} className="mt-0.5 shrink-0 text-rose-300" />
         ) : running ? (
-          <Loader2 size={12} className="shrink-0 animate-spin text-sky-300" />
+          <Loader2 size={12} className="mt-0.5 shrink-0 animate-spin text-sky-300" />
         ) : (
-          <CheckCircle2 size={12} className="shrink-0 text-emerald-300/70" />
+          <CheckCircle2 size={12} className="mt-0.5 shrink-0 text-emerald-300/70" />
         )}
-        <span className="shrink-0 font-medium uppercase tracking-wider">Worked</span>
-        <span title={label} className="min-w-0 truncate text-neutral-500">
-          {label}
-        </span>
-        <span className="ml-auto shrink-0 font-mono text-[10px] normal-case tracking-normal text-neutral-600">
-          {failed ? "failed" : running ? "running" : duration ?? "done"}
-        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 font-medium uppercase tracking-wider">Worked</span>
+            <span title={summary} className="min-w-0 truncate text-neutral-600">
+              {summary}
+            </span>
+            <span className="ml-auto shrink-0 font-mono text-[10px] normal-case tracking-normal text-neutral-600">
+              {failed ? "failed" : running ? "running" : duration ?? "done"}
+            </span>
+          </div>
+          {current && (
+            <div title={current} className="mt-0.5 truncate text-xs text-neutral-300">
+              {current}
+            </div>
+          )}
+        </div>
       </summary>
       <div className="ml-1.5 mt-1 space-y-1.5 border-l border-neutral-800 pl-3">
         {parts.map((p) =>

@@ -104,7 +104,6 @@ function Activity({ parts }: { parts: OcPart[] }) {
       : active?.type === "reasoning"
         ? (active.text ?? "").trim().split("\n")[0]
         : "";
-  const meta = [summary, current].filter(Boolean).join(" · ");
   return (
     <View style={styles.activity}>
       <Pressable style={styles.activityHead} onPress={() => setOpen((o) => !o)}>
@@ -112,18 +111,38 @@ function Activity({ parts }: { parts: OcPart[] }) {
           name={open ? "chevron-down" : "chevron-forward"}
           size={12}
           color={theme.fgDim}
+          style={styles.activityIcon}
         />
         {failed ? (
-          <Ionicons name="alert-circle" size={12} color={theme.danger} />
+          <Ionicons
+            name="alert-circle"
+            size={12}
+            color={theme.danger}
+            style={styles.activityIcon}
+          />
         ) : running ? (
           <ActivityIndicator size="small" color={theme.accent} />
         ) : (
-          <Ionicons name="checkmark-circle" size={12} color={theme.fgDim} />
+          <Ionicons
+            name="checkmark-circle"
+            size={12}
+            color={theme.fgDim}
+            style={styles.activityIcon}
+          />
         )}
-        <Text style={styles.activityLabel}>Worked</Text>
-        <Text style={styles.activityMeta} numberOfLines={1}>
-          {meta}
-        </Text>
+        <View style={styles.activityContent}>
+          <View style={styles.activityTopRow}>
+            <Text style={styles.activityLabel}>Worked</Text>
+            <Text style={styles.activityMeta} numberOfLines={1}>
+              {summary}
+            </Text>
+          </View>
+          {current ? (
+            <Text style={styles.activityCurrent} numberOfLines={1}>
+              {current}
+            </Text>
+          ) : null}
+        </View>
       </Pressable>
       {open ? (
         <View style={styles.activityBody}>
@@ -294,7 +313,10 @@ const styles = StyleSheet.create({
   },
   time: { color: theme.fgDim, fontSize: 10 },
   activity: { marginVertical: 4 },
-  activityHead: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 3 },
+  activityHead: { flexDirection: "row", alignItems: "flex-start", gap: 6, paddingVertical: 3 },
+  activityIcon: { marginTop: 2 },
+  activityContent: { flex: 1, minWidth: 0 },
+  activityTopRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   activityLabel: {
     color: theme.fgDim,
     fontSize: 11,
@@ -303,6 +325,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   activityMeta: { color: theme.fgDim, fontSize: 11, flexShrink: 1 },
+  activityCurrent: { color: theme.fg, fontSize: 13, marginTop: 1 },
   activityBody: {
     marginLeft: 6,
     marginTop: 4,
