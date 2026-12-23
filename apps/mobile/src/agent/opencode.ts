@@ -446,16 +446,24 @@ function synthesizePatch(file: string, oldText: string, newText: string): string
   return lines.join("\n");
 }
 
-export function collectSessionDiffs(messages: OcMessageEntry[]): SessionFileDiff[] {
-  const byFile = new Map<string, SessionFileDiff>();
-  for (const m of messages) {
-    for (const p of m.parts) {
-      if (p.type !== "tool" || !p.tool || !EDIT_TOOLS.has(p.tool)) continue;
-      const st = p.state;
-      if (!st || st.status !== "completed") continue;
-      const input = (st.input ?? {}) as Record<string, unknown>;
-      const file = String(input.filePath ?? input.path ?? input.filename ?? "");
-      if (!file) continue;
+interface CachedEdit {
+  file: string;
+  tool: string;
+  patch: string;
+  additions: number;
+  deletions: number;
+}
+
+const editCache = new WeakMap<OcPart, CachedEdit | null>();
+
+function editFromPart(p: OcPart): CachedEdit | null {
+  if (editCache.has(p)) return editCache.get(p) ?? null;
+  let edit: CachedEdit | null = null;
+  const st = p.state;
+  if (p.type === "tool" && p.tool && EDIT_TOOLS.has(p.tool) && st?.status === "completed") {
+    const input = (st.input ?? {}) as Record<string, unknown>;
+    const file = String(input.filePath ?? input.path ?? input.filename ?? "");
+    if (file) {
       let patch = typeof st.metadata?.diff === "string" ? st.metadata.diff : "";
       if (!patch) {
         if (p.tool === "write") {
@@ -468,16 +476,35 @@ export function collectSessionDiffs(messages: OcMessageEntry[]): SessionFileDiff
             .join("\n");
         }
       }
-      if (!patch.trim()) continue;
-      const counts = countPatchLines(patch);
-      let entry = byFile.get(file);
-      if (!entry) {
-        entry = { file, edits: [], additions: 0, deletions: 0 };
-        byFile.set(file, entry);
+      if (patch.trim()) {
+        edit = { file, tool: p.tool, patch, ...countPatchLines(patch) };
       }
-      entry.edits.push({ messageID: m.info.id, tool: p.tool, patch, ...counts });
-      entry.additions += counts.additions;
-      entry.deletions += counts.deletions;
+    }
+  }
+  editCache.set(p, edit);
+  return edit;
+}
+
+export function collectSessionDiffs(messages: OcMessageEntry[]): SessionFileDiff[] {
+  const byFile = new Map<string, SessionFileDiff>();
+  for (const m of messages) {
+    for (const p of m.parts) {
+      const edit = editFromPart(p);
+      if (!edit) continue;
+      let entry = byFile.get(edit.file);
+      if (!entry) {
+        entry = { file: edit.file, edits: [], additions: 0, deletions: 0 };
+        byFile.set(edit.file, entry);
+      }
+      entry.edits.push({
+        messageID: m.info.id,
+        tool: edit.tool,
+        patch: edit.patch,
+        additions: edit.additions,
+        deletions: edit.deletions,
+      });
+      entry.additions += edit.additions;
+      entry.deletions += edit.deletions;
     }
   }
   return [...byFile.values()];

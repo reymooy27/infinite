@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import EventSource from "react-native-sse";
 import { opencodeApi, type HistorySessionHit } from "@/api/endpoints";
 import { ApiError } from "@/api/client";
@@ -82,6 +83,13 @@ export function useAgent(projectId: string | null) {
   const [selectedVariant, setSelectedVariant] = useState<string | undefined>();
   const [commands, setCommands] = useState<OcCommand[]>([]);
   const [mode, setMode] = useState<"plan" | "build">("build");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [fgTick, setFgTick] = useState(0);
+  const contextRef = useRef<{
+    tokens: number;
+    limit: number;
+    pct: number | null;
+  } | null>(null);
 
   const projectRef = useRef(projectId);
   projectRef.current = projectId;
@@ -155,8 +163,21 @@ export function useAgent(projectId: string | null) {
         if (st?.type && st.type !== "idle") busy[sid] = true;
       }
       setSessionBusy(busy);
-    } catch {
-      // reconciler only
+      const sid = activeRef.current;
+      if (sid && !busy[sid] && sendingForRef.current === sid) {
+        sendingForRef.current = null;
+        setSendingFor((prev) => (prev === sid ? null : prev));
+      }
+    } catch (e) {
+      if (
+        e instanceof ApiError &&
+        (e.status === 409 || e.status === 502) &&
+        projectRef.current === pid
+      ) {
+        setSessionBusy({});
+        sendingForRef.current = null;
+        setSendingFor(null);
+      }
     }
   }, []);
 
@@ -276,6 +297,9 @@ export function useAgent(projectId: string | null) {
         const sid = activeRef.current;
         if (sid) void fetchMessages(pid, sid);
       } else {
+        setSessionBusy({});
+        sendingForRef.current = null;
+        setSendingFor(null);
         await startServer();
       }
     } catch (e) {
@@ -284,11 +308,13 @@ export function useAgent(projectId: string | null) {
   }, [fetchSessions, fetchStatus, fetchMessages, startServer]);
 
   const selectSession = useCallback((id: string, keepPending = false) => {
+    const same = activeRef.current === id;
     draftRef.current = false;
     repairRef.current = false;
     activeRef.current = id;
     setActiveSessionId(id);
     setMessages([]);
+    if (same) setReloadKey((n) => n + 1);
     if (!keepPending) setPending(null);
     setTodos([]);
     const sessionModel = sessionsRef.current.find((s) => s.id === id)?.model;
@@ -597,6 +623,22 @@ export function useAgent(projectId: string | null) {
       cancelled = true;
     };
   }, [projectId]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      setFgTick((n) => n + 1);
+      const pid = projectRef.current;
+      if (!pid) return;
+      void opencodeApi
+        .status(pid)
+        .then((st) => {
+          if (projectRef.current === pid) setRunning(Boolean(st?.running));
+        })
+        .catch(() => {});
+    });
+    return () => sub.remove();
+  }, []);
 
   // Keep the selected session valid as the list changes.
   useEffect(() => {

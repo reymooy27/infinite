@@ -172,7 +172,7 @@ export function ActivityGroup({ parts }: { parts: OcPart[] }) {
       : active?.type === "reasoning"
         ? (active.text ?? "").trim().split("\n")[0]
         : "";
-  const label = (running && current ? current : summary) || current;
+  const label = [summary, current].filter(Boolean).join(" · ");
   return (
     <details
       className="my-1 select-text"
@@ -678,29 +678,35 @@ export const MessageRow = memo(function MessageRow({
           : "py-1"
       }`}
     >
-      <div
-        className={`group/head flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-neutral-500 ${
-          isUser ? "border-b border-[#EC5B2B]/15 px-3 py-1.5" : "px-0 py-1"
-        }`}
-      >
-        <span className={isUser ? "text-[#FFC799]" : "text-neutral-300"}>
-          {isUser ? "You" : "OpenCode"}
-        </span>
-        {entry.info.time?.created && <span>· {relTime(entry.info.time.created)}</span>}
-        {text && (
-          <button
-            onClick={() => copyText(text, () => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1200);
-            })}
-            title="Copy message"
-            className="ml-auto flex items-center gap-1 rounded-md px-1 py-0.5 normal-case tracking-normal text-neutral-500 opacity-0 transition-opacity hover:text-neutral-200 group-hover/head:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer"
-          >
-            {copied ? <Check size={11} /> : <Copy size={11} />}
-            {copied ? "Copied" : "Copy"}
-          </button>
-        )}
-      </div>
+      {(isUser || text) && (
+        <div
+          className={`group/head flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-neutral-500 ${
+            isUser ? "border-b border-[#EC5B2B]/15 px-3 py-1.5" : "px-0 py-1"
+          }`}
+        >
+          {isUser && (
+            <>
+              <span className="text-[#FFC799]">You</span>
+              {entry.info.time?.created && (
+                <span>· {relTime(entry.info.time.created)}</span>
+              )}
+            </>
+          )}
+          {text && (
+            <button
+              onClick={() => copyText(text, () => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1200);
+              })}
+              title="Copy message"
+              className={`${isUser ? "" : "ml-auto"} flex items-center gap-1 rounded-md px-1 py-0.5 normal-case tracking-normal text-neutral-500 opacity-0 transition-opacity hover:text-neutral-200 group-hover/head:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer`}
+            >
+              {copied ? <Check size={11} /> : <Copy size={11} />}
+              {copied ? "Copied" : "Copy"}
+            </button>
+          )}
+        </div>
+      )}
       <div className={isUser ? "space-y-1 px-3 py-2" : "space-y-1"}>
         {blocks.map((p) =>
           p.type === "compaction" ? (

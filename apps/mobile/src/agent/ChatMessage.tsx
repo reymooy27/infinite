@@ -85,6 +85,13 @@ function Activity({ parts }: { parts: OcPart[] }) {
   );
   const failed = parts.some((p) => p.state?.status === "error");
   const toolCount = parts.filter((p) => p.type === "tool").length;
+  const reasoningCount = parts.filter((p) => p.type === "reasoning").length;
+  const summary = [
+    reasoningCount > 0 ? `${reasoningCount} reasoning` : "",
+    toolCount > 0 ? `${toolCount} tool${toolCount === 1 ? "" : "s"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const active =
     [...parts].reverse().find(
       (p) =>
@@ -97,9 +104,7 @@ function Activity({ parts }: { parts: OcPart[] }) {
       : active?.type === "reasoning"
         ? (active.text ?? "").trim().split("\n")[0]
         : "";
-  const meta =
-    (running && current ? current : `${toolCount} tool${toolCount === 1 ? "" : "s"}`) ||
-    current;
+  const meta = [summary, current].filter(Boolean).join(" · ");
   return (
     <View style={styles.activity}>
       <Pressable style={styles.activityHead} onPress={() => setOpen((o) => !o)}>
@@ -226,14 +231,14 @@ export const ChatMessage = memo(function ChatMessage({
   return (
     <View style={isUser ? styles.userRow : styles.assistantRow}>
       <View style={isUser ? styles.userBubble : undefined}>
-        <View style={styles.head}>
-          <Text style={[styles.author, isUser ? { color: USER_FG } : null]}>
-            {isUser ? "You" : "OpenCode"}
-          </Text>
-          {entry.info.time?.created ? (
-            <Text style={styles.time}>{relTime(entry.info.time.created)}</Text>
-          ) : null}
-        </View>
+        {isUser ? (
+          <View style={styles.head}>
+            <Text style={[styles.author, { color: USER_FG }]}>You</Text>
+            {entry.info.time?.created ? (
+              <Text style={styles.time}>{relTime(entry.info.time.created)}</Text>
+            ) : null}
+          </View>
+        ) : null}
         {blocks.map((b) =>
           b.kind === "activity" ? null : b.part.type === "compaction" ? (
             <CompactionDivider key={b.part.id} auto={b.part.auto} />
