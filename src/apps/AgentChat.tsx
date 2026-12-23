@@ -12,7 +12,6 @@ import {
   ListChecks,
   Loader2,
   MessageSquarePlus,
-  Mic,
   Minimize2,
   Plus,
   Shield,
@@ -37,7 +36,7 @@ import { useProjectStore } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import ModelPicker from "@/components/ModelPicker";
 import SessionPicker, { type PickableSession } from "@/components/SessionPicker";
-import VoiceInputOverlay from "@/components/VoiceInputOverlay";
+import VoiceInlineButton from "@/components/VoiceInlineButton";
 import {
   ActivityGroup,
   CompactionMarker,
@@ -404,7 +403,6 @@ export default function AgentChat({
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [cmdIdx, setCmdIdx] = useState(0);
-  const [voiceOpen, setVoiceOpen] = useState(false);
   const [files, setFiles] = useState<DraftFile[]>([]);
   const [todos, setTodos] = useState<OcTodo[]>([]);
   const [fileHits, setFileHits] = useState<string[]>([]);
@@ -2260,26 +2258,6 @@ export default function AgentChat({
     taRef.current?.focus();
   }, []);
 
-  const translateVoice = useCallback(async (text: string) => {
-    try {
-      const { ninerouterApiKey, ninerouterModel } = useSettingsStore.getState();
-      const res = await fetch("/api/voice/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text,
-          apiKey: ninerouterApiKey || undefined,
-          model: ninerouterModel || undefined,
-        }),
-      });
-      if (!res.ok) throw new Error("Translation failed");
-      const data = await res.json();
-      return data.translated || text;
-    } catch {
-      return text;
-    }
-  }, []);
-
   const threadBusy = (t: AgentThread) =>
     t.status === "running" ||
     (HARNESS_PROTOCOLS[t.harnessId] === "proxy" && t.providerSessionId
@@ -2878,13 +2856,11 @@ export default function AgentChat({
                     )}
                   </button>
                 )}
-                <button
-                  onClick={() => setVoiceOpen(true)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 hover:bg-neutral-800 hover:text-sky-300 disabled:opacity-40 cursor-pointer"
-                  title="Voice input"
-                >
-                  <Mic size={15} />
-                </button>
+                <VoiceInlineButton
+                  onText={handleVoiceSend}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-sky-300 cursor-pointer"
+                  iconSize={15}
+                />
                 {activeBusy ? (
                   <button
                     onClick={() => void stop()}
@@ -2978,12 +2954,6 @@ export default function AgentChat({
         />
       )}
 
-      <VoiceInputOverlay
-        isOpen={voiceOpen}
-        onClose={() => setVoiceOpen(false)}
-        onSend={handleVoiceSend}
-        onTranslate={translateVoice}
-      />
     </div>
   );
 }

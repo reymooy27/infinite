@@ -12,7 +12,6 @@ import {
   FileTerminal,
   Image as ImageIcon,
   Loader2,
-  Mic,
   RefreshCw,
   SquareTerminal,
   Upload,
@@ -21,7 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QuickBar } from "@/components/QuickBar";
 import { suggest, recordCommand, isShellPromptLine } from "@/lib/commandSuggestions";
 import { ShortcutDrawer } from "@/components/ShortcutDrawer";
-import VoiceInputOverlay from "@/components/VoiceInputOverlay";
+import VoiceInlineButton from "@/components/VoiceInlineButton";
 import TerminalNextButton from "@/components/TerminalNextButton";
 import AgentChat from "./AgentChat";
 import { useFileTransferStore } from "@/stores/useFileTransferStore";
@@ -80,7 +79,6 @@ export const SSHPane = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const suggestBufRef = useRef("");
   const inputTrackerRef = useRef<((data: string) => void) | null>(null);
-  const [voiceOverlayOpen, setVoiceOverlayOpen] = useState(false);
   const showTerminalShortcuts = useSettingsStore(
     (s) => s.showTerminalShortcuts,
   );
@@ -1600,35 +1598,7 @@ export const SSHPane = ({
     }
   }, []);
 
-  const openVoiceOverlay = useCallback(() => {
-    setVoiceOverlayOpen(true);
-  }, []);
-
-  const closeVoiceOverlay = useCallback(() => {
-    setVoiceOverlayOpen(false);
-  }, []);
-
   const mobileFocusFlow = isMobile && focusMode;
-
-  const translateVoice = useCallback(async (text: string) => {
-    try {
-      const { ninerouterApiKey, ninerouterModel } = useSettingsStore.getState();
-      const res = await fetch("/api/voice/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text,
-          apiKey: ninerouterApiKey || undefined,
-          model: ninerouterModel || undefined,
-        }),
-      });
-      if (!res.ok) throw new Error("Translation failed");
-      const data = await res.json();
-      return data.translated || text;
-    } catch {
-      return text;
-    }
-  }, []);
 
   return (
     <div
@@ -1686,7 +1656,7 @@ export const SSHPane = ({
                 onCopy={handleCopy}
                 onPaste={handlePaste}
                 onPasteImage={handlePasteImage}
-                onVoice={openVoiceOverlay}
+                onVoice={handleVoiceSend}
                 onToggleDrawer={() => setDrawerOpen((o) => !o)}
                 copyFeedback={copyFeedback}
                 pasteFeedback={pasteFeedback}
@@ -1826,13 +1796,11 @@ export const SSHPane = ({
               )}
             </button>
             <div className="w-px h-4 bg-neutral-700" />
-            <button
-              onClick={openVoiceOverlay}
+            <VoiceInlineButton
+              onText={handleVoiceSend}
+              iconSize={16}
               className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-blue-400 hover:text-blue-300 hover:bg-blue-600/20 transition-colors cursor-pointer font-mono"
-              title="Voice Input (Speech to Text)"
-            >
-              <Mic className="w-4 h-4" />
-            </button>
+            />
             <div className="w-px h-4 bg-neutral-700" />
             <button
               onClick={handleUploadClick}
@@ -1882,13 +1850,6 @@ export const SSHPane = ({
           )}
         </div>
       )}
-      <VoiceInputOverlay
-        isOpen={voiceOverlayOpen}
-        onClose={closeVoiceOverlay}
-        onSend={handleVoiceSend}
-        isMobile={isMobile}
-        onTranslate={translateVoice}
-      />
     </div>
   );
 };
