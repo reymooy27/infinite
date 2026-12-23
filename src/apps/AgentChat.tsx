@@ -404,6 +404,9 @@ export default function AgentChat({
   const [dismissed, setDismissed] = useState(false);
   const [cmdIdx, setCmdIdx] = useState(0);
   const [voicePreview, setVoicePreview] = useState({ committed: "", tentative: "" });
+  const [voiceActive, setVoiceActive] = useState(false);
+  const [voiceFinishSignal, setVoiceFinishSignal] = useState(0);
+  const pendingVoiceSubmitRef = useRef(false);
   const [files, setFiles] = useState<DraftFile[]>([]);
   const [todos, setTodos] = useState<OcTodo[]>([]);
   const [fileHits, setFileHits] = useState<string[]>([]);
@@ -436,7 +439,7 @@ export default function AgentChat({
   const openingThreadRef = useRef(false);
   const pendingSendRef = useRef(false);
   const pendingBaseRef = useRef<Set<string>>(new Set());
-  const sendRef = useRef<(() => void) | null>(null);
+  const sendRef = useRef<((text?: string) => void) | null>(null);
   const draftModelRef = useRef<OcModel | null>(null);
   draftModelRef.current = draftModel;
   const harnessSeqRef = useRef(0);
@@ -1862,8 +1865,8 @@ export default function AgentChat({
     }
   };
 
-  const send = async () => {
-    const text = input.trim();
+  const send = async (overrideText?: string) => {
+    const text = (overrideText ?? input).trim();
     if ((!text && files.length === 0) || !projectId) return;
     if (draftHarness !== harness) {
       pendingSendRef.current = true;
@@ -2254,10 +2257,20 @@ export default function AgentChat({
   };
 
   const handleVoiceSend = useCallback((text: string) => {
+    if (pendingVoiceSubmitRef.current) {
+      pendingVoiceSubmitRef.current = false;
+      const combined = input.trim() ? `${input.trimEnd()} ${text}` : text;
+      void sendRef.current?.(combined);
+      return;
+    }
     setInput((prev) => (prev ? `${prev.trimEnd()} ${text}` : text));
     setDismissed(false);
     taRef.current?.focus();
-  }, []);
+  }, [input]);
+
+  useEffect(() => {
+    if (!voiceActive) pendingVoiceSubmitRef.current = false;
+  }, [voiceActive]);
 
   const threadBusy = (t: AgentThread) =>
     t.status === "running" ||
@@ -2873,6 +2886,8 @@ export default function AgentChat({
                 <VoiceInlineButton
                   onText={handleVoiceSend}
                   onPreview={setVoicePreview}
+                  onActiveChange={setVoiceActive}
+                  finishSignal={voiceFinishSignal}
                   shortcutEvent="infinite-voice-toggle-agent"
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-sky-300 cursor-pointer"
                   iconSize={15}
@@ -2893,10 +2908,17 @@ export default function AgentChat({
                   </button>
                 ) : (
                   <button
-                    onClick={() => void send()}
-                    disabled={!input.trim() && files.length === 0}
+                    onClick={() => {
+                      if (voiceActive) {
+                        pendingVoiceSubmitRef.current = true;
+                        setVoiceFinishSignal((n) => n + 1);
+                        return;
+                      }
+                      void send();
+                    }}
+                    disabled={!voiceActive && !input.trim() && files.length === 0}
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-950 hover:bg-white disabled:opacity-40 cursor-pointer"
-                    title="Send"
+                    title={voiceActive ? "Stop and send" : "Send"}
                   >
                     <ArrowUp size={17} />
                   </button>

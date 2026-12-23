@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Text, TextInput } from "@/components/Text";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -79,10 +79,20 @@ export const Composer = memo(function Composer({
   const [mentions, setMentions] = useState<string[]>([]);
   const [fileHits, setFileHits] = useState<string[]>([]);
   const [mentionDismissed, setMentionDismissed] = useState(false);
+  const pendingVoiceSubmitRef = useRef(false);
+  const submitRef = useRef<(text?: string) => void>(() => {});
 
   const voice = useVoiceInput({
     lang: "id",
-    onFinal: (text) => setInput((prev) => appendDraft(prev, text)),
+    onFinal: (text) => {
+      if (pendingVoiceSubmitRef.current) {
+        pendingVoiceSubmitRef.current = false;
+        const combined = input.trim() ? `${input.trimEnd()} ${text}`.trim() : text;
+        submitRef.current(combined);
+        return;
+      }
+      setInput((prev) => appendDraft(prev, text));
+    },
   });
 
   const voiceActive =
@@ -146,15 +156,38 @@ export const Composer = memo(function Composer({
         ? cmdList.map((c) => `/${c.name}`)
         : [];
 
-  const submit = () => {
-    const text = input.trim();
+  const submit = (overrideText?: string) => {
+    const raw = overrideText ?? input;
+    const text = raw.trim();
     if ((!text && mentions.length === 0 && attachments.length === 0) || busy) return;
-    const parts = buildMentionParts(input, mentions, directory);
+    const parts = buildMentionParts(raw, mentions, directory);
     setInput("");
     setMentions([]);
     setFileHits([]);
     setMentionDismissed(false);
     onSend(text, parts);
+  };
+  submitRef.current = submit;
+
+  useEffect(() => {
+    if (voice.status === "error" || voice.status === "idle") {
+      pendingVoiceSubmitRef.current = false;
+    }
+  }, [voice.status]);
+
+  const handleVoiceSubmit = () => {
+    if (!voiceActive) {
+      submit();
+      return;
+    }
+    if (voice.status === "connecting") {
+      pendingVoiceSubmitRef.current = false;
+      voice.cancel();
+      if (input.trim()) submit();
+      return;
+    }
+    pendingVoiceSubmitRef.current = true;
+    if (voice.status === "recording") voice.stop();
   };
 
   return (
@@ -399,12 +432,12 @@ export const Composer = memo(function Composer({
             <Pressable
               style={[
                 styles.sendBtn,
-                (!input.trim() || voiceActive) && styles.sendBtnDisabled,
+                !input.trim() && !voiceActive && styles.sendBtnDisabled,
               ]}
-              onPress={submit}
-              disabled={voiceActive || (!input.trim() && mentions.length === 0 && attachments.length === 0)}
+              onPress={handleVoiceSubmit}
+              disabled={!voiceActive && !input.trim() && mentions.length === 0 && attachments.length === 0}
               accessibilityRole="button"
-              accessibilityLabel="Send"
+              accessibilityLabel={voiceActive ? "Stop and send" : "Send"}
             >
               <Ionicons name="arrow-up" size={18} color={theme.bg} />
             </Pressable>

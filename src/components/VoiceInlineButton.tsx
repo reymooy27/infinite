@@ -7,6 +7,8 @@ const BAR_WEIGHTS = [0.45, 0.75, 1, 0.65, 0.4];
 interface VoiceInlineButtonProps {
   onText: (text: string) => void;
   onPreview?: (preview: { committed: string; tentative: string }) => void;
+  onActiveChange?: (active: boolean) => void;
+  finishSignal?: number;
   shortcutEvent?: string;
   className?: string;
   iconSize?: number;
@@ -16,6 +18,8 @@ interface VoiceInlineButtonProps {
 export default function VoiceInlineButton({
   onText,
   onPreview,
+  onActiveChange,
+  finishSignal,
   shortcutEvent,
   className = "",
   iconSize = 15,
@@ -36,6 +40,12 @@ export default function VoiceInlineButton({
   onTextRef.current = onText;
   const onPreviewRef = useRef(onPreview);
   onPreviewRef.current = onPreview;
+  const onActiveRef = useRef(onActiveChange);
+  onActiveRef.current = onActiveChange;
+
+  const recording = status === "recording";
+  const busy = status === "connecting" || status === "processing";
+  const active = recording || busy;
 
   useEffect(() => {
     if (status !== "editable") return;
@@ -47,17 +57,17 @@ export default function VoiceInlineButton({
   useEffect(() => {
     const emit = onPreviewRef.current;
     if (!emit) return;
-    const active = status === "connecting" || status === "recording" || status === "processing";
     emit(
       active
         ? { committed: finalTranscript, tentative: interimTranscript }
         : { committed: "", tentative: "" },
     );
-  }, [status, finalTranscript, interimTranscript]);
+  }, [active, finalTranscript, interimTranscript]);
 
-  const recording = status === "recording";
-  const busy = status === "connecting" || status === "processing";
-  const active = recording || busy;
+  useEffect(() => {
+    onActiveRef.current?.(active);
+  }, [active]);
+
   const label = error
     ? error.message
     : recording
@@ -76,6 +86,18 @@ export default function VoiceInlineButton({
   };
   const clickRef = useRef(handleClick);
   clickRef.current = handleClick;
+  const finishRef = useRef<() => void>(() => {});
+  finishRef.current = () => {
+    if (recording) stop();
+    else if (status === "connecting") cancel();
+  };
+  const lastFinishSignalRef = useRef(finishSignal);
+
+  useEffect(() => {
+    if (finishSignal === undefined || finishSignal === lastFinishSignalRef.current) return;
+    lastFinishSignalRef.current = finishSignal;
+    finishRef.current();
+  }, [finishSignal]);
 
   useEffect(() => {
     if (!shortcutEvent) return;
