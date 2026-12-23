@@ -2873,6 +2873,7 @@ export default function AgentChat({
                 <VoiceInlineButton
                   onText={handleVoiceSend}
                   onPreview={setVoicePreview}
+                  shortcutEvent="infinite-voice-toggle-agent"
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-sky-300 cursor-pointer"
                   iconSize={15}
                 />

@@ -1659,6 +1659,7 @@ export const SSHPane = ({
                 onPasteImage={handlePasteImage}
                 onVoice={handleVoiceSend}
                 onVoicePreview={setVoicePreview}
+                voiceShortcutEvent={isActive && windowId ? `app-voice-toggle-${windowId}` : undefined}
                 onToggleDrawer={() => setDrawerOpen((o) => !o)}
                 copyFeedback={copyFeedback}
                 pasteFeedback={pasteFeedback}
@@ -1801,6 +1802,7 @@ export const SSHPane = ({
             <VoiceInlineButton
               onText={handleVoiceSend}
               onPreview={setVoicePreview}
+              shortcutEvent={isActive && windowId ? `app-voice-toggle-${windowId}` : undefined}
               iconSize={16}
               className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-blue-400 hover:text-blue-300 hover:bg-blue-600/20 transition-colors cursor-pointer font-mono"
             />

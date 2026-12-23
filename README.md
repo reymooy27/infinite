@@ -152,6 +152,8 @@ provider.
   (SHA-256 verified, gitignored).
 - **Docker**: `Dockerfile.server` builds the engine and bakes the model into
   the image (image grows ~260 MB), so `docker compose up` works offline.
+- **Desktop shortcut**: `Ctrl/Cmd+Shift+Space` toggles voice recording for the
+  active Agent or Terminal panel.
 - **Env overrides**: `WHISPER_SERVER_BIN`, `WHISPER_MODEL_PATH`,
   `WHISPER_THREADS` (default half the cores),
   `WHISPER_BEAM_SIZE` (default `2`; set `1` for fastest final decodes),

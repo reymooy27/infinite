@@ -7,6 +7,7 @@ const BAR_WEIGHTS = [0.45, 0.75, 1, 0.65, 0.4];
 interface VoiceInlineButtonProps {
   onText: (text: string) => void;
   onPreview?: (preview: { committed: string; tentative: string }) => void;
+  shortcutEvent?: string;
   className?: string;
   iconSize?: number;
   title?: string;
@@ -15,9 +16,10 @@ interface VoiceInlineButtonProps {
 export default function VoiceInlineButton({
   onText,
   onPreview,
+  shortcutEvent,
   className = "",
   iconSize = 15,
-  title = "Voice input",
+  title = "Voice input (Ctrl/Cmd+Shift+Space)",
 }: VoiceInlineButtonProps) {
   const {
     status,
@@ -72,6 +74,15 @@ export default function VoiceInlineButton({
       start();
     }
   };
+  const clickRef = useRef(handleClick);
+  clickRef.current = handleClick;
+
+  useEffect(() => {
+    if (!shortcutEvent) return;
+    const handler = () => clickRef.current();
+    window.addEventListener(shortcutEvent, handler);
+    return () => window.removeEventListener(shortcutEvent, handler);
+  }, [shortcutEvent]);
 
   return (
     <button

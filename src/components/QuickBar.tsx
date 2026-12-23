@@ -13,6 +13,7 @@ export function QuickBar({
   onPasteImage,
   onVoice,
   onVoicePreview,
+  voiceShortcutEvent,
   onToggleDrawer,
   copyFeedback,
   pasteFeedback,
@@ -25,6 +26,7 @@ export function QuickBar({
   onPasteImage: () => void;
   onVoice: (text: string) => void;
   onVoicePreview?: (preview: { committed: string; tentative: string }) => void;
+  voiceShortcutEvent?: string;
   onToggleDrawer: () => void;
   copyFeedback: boolean;
   pasteFeedback: boolean;
@@ -52,6 +54,7 @@ export function QuickBar({
       <VoiceInlineButton
         onText={onVoice}
         onPreview={onVoicePreview}
+        shortcutEvent={voiceShortcutEvent}
         iconSize={13}
         className={`${btn} !text-blue-400`}
       />
