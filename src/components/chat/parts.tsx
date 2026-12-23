@@ -156,12 +156,23 @@ export function ActivityGroup({ parts }: { parts: OcPart[] }) {
   }
   const duration =
     start != null && end != null && end >= start ? formatDuration(end - start) : null;
-  const label = [
+  const summary = [
     reasoning.length > 0 ? `${reasoning.length} reasoning` : "",
     tools.length > 0 ? `${tools.length} tool call${tools.length === 1 ? "" : "s"}` : "",
   ]
     .filter(Boolean)
     .join(" · ");
+  const active =
+    [...tools].reverse().find(
+      (p) => p.state?.status === "running" || p.state?.status === "pending",
+    ) ?? parts[parts.length - 1];
+  const current =
+    active?.type === "tool"
+      ? [active.tool, active.state?.title].filter(Boolean).join(" · ")
+      : active?.type === "reasoning"
+        ? (active.text ?? "").trim().split("\n")[0]
+        : "";
+  const label = (running && current ? current : summary) || current;
   return (
     <details
       className="my-1 select-text"
@@ -181,7 +192,9 @@ export function ActivityGroup({ parts }: { parts: OcPart[] }) {
           <CheckCircle2 size={12} className="shrink-0 text-emerald-300/70" />
         )}
         <span className="shrink-0 font-medium uppercase tracking-wider">Worked</span>
-        <span className="min-w-0 truncate text-neutral-600">{label}</span>
+        <span title={label} className="min-w-0 truncate text-neutral-500">
+          {label}
+        </span>
         <span className="ml-auto shrink-0 font-mono text-[10px] normal-case tracking-normal text-neutral-600">
           {failed ? "failed" : running ? "running" : duration ?? "done"}
         </span>
@@ -628,22 +641,17 @@ export const MessageRow = memo(function MessageRow({ entry }: { entry: OcMessage
     const out: Array<
       { kind: "part"; part: OcPart } | { kind: "activity"; parts: OcPart[] }
     > = [];
-    let run: OcPart[] = [];
-    const flush = () => {
-      if (run.length > 0) out.push({ kind: "activity", parts: run });
-      run = [];
-    };
+    const activity: OcPart[] = [];
     for (const p of entry.parts) {
       if (p.type === "reasoning" || p.type === "tool") {
-        run.push(p);
+        activity.push(p);
         continue;
       }
       if (p.type === "text" && !p.text) continue;
       if (p.type !== "text" && p.type !== "file" && p.type !== "compaction") continue;
-      flush();
       out.push({ kind: "part", part: p });
     }
-    flush();
+    if (activity.length > 0) out.push({ kind: "activity", parts: activity });
     return out;
   }, [entry.parts]);
   const compactions = entry.parts.filter((p) => p.type === "compaction");

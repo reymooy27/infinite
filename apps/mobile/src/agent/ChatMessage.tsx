@@ -85,6 +85,21 @@ function Activity({ parts }: { parts: OcPart[] }) {
   );
   const failed = parts.some((p) => p.state?.status === "error");
   const toolCount = parts.filter((p) => p.type === "tool").length;
+  const active =
+    [...parts].reverse().find(
+      (p) =>
+        p.type === "tool" &&
+        (p.state?.status === "running" || p.state?.status === "pending"),
+    ) ?? parts[parts.length - 1];
+  const current =
+    active?.type === "tool"
+      ? [active.tool, active.state?.title].filter(Boolean).join(" · ")
+      : active?.type === "reasoning"
+        ? (active.text ?? "").trim().split("\n")[0]
+        : "";
+  const meta =
+    (running && current ? current : `${toolCount} tool${toolCount === 1 ? "" : "s"}`) ||
+    current;
   return (
     <View style={styles.activity}>
       <Pressable style={styles.activityHead} onPress={() => setOpen((o) => !o)}>
@@ -101,8 +116,8 @@ function Activity({ parts }: { parts: OcPart[] }) {
           <Ionicons name="checkmark-circle" size={12} color={theme.fgDim} />
         )}
         <Text style={styles.activityLabel}>Worked</Text>
-        <Text style={styles.activityMeta}>
-          {toolCount} tool{toolCount === 1 ? "" : "s"}
+        <Text style={styles.activityMeta} numberOfLines={1}>
+          {meta}
         </Text>
       </Pressable>
       {open ? (
@@ -126,22 +141,17 @@ type Block =
 
 function groupBlocks(parts: OcPart[]): Block[] {
   const out: Block[] = [];
-  let run: OcPart[] = [];
-  const flush = () => {
-    if (run.length > 0) out.push({ kind: "activity", parts: run });
-    run = [];
-  };
+  const activity: OcPart[] = [];
   for (const p of parts) {
     if (p.type === "reasoning" || p.type === "tool") {
-      run.push(p);
+      activity.push(p);
       continue;
     }
     if (p.type === "text" && !p.text) continue;
     if (p.type !== "text" && p.type !== "file" && p.type !== "compaction") continue;
-    flush();
     out.push({ kind: "part", part: p });
   }
-  flush();
+  if (activity.length > 0) out.push({ kind: "activity", parts: activity });
   return out;
 }
 
@@ -285,7 +295,7 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     letterSpacing: 1,
   },
-  activityMeta: { color: theme.fgDim, fontSize: 11 },
+  activityMeta: { color: theme.fgDim, fontSize: 11, flexShrink: 1 },
   activityBody: {
     marginLeft: 6,
     marginTop: 4,
