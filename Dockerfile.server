@@ -13,7 +13,7 @@ WORKDIR /app
 RUN apk add --no-cache build-base cmake linux-headers
 COPY vendor/whisper.cpp ./vendor/whisper.cpp
 COPY scripts/setup-whisper.mjs ./scripts/setup-whisper.mjs
-RUN node scripts/setup-whisper.mjs --build-dir /tmp/whisper-build --model-dir /app/whisper/models
+RUN node scripts/setup-whisper.mjs --build-only --build-dir /tmp/whisper-build
 
 FROM node:22-alpine AS runner
 WORKDIR /app
@@ -23,8 +23,8 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY server/ ./server/
 COPY prisma.config.ts ./prisma.config.ts
 COPY --from=whisper-builder /tmp/whisper-build/bin/whisper-server ./whisper/whisper-server
-COPY --from=whisper-builder /app/whisper/models ./whisper/models
-RUN npx tsc -p server/tsconfig.build.json --outDir ./server-build \
+RUN mkdir -p ./whisper/models \
+  && npx tsc -p server/tsconfig.build.json --outDir ./server-build \
   && chmod +x ./server/docker-entrypoint.sh
 
 ENV NODE_ENV=production

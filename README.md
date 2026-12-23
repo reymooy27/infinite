@@ -149,9 +149,12 @@ provider.
 - **Dev setup**: `npm run setup:whisper` builds the vendored engine from
   `vendor/whisper.cpp` into `.whisper-build/bin/whisper-server` and downloads
   the pinned `ggml-small-id-q8_0.bin` (~252 MiB) into `server/models/`
-  (SHA-256 verified, gitignored).
-- **Docker**: `Dockerfile.server` builds the engine and bakes the model into
-  the image (image grows ~260 MB), so `docker compose up` works offline.
+  (SHA-256 verified, gitignored — the model is a local runtime asset, not
+  committed to git).
+- **Docker**: `Dockerfile.server` ships only the engine binary; the model is
+  mounted read-only from `./server/models` via `docker-compose.yml`, so it is
+  not baked into the image. Run `npm run setup:whisper -- --models-only` once
+  before `docker compose up` (or copy an existing model file there).
 - **Desktop shortcut**: `Ctrl/Cmd+Shift+Space` toggles voice recording for the
   active Agent or Terminal panel.
 - **Env overrides**: `WHISPER_SERVER_BIN`, `WHISPER_MODEL_PATH`,
@@ -928,6 +931,7 @@ docker build -f Dockerfile.server -t infinite-server .
 docker run -d \
   --name infinite-server \
   -p 7891:7891 \
+  -v "$PWD/server/models:/app/whisper/models:ro" \
   -e DATABASE_URL=file:/data/infinite.db \
   -e ENCRYPTION_SECRET=... \
   -e PORT=7891 \
