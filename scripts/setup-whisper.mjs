@@ -36,9 +36,9 @@ const force = flag("--force");
 
 const MODELS = [
   {
-    name: "ggml-small-q5_1.bin",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
-    sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+    name: "ggml-small-id-q8_0.bin",
+    url: "https://huggingface.co/maleo-ai/whisper-small-id/resolve/main/ggml-small-id-q8_0.bin",
+    sha256: "4f976a9aeae18e30d2043887302fe35ba45e8f8cb0a9f9f727d56d32cdef33c9",
   },
   {
     name: "ggml-silero-v6.2.0.bin",

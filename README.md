@@ -139,16 +139,17 @@ A Monaco-based editor for the active project's directory:
 
 Voice input records raw PCM in the browser (16 kHz mono, 100 ms AudioWorklet
 chunks) and streams it over `/ws/voice` to a local `whisper.cpp` server. The
-server runs `ggml-small-q5_1.bin` with Silero VAD, emits live committed and
-tentative transcript updates, and commits finished segments on pause/stop.
-Nothing is sent to Google or a cloud STT provider.
+server runs `ggml-small-id-q8_0.bin` (Indonesian fine-tune) with Silero VAD
+and a coding-vocabulary prompt, emits live committed and tentative transcript
+updates, and commits finished segments on pause/stop. Nothing is sent to Google
+or a cloud STT provider.
 
 - **Dev setup**: `npm run setup:whisper` builds the vendored engine from
   `vendor/whisper.cpp` into `.whisper-build/bin/whisper-server` and downloads
-  the pinned `ggml-small-q5_1.bin` (~181 MiB) and `ggml-silero-v6.2.0.bin`
+  the pinned `ggml-small-id-q8_0.bin` (~252 MiB) and `ggml-silero-v6.2.0.bin`
   (~0.9 MiB) into `server/models/` (SHA-256 verified, gitignored).
 - **Docker**: `Dockerfile.server` builds the engine and bakes both models into
-  the image (image grows ~185–190 MB), so `docker compose up` works offline.
+  the image (image grows ~260 MB), so `docker compose up` works offline.
 - **Env overrides**: `WHISPER_SERVER_BIN`, `WHISPER_MODEL_PATH`,
   `WHISPER_VAD_MODEL_PATH`, `WHISPER_THREADS` (default half the cores),
   `WHISPER_BEAM_SIZE` (default `5`; set `2` for faster final decodes),

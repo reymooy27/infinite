@@ -32,7 +32,7 @@ ENV DATABASE_URL=file:/data/infinite.db
 ENV WS_PORT=7891
 ENV OPENCODE_IN_CONTAINER=1
 ENV WHISPER_SERVER_BIN=/app/whisper/whisper-server
-ENV WHISPER_MODEL_PATH=/app/whisper/models/ggml-small-q5_1.bin
+ENV WHISPER_MODEL_PATH=/app/whisper/models/ggml-small-id-q8_0.bin
 ENV WHISPER_VAD_MODEL_PATH=/app/whisper/models/ggml-silero-v6.2.0.bin
 
 EXPOSE 7891

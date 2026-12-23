@@ -9,6 +9,7 @@ import {
   pcm16ToFloat32,
   rms,
   TARGET_SAMPLE_RATE,
+  whisperAudioCtx,
 } from "./voice-audio.js";
 
 test("pcm16 and float32 round-trip", () => {
@@ -72,4 +73,11 @@ test("findQuietCut lands on the quietest frame before the limit", () => {
 test("findQuietCut returns full length when already short enough", () => {
   const samples = new Float32Array(10);
   assert.equal(findQuietCut(samples, 100, TARGET_SAMPLE_RATE), 10);
+});
+
+test("whisperAudioCtx scales encoder window to clip length", () => {
+  assert.equal(whisperAudioCtx(0), 64);
+  assert.equal(whisperAudioCtx(4 * TARGET_SAMPLE_RATE), 256);
+  assert.equal(whisperAudioCtx(8 * TARGET_SAMPLE_RATE), 448);
+  assert.equal(whisperAudioCtx(60 * TARGET_SAMPLE_RATE), 1500);
 });

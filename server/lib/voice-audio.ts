@@ -1,5 +1,10 @@
 export const TARGET_SAMPLE_RATE = 16000;
 
+export function whisperAudioCtx(sampleCount: number, sampleRate = TARGET_SAMPLE_RATE): number {
+  const seconds = Math.ceil(sampleCount / sampleRate);
+  return Math.max(64, Math.min(1500, Math.ceil((seconds * 50) / 64) * 64));
+}
+
 export function pcm16ToFloat32(bytes: Uint8Array): Float32Array {
   const count = Math.floor(bytes.byteLength / 2);
   const view = new DataView(bytes.buffer, bytes.byteOffset, count * 2);

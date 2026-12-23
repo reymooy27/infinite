@@ -3,10 +3,12 @@ import { existsSync } from "node:fs";
 import { createServer, Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { cleanTranscript } from "./voice-audio.js";
+import { cleanTranscript, whisperAudioCtx } from "./voice-audio.js";
 import { logger } from "./logger.js";
 
-const DEFAULT_MODEL = "ggml-small-q5_1.bin";
+const DEFAULT_MODEL = "ggml-small-id-q8_0.bin";
+const CODING_PROMPT =
+  "Transkripsi perintah coding dan istilah teknis: git commit push pull merge rebase branch status remote pull request repository tag release GitHub checkout clone fetch diff docker build run compose container image Dockerfile kubernetes kubectl pod deployment service helm cluster deploy server cloud AWS Azure GCP HTTPS port endpoint API request response JSON YAML HTTP token JWT OAuth CORS frontend backend database SQL query migration schema Redis PostgreSQL MySQL MongoDB cache queue Kafka microservice compile debug log error exception lint coverage test unit refactor code review issue bug feature version dependency package library framework module import export function method class variable string integer boolean array loop async await memory architecture config environment variable CLI terminal shell bash script pipeline CI CD GitHub Actions Terraform Ansible React Next.js Node.js npm TypeScript JavaScript Python Java Kotlin Gradle Android Swift Flutter Go Rust PHP HTML CSS Tailwind Jest Playwright Claude ChatGPT OpenAI LLM prompt embedding AI model fine-tune RAG agent MCP";
 const DEFAULT_VAD_MODEL = "ggml-silero-v6.2.0.bin";
 const STARTUP_TIMEOUT_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 45_000;
@@ -338,8 +340,11 @@ export async function transcribeWav(
     form.set("no_timestamps", "true");
     form.set("suppress_non_speech", "true");
     form.set("temperature", "0");
+    form.set("audio_ctx", String(whisperAudioCtx(Math.floor((wav.length - 44) / 2))));
+    form.set("carry_initial_prompt", "true");
     if (options.beamSize) form.set("beam_size", String(options.beamSize));
-    if (options.prompt) form.set("prompt", options.prompt.slice(-200));
+    const context = options.prompt?.trim();
+    form.set("prompt", context ? `${CODING_PROMPT} ${context}` : CODING_PROMPT);
 
     const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
