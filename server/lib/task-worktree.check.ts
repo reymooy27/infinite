@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   allocatePort,
   bootstrapWorktree,
+  bootstrapWorktreeRemote,
   createWorktree,
   currentBranch,
   removeWorktree,
@@ -84,6 +85,23 @@ assert.ok(fs.lstatSync(path.join(dir2, "node_modules")).isSymbolicLink(), "node_
 assert.ok(fs.existsSync(path.join(dir2, "node_modules", "dep")), "symlink resolves to project deps");
 // the symlink must not make git think the worktree is dirty
 assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: dir2, encoding: "utf8" }).trim(), "", "ignored link keeps worktree clean");
+
+// remote bootstrap runs the same copy/symlink script through a shell runner
+const shRunner = async (script: string) => {
+  try {
+    return { ok: true, stdout: execFileSync("sh", ["-c", script], { cwd: root, encoding: "utf8" }), stderr: "" };
+  } catch (err) {
+    const e = err as { stdout?: string; stderr?: string };
+    return { ok: false, stdout: e.stdout ?? "", stderr: e.stderr ?? "" };
+  }
+};
+const dir3 = worktreeDir(project, taskSlug("t3"), "posix");
+await createWorktree(run, { branch: "infinite/t3", dir: dir3, baseBranch: "main" });
+fs.writeFileSync(path.join(dir3, ".env"), "PREEXISTING=1\n");
+await bootstrapWorktreeRemote(shRunner, project, dir3);
+assert.equal(fs.readFileSync(path.join(dir3, ".env"), "utf8"), "PREEXISTING=1\n", "remote keeps existing env");
+assert.equal(fs.readFileSync(path.join(dir3, ".env.local"), "utf8"), "LOCAL=1\n", "remote copies missing env");
+assert.ok(fs.lstatSync(path.join(dir3, "node_modules")).isSymbolicLink(), "remote links node_modules");
 
 // port allocation: skips taken ports and returns distinct ports
 const taken = new Set<number>();

@@ -119,9 +119,12 @@ router.delete("/:id", async (req, res) => {
       where: { id: req.params.id, userId: LOCAL_USER_ID },
       select: { id: true, directory: true, connectionId: true, tasks: { select: { directory: true } } },
     });
-    if (project && project.directory && project.connectionId == null && project.tasks.length > 0) {
-      const { createExecutionContext } = await import("./git-lib.js");
-      const ctx = await createExecutionContext(project.id).catch(() => null);
+    if (project && project.directory && project.tasks.length > 0) {
+      const ctx = await createExecutionContext(
+        project.id,
+        null,
+        project.connectionId ?? null,
+      ).catch(() => null);
       if (ctx) {
         const { removeWorktree } = await import("../lib/task-worktree.js");
         for (const task of project.tasks) {

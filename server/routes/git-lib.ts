@@ -129,6 +129,8 @@ type GitExecutionContext = {
   directory: string;
   runGit: (args: string[]) => Promise<GitCommandResult>;
   runGh: (args: string[]) => Promise<GitCommandResult>;
+  runShell: (script: string) => Promise<GitCommandResult>;
+  remoteOs: "posix" | "windows" | null;
 };
 
 export class GitActionError extends Error {
@@ -388,12 +390,23 @@ export async function createExecutionContext(projectId: string, requestedDirecto
 
   if (connectionId) {
     const connection = await loadConnection(connectionId);
+    const remoteOs = await detectRemoteOs(connection);
 
     return {
       project,
       directory,
       runGit: (args) => runRemoteCommand(connection, directory, "git", args),
       runGh: (args) => runRemoteCommand(connection, directory, "gh", args),
+      runShell: (script) =>
+        remoteOs === "windows"
+          ? Promise.resolve({
+              ok: false,
+              stdout: "",
+              stderr: "Shell commands are not available on Windows SSH hosts",
+              exitCode: 1,
+            })
+          : runRemoteCommand(connection, directory, "sh", ["-c", script]),
+      remoteOs,
     } satisfies GitExecutionContext;
   }
 
@@ -408,6 +421,8 @@ export async function createExecutionContext(projectId: string, requestedDirecto
     directory,
     runGit: (args) => runLocalCommand("git", directory, args),
     runGh: (args) => runLocalCommand("gh", directory, args),
+    runShell: (script) => runLocalCommand("sh", directory, ["-c", script]),
+    remoteOs: null,
   } satisfies GitExecutionContext;
 }
 
