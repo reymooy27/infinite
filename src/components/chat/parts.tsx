@@ -629,7 +629,15 @@ export const PartView = memo(function PartView({ part, isUser = false }: { part:
   return null;
 });
 
-export const MessageRow = memo(function MessageRow({ entry }: { entry: OcMessageEntry }) {
+export const MessageRow = memo(function MessageRow({
+  entry,
+  activityParts,
+  hideActivity = false,
+}: {
+  entry: OcMessageEntry;
+  activityParts?: OcPart[];
+  hideActivity?: boolean;
+}) {
   const isUser = entry.info.role === "user";
   const [copied, setCopied] = useState(false);
   const text = entry.parts
@@ -637,23 +645,21 @@ export const MessageRow = memo(function MessageRow({ entry }: { entry: OcMessage
     .map((p) => p.text ?? "")
     .filter(Boolean)
     .join("\n\n");
-  const blocks = useMemo(() => {
-    const out: Array<
-      { kind: "part"; part: OcPart } | { kind: "activity"; parts: OcPart[] }
-    > = [];
-    const activity: OcPart[] = [];
-    for (const p of entry.parts) {
-      if (p.type === "reasoning" || p.type === "tool") {
-        activity.push(p);
-        continue;
-      }
-      if (p.type === "text" && !p.text) continue;
-      if (p.type !== "text" && p.type !== "file" && p.type !== "compaction") continue;
-      out.push({ kind: "part", part: p });
-    }
-    if (activity.length > 0) out.push({ kind: "activity", parts: activity });
-    return out;
-  }, [entry.parts]);
+  const ownActivity = useMemo(
+    () => entry.parts.filter((p) => p.type === "reasoning" || p.type === "tool"),
+    [entry.parts],
+  );
+  const activity = hideActivity ? [] : (activityParts ?? ownActivity);
+  const blocks = useMemo(
+    () =>
+      entry.parts.filter(
+        (p) =>
+          p.type !== "reasoning" &&
+          p.type !== "tool" &&
+          !(p.type === "text" && !p.text),
+      ),
+    [entry.parts],
+  );
   const compactions = entry.parts.filter((p) => p.type === "compaction");
   if (compactions.length > 0 && compactions.length === entry.parts.length) {
     return (
@@ -696,15 +702,14 @@ export const MessageRow = memo(function MessageRow({ entry }: { entry: OcMessage
         )}
       </div>
       <div className={isUser ? "space-y-1 px-3 py-2" : "space-y-1"}>
-        {blocks.map((b, i) =>
-          b.kind === "activity" ? (
-            <ActivityGroup key={`activity-${i}`} parts={b.parts} />
-          ) : b.part.type === "compaction" ? (
-            <CompactionMarker key={b.part.id} auto={b.part.auto} />
+        {blocks.map((p) =>
+          p.type === "compaction" ? (
+            <CompactionMarker key={p.id} auto={p.auto} />
           ) : (
-            <PartView key={b.part.id} part={b.part} isUser={isUser} />
+            <PartView key={p.id} part={p} isUser={isUser} />
           ),
         )}
+        {activity.length > 0 && <ActivityGroup parts={activity} />}
         {!isUser && entry.info.error && (
           <div className="flex items-start gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1.5 text-xs text-rose-300">
             <AlertCircle size={12} className="mt-0.5 shrink-0" />

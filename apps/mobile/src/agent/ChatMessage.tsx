@@ -141,17 +141,12 @@ type Block =
 
 function groupBlocks(parts: OcPart[]): Block[] {
   const out: Block[] = [];
-  const activity: OcPart[] = [];
   for (const p of parts) {
-    if (p.type === "reasoning" || p.type === "tool") {
-      activity.push(p);
-      continue;
-    }
+    if (p.type === "reasoning" || p.type === "tool") continue;
     if (p.type === "text" && !p.text) continue;
     if (p.type !== "text" && p.type !== "file" && p.type !== "compaction") continue;
     out.push({ kind: "part", part: p });
   }
-  if (activity.length > 0) out.push({ kind: "activity", parts: activity });
   return out;
 }
 
@@ -198,11 +193,19 @@ function FileChip({
 export const ChatMessage = memo(function ChatMessage({
   entry,
   onOpenFile,
+  activityParts,
+  hideActivity = false,
 }: {
   entry: OcMessageEntry;
   onOpenFile?: (path: string) => void;
+  activityParts?: OcPart[];
+  hideActivity?: boolean;
 }) {
   const isUser = entry.info.role === "user";
+  const ownActivity = entry.parts.filter(
+    (p) => p.type === "reasoning" || p.type === "tool",
+  );
+  const activity = hideActivity ? [] : (activityParts ?? ownActivity);
   const blocks = groupBlocks(entry.parts);
   const compactions = entry.parts.filter((p) => p.type === "compaction");
   const error = isUser ? null : entry.info.error;
@@ -231,10 +234,8 @@ export const ChatMessage = memo(function ChatMessage({
             <Text style={styles.time}>{relTime(entry.info.time.created)}</Text>
           ) : null}
         </View>
-        {blocks.map((b, i) =>
-          b.kind === "activity" ? (
-            <Activity key={`a-${i}`} parts={b.parts} />
-          ) : b.part.type === "compaction" ? (
+        {blocks.map((b) =>
+          b.kind === "activity" ? null : b.part.type === "compaction" ? (
             <CompactionDivider key={b.part.id} auto={b.part.auto} />
           ) : b.part.type === "file" ? (
             <FileChip key={b.part.id} part={b.part} onOpen={onOpenFile} />
@@ -247,6 +248,7 @@ export const ChatMessage = memo(function ChatMessage({
             />
           ),
         )}
+        {activity.length > 0 ? <Activity parts={activity} /> : null}
         {error ? (
           <View style={styles.errorBox}>
             <Ionicons name="alert-circle" size={13} color={theme.danger} />
