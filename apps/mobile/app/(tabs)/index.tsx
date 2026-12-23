@@ -422,14 +422,23 @@ export default function AgentScreen() {
 
   const renderMessage = useCallback(
     ({ item }: { item: OcMessageEntry }) => {
+      const isAssistant = item.info.role !== "user";
       const activityParts = turnActivity.get(item.info.id);
-      const hideActivity = item.info.role !== "user" && !activityParts;
+      const hasContent = item.parts.some(
+        (p) =>
+          (p.type === "text" && p.text) ||
+          p.type === "file" ||
+          p.type === "compaction",
+      );
+      if (isAssistant && !activityParts && !hasContent && !item.info.error) {
+        return null;
+      }
       return (
         <ChatMessage
           entry={item}
           onOpenFile={openFile}
           activityParts={activityParts}
-          hideActivity={hideActivity}
+          hideActivity={isAssistant && !activityParts}
         />
       );
     },

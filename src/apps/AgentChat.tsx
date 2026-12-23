@@ -2539,14 +2539,23 @@ export default function AgentChat({
             ) : (
               <>
                 {shownMessages.map((m) => {
+                  const isAssistant = m.info.role !== "user";
                   const activityParts = turnActivity.get(m.info.id);
-                  const hideActivity = m.info.role !== "user" && !activityParts;
+                  const hasContent = m.parts.some(
+                    (p) =>
+                      (p.type === "text" && p.text) ||
+                      p.type === "file" ||
+                      p.type === "compaction",
+                  );
+                  if (isAssistant && !activityParts && !hasContent && !m.info.error) {
+                    return null;
+                  }
                   return (
                     <MessageRow
                       key={m.info.id}
                       entry={m}
                       activityParts={activityParts}
-                      hideActivity={hideActivity}
+                      hideActivity={isAssistant && !activityParts}
                     />
                   );
                 })}
