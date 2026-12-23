@@ -32,6 +32,7 @@ import {
   turnStart,
   type OcMessageEntry,
   type OcModel,
+  type OcPart,
   type OcTodo,
   type OcFilePart,
 } from "@/agent/opencode";
@@ -240,6 +241,28 @@ export default function AgentScreen() {
         : threadsState.messages,
     [isProxy, agent.messages, agent.pending, threadsState.messages],
   );
+  const turnActivity = useMemo(() => {
+    const map = new Map<string, OcPart[]>();
+    let lastAssistant: OcMessageEntry | null = null;
+    let parts: OcPart[] = [];
+    const flush = () => {
+      if (lastAssistant && parts.length > 0) map.set(lastAssistant.info.id, parts);
+      lastAssistant = null;
+      parts = [];
+    };
+    for (const m of shownMessages) {
+      if (m.info.role === "user") {
+        flush();
+        continue;
+      }
+      lastAssistant = m;
+      for (const p of m.parts) {
+        if (p.type === "reasoning" || p.type === "tool") parts.push(p);
+      }
+    }
+    flush();
+    return map;
+  }, [shownMessages]);
   const shownBusy = isProxy
     ? agent.activeBusy || agent.pending !== null
     : threadsState.busy;
@@ -398,10 +421,28 @@ export default function AgentScreen() {
   );
 
   const renderMessage = useCallback(
-    ({ item }: { item: OcMessageEntry }) => (
-      <ChatMessage entry={item} onOpenFile={openFile} />
-    ),
-    [openFile],
+    ({ item }: { item: OcMessageEntry }) => {
+      const isAssistant = item.info.role !== "user";
+      const activityParts = turnActivity.get(item.info.id);
+      const hasContent = item.parts.some(
+        (p) =>
+          (p.type === "text" && p.text) ||
+          p.type === "file" ||
+          p.type === "compaction",
+      );
+      if (isAssistant && !activityParts && !hasContent && !item.info.error) {
+        return null;
+      }
+      return (
+        <ChatMessage
+          entry={item}
+          onOpenFile={openFile}
+          activityParts={activityParts}
+          hideActivity={isAssistant && !activityParts}
+        />
+      );
+    },
+    [openFile, turnActivity],
   );
 
   const toggleMode = () => {

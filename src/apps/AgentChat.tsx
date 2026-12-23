@@ -488,6 +488,29 @@ export default function AgentChat({
   const threadReady = isProxy ? !!activeSessionId || pending !== null : true;
   const shownMessages = pending ? [...messages, pending] : messages;
 
+  const turnActivity = useMemo(() => {
+    const map = new Map<string, OcPart[]>();
+    let lastAssistant: OcMessageEntry | null = null;
+    let parts: OcPart[] = [];
+    const flush = () => {
+      if (lastAssistant && parts.length > 0) map.set(lastAssistant.info.id, parts);
+      lastAssistant = null;
+      parts = [];
+    };
+    for (const m of shownMessages) {
+      if (m.info.role === "user") {
+        flush();
+        continue;
+      }
+      lastAssistant = m;
+      for (const p of m.parts) {
+        if (p.type === "reasoning" || p.type === "tool") parts.push(p);
+      }
+    }
+    flush();
+    return map;
+  }, [shownMessages]);
+
   const turnStartMs = useMemo(
     () => (activeBusy ? turnStart(shownMessages) : undefined),
     [activeBusy, shownMessages],
@@ -2515,9 +2538,27 @@ export default function AgentChat({
               </div>
             ) : (
               <>
-                {shownMessages.map((m) => (
-                  <MessageRow key={m.info.id} entry={m} />
-                ))}
+                {shownMessages.map((m) => {
+                  const isAssistant = m.info.role !== "user";
+                  const activityParts = turnActivity.get(m.info.id);
+                  const hasContent = m.parts.some(
+                    (p) =>
+                      (p.type === "text" && p.text) ||
+                      p.type === "file" ||
+                      p.type === "compaction",
+                  );
+                  if (isAssistant && !activityParts && !hasContent && !m.info.error) {
+                    return null;
+                  }
+                  return (
+                    <MessageRow
+                      key={m.info.id}
+                      entry={m}
+                      activityParts={activityParts}
+                      hideActivity={isAssistant && !activityParts}
+                    />
+                  );
+                })}
                 {activeBusy ? (
                   <div className="flex items-center gap-2 text-xs text-neutral-500">
                     <Loader2 size={12} className="animate-spin" />{" "}

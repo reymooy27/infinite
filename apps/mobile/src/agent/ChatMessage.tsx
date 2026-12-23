@@ -85,6 +85,25 @@ function Activity({ parts }: { parts: OcPart[] }) {
   );
   const failed = parts.some((p) => p.state?.status === "error");
   const toolCount = parts.filter((p) => p.type === "tool").length;
+  const reasoningCount = parts.filter((p) => p.type === "reasoning").length;
+  const summary = [
+    reasoningCount > 0 ? `${reasoningCount} reasoning` : "",
+    toolCount > 0 ? `${toolCount} tool${toolCount === 1 ? "" : "s"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const active =
+    [...parts].reverse().find(
+      (p) =>
+        p.type === "tool" &&
+        (p.state?.status === "running" || p.state?.status === "pending"),
+    ) ?? parts[parts.length - 1];
+  const current =
+    active?.type === "tool"
+      ? [active.tool, active.state?.title].filter(Boolean).join(" · ")
+      : active?.type === "reasoning"
+        ? (active.text ?? "").trim().split("\n")[0]
+        : "";
   return (
     <View style={styles.activity}>
       <Pressable style={styles.activityHead} onPress={() => setOpen((o) => !o)}>
@@ -92,18 +111,38 @@ function Activity({ parts }: { parts: OcPart[] }) {
           name={open ? "chevron-down" : "chevron-forward"}
           size={12}
           color={theme.fgDim}
+          style={styles.activityIcon}
         />
         {failed ? (
-          <Ionicons name="alert-circle" size={12} color={theme.danger} />
+          <Ionicons
+            name="alert-circle"
+            size={12}
+            color={theme.danger}
+            style={styles.activityIcon}
+          />
         ) : running ? (
           <ActivityIndicator size="small" color={theme.accent} />
         ) : (
-          <Ionicons name="checkmark-circle" size={12} color={theme.fgDim} />
+          <Ionicons
+            name="checkmark-circle"
+            size={12}
+            color={theme.fgDim}
+            style={styles.activityIcon}
+          />
         )}
-        <Text style={styles.activityLabel}>Worked</Text>
-        <Text style={styles.activityMeta}>
-          {toolCount} tool{toolCount === 1 ? "" : "s"}
-        </Text>
+        <View style={styles.activityContent}>
+          <View style={styles.activityTopRow}>
+            <Text style={styles.activityLabel}>Worked</Text>
+            <Text style={styles.activityMeta} numberOfLines={1}>
+              {summary}
+            </Text>
+          </View>
+          {current ? (
+            <Text style={styles.activityCurrent} numberOfLines={1}>
+              {current}
+            </Text>
+          ) : null}
+        </View>
       </Pressable>
       {open ? (
         <View style={styles.activityBody}>
@@ -126,22 +165,12 @@ type Block =
 
 function groupBlocks(parts: OcPart[]): Block[] {
   const out: Block[] = [];
-  let run: OcPart[] = [];
-  const flush = () => {
-    if (run.length > 0) out.push({ kind: "activity", parts: run });
-    run = [];
-  };
   for (const p of parts) {
-    if (p.type === "reasoning" || p.type === "tool") {
-      run.push(p);
-      continue;
-    }
+    if (p.type === "reasoning" || p.type === "tool") continue;
     if (p.type === "text" && !p.text) continue;
     if (p.type !== "text" && p.type !== "file" && p.type !== "compaction") continue;
-    flush();
     out.push({ kind: "part", part: p });
   }
-  flush();
   return out;
 }
 
@@ -188,11 +217,19 @@ function FileChip({
 export const ChatMessage = memo(function ChatMessage({
   entry,
   onOpenFile,
+  activityParts,
+  hideActivity = false,
 }: {
   entry: OcMessageEntry;
   onOpenFile?: (path: string) => void;
+  activityParts?: OcPart[];
+  hideActivity?: boolean;
 }) {
   const isUser = entry.info.role === "user";
+  const ownActivity = entry.parts.filter(
+    (p) => p.type === "reasoning" || p.type === "tool",
+  );
+  const activity = hideActivity ? [] : (activityParts ?? ownActivity);
   const blocks = groupBlocks(entry.parts);
   const compactions = entry.parts.filter((p) => p.type === "compaction");
   const error = isUser ? null : entry.info.error;
@@ -213,18 +250,16 @@ export const ChatMessage = memo(function ChatMessage({
   return (
     <View style={isUser ? styles.userRow : styles.assistantRow}>
       <View style={isUser ? styles.userBubble : undefined}>
-        <View style={styles.head}>
-          <Text style={[styles.author, isUser ? { color: USER_FG } : null]}>
-            {isUser ? "You" : "OpenCode"}
-          </Text>
-          {entry.info.time?.created ? (
-            <Text style={styles.time}>{relTime(entry.info.time.created)}</Text>
-          ) : null}
-        </View>
-        {blocks.map((b, i) =>
-          b.kind === "activity" ? (
-            <Activity key={`a-${i}`} parts={b.parts} />
-          ) : b.part.type === "compaction" ? (
+        {isUser ? (
+          <View style={styles.head}>
+            <Text style={[styles.author, { color: USER_FG }]}>You</Text>
+            {entry.info.time?.created ? (
+              <Text style={styles.time}>{relTime(entry.info.time.created)}</Text>
+            ) : null}
+          </View>
+        ) : null}
+        {blocks.map((b) =>
+          b.kind === "activity" ? null : b.part.type === "compaction" ? (
             <CompactionDivider key={b.part.id} auto={b.part.auto} />
           ) : b.part.type === "file" ? (
             <FileChip key={b.part.id} part={b.part} onOpen={onOpenFile} />
@@ -237,6 +272,7 @@ export const ChatMessage = memo(function ChatMessage({
             />
           ),
         )}
+        {activity.length > 0 ? <Activity parts={activity} /> : null}
         {error ? (
           <View style={styles.errorBox}>
             <Ionicons name="alert-circle" size={13} color={theme.danger} />
@@ -277,7 +313,10 @@ const styles = StyleSheet.create({
   },
   time: { color: theme.fgDim, fontSize: 10 },
   activity: { marginVertical: 4 },
-  activityHead: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 3 },
+  activityHead: { flexDirection: "row", alignItems: "flex-start", gap: 6, paddingVertical: 3 },
+  activityIcon: { marginTop: 2 },
+  activityContent: { flex: 1, minWidth: 0 },
+  activityTopRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   activityLabel: {
     color: theme.fgDim,
     fontSize: 11,
@@ -285,7 +324,8 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     letterSpacing: 1,
   },
-  activityMeta: { color: theme.fgDim, fontSize: 11 },
+  activityMeta: { color: theme.fgDim, fontSize: 11, flexShrink: 1 },
+  activityCurrent: { color: theme.fg, fontSize: 13, marginTop: 1 },
   activityBody: {
     marginLeft: 6,
     marginTop: 4,
