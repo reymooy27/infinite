@@ -140,9 +140,10 @@ A Monaco-based editor for the active project's directory:
 Voice input records raw PCM in the browser (16 kHz mono, 100 ms AudioWorklet
 chunks) and streams it over `/ws/voice` to a local `whisper.cpp` server. The
 server runs `ggml-small-id-q8_0.bin` (Indonesian fine-tune) with Silero VAD
-and a coding-vocabulary prompt, emits live committed and tentative transcript
-updates, and commits finished segments on pause/stop. Nothing is sent to Google
-or a cloud STT provider.
+and the keyboard dictionary's 520+ coding terms converted into a Whisper
+initial prompt plus transcript normalization, emits live committed and
+tentative transcript updates, and commits finished segments on pause/stop.
+Nothing is sent to Google or a cloud STT provider.
 
 - **Dev setup**: `npm run setup:whisper` builds the vendored engine from
   `vendor/whisper.cpp` into `.whisper-build/bin/whisper-server` and downloads

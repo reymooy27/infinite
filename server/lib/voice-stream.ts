@@ -143,7 +143,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
       : abort.signal;
     return transcribeWav(wav, {
       language,
-      prompt: committed ? committed.slice(-200) : undefined,
+      prompt: committed ? committed.slice(-160) : undefined,
       signal,
       fresh: options.fresh,
       beamSize: options.beamSize,
