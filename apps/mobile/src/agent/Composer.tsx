@@ -269,16 +269,6 @@ export const Composer = memo(function Composer({
         </View>
       ) : null}
 
-      {voiceActive && (voice.committed || voice.tentative) ? (
-        <View style={styles.voicePreview}>
-          <Text style={styles.voicePreviewText} numberOfLines={3}>
-            {voice.committed ? <Text>{voice.committed}</Text> : null}
-            {voice.committed && voice.tentative ? " " : null}
-            {voice.tentative ? <Text style={styles.voiceTentative}>{voice.tentative}</Text> : null}
-          </Text>
-        </View>
-      ) : null}
-
       {voice.status === "error" ? (
         <Pressable
           style={styles.voiceErrorRow}
@@ -334,21 +324,32 @@ export const Composer = memo(function Composer({
           )}
         </Pressable>
         <View style={styles.inputWrap}>
-          {!input ? (
-            <Text pointerEvents="none" style={styles.placeholder}>
-              Ask anything
+          {voiceActive && (voice.committed || voice.tentative) ? (
+            <Text style={styles.voiceInputText} numberOfLines={4}>
+              {input.trim() ? `${input.trimEnd()} ` : ""}
+              {voice.committed ? <Text>{voice.committed}</Text> : null}
+              {voice.committed && voice.tentative ? " " : null}
+              {voice.tentative ? <Text style={styles.voiceTentative}>{voice.tentative}</Text> : null}
             </Text>
-          ) : null}
-          <TextInput
-            value={input}
-            onChangeText={(v) => {
-              setInput(v);
-              setMentionDismissed(false);
-            }}
-            multiline
-            editable={!busy}
-            style={styles.input}
-          />
+          ) : (
+            <>
+              {!input ? (
+                <Text pointerEvents="none" style={styles.placeholder}>
+                  Ask anything
+                </Text>
+              ) : null}
+              <TextInput
+                value={input}
+                onChangeText={(v) => {
+                  setInput(v);
+                  setMentionDismissed(false);
+                }}
+                multiline
+                editable={!busy}
+                style={styles.input}
+              />
+            </>
+          )}
         </View>
         {busy ? (
           <Pressable
@@ -579,16 +580,7 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   voiceErrorText: { color: theme.danger, fontSize: 11, flex: 1 },
-  voicePreview: {
-    marginBottom: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 12,
-    backgroundColor: theme.bgAlt,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.border,
-  },
-  voicePreviewText: { color: theme.fg, fontSize: 13, lineHeight: 18 },
+  voiceInputText: { color: theme.fg, fontSize: 15, lineHeight: 21 },
   voiceTentative: { color: theme.fgDim, fontStyle: "italic" },
   stopBtn: {
     width: 40,

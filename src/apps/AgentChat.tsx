@@ -2767,15 +2767,6 @@ export default function AgentChat({
                   ))}
                 </div>
               )}
-              {voicePreview.committed || voicePreview.tentative ? (
-                <div className="mb-1.5 max-h-24 overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-950/90 px-3 py-2 text-xs leading-relaxed text-neutral-200">
-                  {voicePreview.committed ? <span>{voicePreview.committed}</span> : null}
-                  {voicePreview.committed && voicePreview.tentative ? " " : null}
-                  {voicePreview.tentative ? (
-                    <span className="italic text-neutral-500">{voicePreview.tentative}</span>
-                  ) : null}
-                </div>
-              ) : null}
               <div className="flex items-end gap-1.5 rounded-2xl border border-neutral-800 bg-neutral-900 p-1.5 shadow-lg transition-colors focus-within:border-neutral-700">
                 <button
                   onClick={() => fileInputRef.current?.click()}
@@ -2823,27 +2814,40 @@ export default function AgentChat({
                           : "model"}
                   </span>
                 </button>
-                <textarea
-                  ref={taRef}
-                  rows={1}
-                  value={input}
-                  onChange={(e) => {
-                    setInput(e.target.value);
-                    setDismissed(false);
-                    setMentionDismissed(false);
-                    setCmdIdx(0);
-                  }}
-                  onKeyDown={handleKeyDown}
-                  onPaste={(e) => {
-                    if (showAttach && e.clipboardData.files.length > 0) {
-                      e.preventDefault();
-                      void addFiles(e.clipboardData.files);
-                    }
-                  }}
-                  placeholder="Ask anything"
-                  disabled={activeBusy}
-                  className="min-h-9 flex-1 resize-none bg-transparent px-1.5 py-2 text-sm text-neutral-100 outline-none placeholder:text-xs placeholder:font-normal placeholder:text-neutral-600 disabled:opacity-50"
-                />
+                {voicePreview.committed || voicePreview.tentative ? (
+                  <div className="flex min-h-9 min-w-0 flex-1 items-start px-1.5 py-2 text-sm leading-normal">
+                    <div className="max-h-32 w-full overflow-y-auto whitespace-pre-wrap break-words text-neutral-100">
+                      {input.trim() ? <span>{input.trimEnd()} </span> : null}
+                      {voicePreview.committed ? <span>{voicePreview.committed}</span> : null}
+                      {voicePreview.committed && voicePreview.tentative ? " " : null}
+                      {voicePreview.tentative ? (
+                        <span className="italic text-neutral-500">{voicePreview.tentative}</span>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <textarea
+                    ref={taRef}
+                    rows={1}
+                    value={input}
+                    onChange={(e) => {
+                      setInput(e.target.value);
+                      setDismissed(false);
+                      setMentionDismissed(false);
+                      setCmdIdx(0);
+                    }}
+                    onKeyDown={handleKeyDown}
+                    onPaste={(e) => {
+                      if (showAttach && e.clipboardData.files.length > 0) {
+                        e.preventDefault();
+                        void addFiles(e.clipboardData.files);
+                      }
+                    }}
+                    placeholder="Ask anything"
+                    disabled={activeBusy}
+                    className="min-h-9 flex-1 resize-none bg-transparent px-1.5 py-2 text-sm text-neutral-100 outline-none placeholder:text-xs placeholder:font-normal placeholder:text-neutral-600 disabled:opacity-50"
+                  />
+                )}
                 {showPlanToggle && (
                   <button
                     type="button"
