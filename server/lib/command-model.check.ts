@@ -1,30 +1,29 @@
 import assert from "node:assert/strict";
 import {
   applyShelpGuard,
-  buildShelpPrompt,
+  buildCommandPrompt,
   fixCommandTypos,
   normalizeSpokenShellCommand,
-  parseShelpAnswer,
+  parseCommandAnswer,
   riskReason,
 } from "./command-model.js";
 
-const prompt = buildShelpPrompt(" list files ");
-assert.match(prompt, /<\|im_start\|>system\nYou are shelp\./);
-assert.match(prompt, /request: list files<\|im_end\|>/);
+const prompt = buildCommandPrompt(" list files ");
+assert.match(prompt, /<\|im_start\|>system\nYou are a GNU\/Linux shell command generator\./);
+assert.match(prompt, /<\|im_start\|>user\nlist files<\|im_end\|>/);
 assert.match(prompt, /<\|im_start\|>assistant\n$/);
 
-const parsed = parseShelpAnswer(
-  "command: lsof -ti tcp:3000 | xargs kill\nsafety: safe\nexplanation: Stops it.\ncommand: other",
+const parsed = parseCommandAnswer(
+  '{"kind":"COMMAND","value":"lsof -ti tcp:3000 | xargs kill"}',
 );
 assert.deepEqual(parsed, {
   command: "lsof -ti tcp:3000 | xargs kill",
   safety: "safe",
-  explanation: "Stops it.",
+  explanation: "",
 });
 
-const v2 = parseShelpAnswer("command: none\nsafety: none\nexplain: Not a command");
-assert.equal(v2.command, "");
-assert.equal(v2.explanation, "Not a command");
+assert.equal(parseCommandAnswer('{"kind":"REFUSE","value":""}').command, "");
+assert.equal(parseCommandAnswer("not json").command, "");
 
 assert.equal(riskReason("ls -la"), null);
 assert.equal(riskReason("rm -rf build"), "deletes files");

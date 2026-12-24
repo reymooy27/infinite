@@ -44,7 +44,7 @@ ENV WHISPER_SERVER_BIN=/app/whisper/whisper-server
 ENV WHISPER_MODEL_PATH=/app/whisper/models/ggml-small-id-q8_0.bin
 ENV WHISPER_EN_MODEL_PATH=/app/whisper/models/ggml-base.en-q5_1.bin
 ENV COMMAND_MODEL_BIN=/app/command-model/llama-server
-ENV COMMAND_MODEL_PATH=/app/whisper/models/shelp-s135.gguf
+ENV COMMAND_MODEL_PATH=/app/whisper/models/ec-1.5b.Q4_K_M.gguf
 
 EXPOSE 7891
 ENTRYPOINT ["/sbin/tini", "--", "/app/server/docker-entrypoint.sh"]

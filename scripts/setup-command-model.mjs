@@ -41,9 +41,9 @@ const LLAMA_URL = `https://github.com/ggml-org/llama.cpp/archive/refs/tags/${LLA
 const LLAMA_SHA256 = "37b7738ab4410424bc0534720c39b9cfd0157f2ee99f971b2428f512c386f895";
 
 const MODEL = {
-  name: "shelp-s135.gguf",
-  url: "https://huggingface.co/Kanai2003/shelp/resolve/main/shelp-s135/shelp-s135.gguf",
-  sha256: "5c6064e9403e569832759614e786bc60aa15f0cc7c2a24fa133fa9e86b973c4a",
+  name: "ec-1.5b.Q4_K_M.gguf",
+  url: "https://huggingface.co/dirac-run/ec-1.5b-gguf/resolve/main/ec-1.5b.Q4_K_M.gguf",
+  sha256: "135c8ec1a7ad6c24ba25971ee01cb3659130676031e45d876bd1822185c9e044",
 };
 
 function run(command, commandArgs, options = {}) {

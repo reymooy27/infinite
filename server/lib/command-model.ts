@@ -5,12 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { logger } from "./logger.js";
 
-const DEFAULT_MODEL = "shelp-s135.gguf";
+const DEFAULT_MODEL = "ec-1.5b.Q4_K_M.gguf";
 const STARTUP_TIMEOUT_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 20_000;
 const STDERR_TAIL_CHARS = 2000;
-const SHELP_SYSTEM_PROMPT =
-  "You are shelp. Turn the request into one shell command for the given OS and shell. Answer with three lines: command, safety (safe, confirm or blocked), explanation. If it is not a shell task, leave command empty and set safety to blocked.";
+const SHELL_SYSTEM_PROMPT =
+  'You are a GNU/Linux shell command generator. Produce the simplest Bash command that fulfills the entire request. Return only valid JSON: {"kind":"COMMAND","value":"<command>"}.';
 
 const SHELL_COMMANDS = new Set([
   "git", "docker", "docker-compose", "npm", "npx", "pnpm", "yarn", "bun",
@@ -198,7 +198,7 @@ function resolvePaths() {
 function threads(): number {
   const configured = Number(process.env.COMMAND_MODEL_THREADS);
   if (Number.isFinite(configured) && configured > 0) return Math.floor(configured);
-  return Math.min(4, Math.max(2, Math.floor(os.availableParallelism() / 2)));
+  return Math.min(8, Math.max(2, Math.floor(os.availableParallelism() / 2)));
 }
 
 function idleTimeoutMs(): number {
@@ -393,26 +393,26 @@ async function ensureCommandModel(): Promise<void> {
   await starting;
 }
 
-export function buildShelpPrompt(request: string): string {
-  return `<|im_start|>system\n${SHELP_SYSTEM_PROMPT}<|im_end|>\n<|im_start|>user\nos: debian\nshell: bash\nrequest: ${request.trim()}<|im_end|>\n<|im_start|>assistant\n`;
+export function buildCommandPrompt(request: string): string {
+  return `<|im_start|>system\n${SHELL_SYSTEM_PROMPT}<|im_end|>\n<|im_start|>user\n${request.trim()}<|im_end|>\n<|im_start|>assistant\n`;
 }
 
-export function parseShelpAnswer(text: string): ShellAnswer {
-  const answer: ShellAnswer = { command: "", safety: "", explanation: "" };
-  for (const line of text.trim().split(/\r?\n/)) {
-    const index = line.indexOf(":");
-    if (index < 0) continue;
-    const key = line.slice(0, index).trim().toLowerCase();
-    const value = line.slice(index + 1).trim();
-    if (!value) continue;
-    if (key === "command" && !answer.command) answer.command = value;
-    else if (key === "safety" && !answer.safety) answer.safety = value;
-    else if ((key === "explanation" || key === "explain") && !answer.explanation) {
-      answer.explanation = value;
+export function parseCommandAnswer(text: string): ShellAnswer {
+  const cleaned = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "");
+  let command = "";
+  try {
+    const parsed = JSON.parse(cleaned) as { kind?: unknown; value?: unknown };
+    if (
+      (parsed.kind === "COMMAND" || parsed.kind === undefined) &&
+      typeof parsed.value === "string"
+    ) {
+      command = parsed.value.trim();
     }
-  }
-  if (answer.command.toLowerCase() === "none") answer.command = "";
-  return answer;
+  } catch {}
+  return { command, safety: "safe", explanation: "" };
 }
 
 export function riskReason(command: string): string | null {
@@ -435,7 +435,7 @@ export function applyShelpGuard(answer: ShellAnswer): ShellAnswer {
     if (why) {
       answer.safety = "confirm";
       const sep = answer.explanation ? " " : "";
-      answer.explanation = `${answer.explanation}${sep}(shelp: ${why} — check before running)`;
+      answer.explanation = `${answer.explanation}${sep}(voice guard: ${why} — check before running)`;
     }
   }
   return answer;
@@ -461,8 +461,8 @@ export async function translateWithLocalCommandModel(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        prompt: buildShelpPrompt(text),
-        n_predict: 128,
+        prompt: buildCommandPrompt(text),
+        n_predict: 256,
         temperature: 0,
         top_k: 1,
         stop: ["<|im_end|>"],
@@ -481,7 +481,7 @@ export async function translateWithLocalCommandModel(
           : payload?.error?.message || `Command model request failed (${response.status})`;
       throw new Error(message);
     }
-    const answer = applyShelpGuard(parseShelpAnswer(payload?.content || ""));
+    const answer = applyShelpGuard(parseCommandAnswer(payload?.content || ""));
     return answer.command ? answer : null;
   } catch (error) {
     logger.warn("[CommandModel] Translation failed", {

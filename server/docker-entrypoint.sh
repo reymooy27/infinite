@@ -6,7 +6,7 @@ set -e
 MODEL_PATH="${WHISPER_MODEL_PATH:-/app/whisper/models/ggml-small-id-q8_0.bin}"
 MODEL_DIR="$(dirname "$MODEL_PATH")"
 ENGLISH_MODEL_PATH="${WHISPER_EN_MODEL_PATH:-/app/whisper/models/ggml-base.en-q5_1.bin}"
-COMMAND_MODEL_PATH="${COMMAND_MODEL_PATH:-/app/whisper/models/shelp-s135.gguf}"
+COMMAND_MODEL_PATH="${COMMAND_MODEL_PATH:-/app/whisper/models/ec-1.5b.Q4_K_M.gguf}"
 COMMAND_MODEL_DIR="$(dirname "$COMMAND_MODEL_PATH")"
 
 download_model() {

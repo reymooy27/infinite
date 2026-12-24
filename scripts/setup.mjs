@@ -18,9 +18,9 @@ const englishModelPath = path.join(modelsDir, englishModelName);
 const modelSize = 264464624;
 const englishModelSize = 59721011;
 const enginePath = path.join(root, ".whisper-build", "bin", "whisper-server");
-const commandModelName = "shelp-s135.gguf";
+const commandModelName = "ec-1.5b.Q4_K_M.gguf";
 const commandModelPath = path.join(modelsDir, commandModelName);
-const commandModelSize = 144810944;
+const commandModelSize = 986047872;
 const commandEnginePath = path.join(root, ".command-build", "bin", "llama-server");
 
 let failed = false;
@@ -137,7 +137,7 @@ async function main() {
       else ok("Whisper models ready");
     }
     if (!commandModelInstalled()) {
-      console.log("      downloading local command model (~138 MiB)...");
+      console.log("      downloading local command model (~940 MiB)...");
       const downloaded = run(
         process.execPath,
         ["scripts/setup-command-model.mjs", "--models-only"],
@@ -227,7 +227,7 @@ async function main() {
       warn(`Whisper English model missing at server/models/${englishModelName} (run \`npm run setup:whisper\`)`);
     }
     if (commandModelInstalled()) {
-      ok(`Local command model installed (${commandModelName}, 138 MiB)`);
+      ok(`Local command model installed (${commandModelName}, 940 MiB)`);
     } else {
       warn(
         `Local command model missing at server/models/${commandModelName} (run \`npm run setup:command\` or start Docker once)`,

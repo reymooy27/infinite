@@ -489,9 +489,9 @@ export default function SettingsPanel({
           Voice-to-Command
         </h3>
         <p className="mt-1 text-[11px] leading-4.5 text-neutral-400">
-          The local shelp model translates voice into Linux commands. Optional
-          9router API fallback is used when the local model is unavailable; get
-          a key from{" "}
+          The local 1.5B command model translates voice into Linux commands.
+          Optional 9router API fallback is used when the local model is
+          unavailable; get a key from{" "}
           <a
             href="https://9router.dev"
             target="_blank"
