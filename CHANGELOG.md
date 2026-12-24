@@ -1,5 +1,53 @@
 # Changelog
 
+## [1.30.0](https://github.com/reymooy27/infinite/compare/infinite-v1.29.0...infinite-v1.30.0) (2026-12-24)
+
+
+### Features
+
+* **git:** auto-refresh and open PR list ([d863973](https://github.com/reymooy27/infinite/commit/d86397317272fcb43242c575818d228521ed635f))
+* **settings:** terminal background color ([71736d3](https://github.com/reymooy27/infinite/commit/71736d39dd1a9a485382fc6c342d947f78063c65))
+* **terminal:** add custom quickbar shortcuts ([47902ca](https://github.com/reymooy27/infinite/commit/47902cac9fda2831b56ae7febe66f6a247a8cd71))
+* **terminal:** wire voice-to-command translation ([db34d61](https://github.com/reymooy27/infinite/commit/db34d61f6d6e1af0f9a96376388db517df5809e8))
+* **voice:** add local voice-to-command model ([686f083](https://github.com/reymooy27/infinite/commit/686f083bc154af494df8c38617b1553f52050b99))
+* **voice:** swap to 1.5B command model ([88025db](https://github.com/reymooy27/infinite/commit/88025db65b9725ac86f188d9379ddd86b99441f7))
+
+
+### Bug Fixes
+
+* **chat:** restore scroll when closing changes ([5ce9caf](https://github.com/reymooy27/infinite/commit/5ce9cafa6a2ad7965f4277dfb5c33fb963364fbe))
+* **git:** always show branch merge button ([3d8b8af](https://github.com/reymooy27/infinite/commit/3d8b8afc10b176f0c98ba1729bde36797c096170))
+* **settings:** move push notifications to main settings ([fa008e9](https://github.com/reymooy27/infinite/commit/fa008e9082e7e09d93d29ad196d39f18a071d6f8))
+* **settings:** remove duplicate usage source ([b49842b](https://github.com/reymooy27/infinite/commit/b49842b302b97913f43e812367dacf7eec3e22a8))
+* **terminal:** remove fullscreen on click ([4e3b113](https://github.com/reymooy27/infinite/commit/4e3b113dcda5f88ed1ef95b989d64299f401fc5a))
+* **terminal:** remove mobile image upload shortcut ([ce22915](https://github.com/reymooy27/infinite/commit/ce22915485ae63f1f6bea3581c6f66395a077ac0))
+* **terminal:** remove mobile page buttons and scrollbar ([7d06715](https://github.com/reymooy27/infinite/commit/7d06715632766b011af799436cc9ff51bc3a26ad))
+* **terminal:** remove quickbar right margin ([8e56514](https://github.com/reymooy27/infinite/commit/8e565148f7f9f791ee7666141d7e10525189bcc6))
+* **terminal:** use full width without scrollbar gutter ([841065e](https://github.com/reymooy27/infinite/commit/841065e314ffd3ec4f3d7958de3656cd1d10fcaf))
+* **transfer:** make folder lists taller ([56d2ada](https://github.com/reymooy27/infinite/commit/56d2ada697e6c1259b3d585d4aa492640d98361f))
+* **ui:** center settings and tool modals ([84ef6ad](https://github.com/reymooy27/infinite/commit/84ef6adb02c4e7b0ccfa71bef57316e042affaca))
+* **ui:** match chat copy button text size ([b0664fa](https://github.com/reymooy27/infinite/commit/b0664fa252672e28190222e183930d72e826ce18))
+* **ui:** move refresh into terminal header ([9b21e45](https://github.com/reymooy27/infinite/commit/9b21e4526e5ee8c13eac17daa89360d49bdc084b))
+* **ui:** move terminal controls into panel ([29faa70](https://github.com/reymooy27/infinite/commit/29faa709cceac29b23016c869e26a6539187d32b))
+* **ui:** remove menu page and restore settings back ([625e066](https://github.com/reymooy27/infinite/commit/625e066063123c3863e5e14c224fe0fc007090c8))
+* **ui:** show chat copy button at bottom ([7f23be3](https://github.com/reymooy27/infinite/commit/7f23be3020903144aa6efc857d1bfbae8131a62f))
+* **ui:** show chat copy button at bottom ([e5f690f](https://github.com/reymooy27/infinite/commit/e5f690f88e272bbea37c3e23bd4bbb2548f1e59b))
+* **voice:** improve terminal command accuracy ([48dda57](https://github.com/reymooy27/infinite/commit/48dda577e674aaa7202369f7504d09f8f3beec45))
+* **voice:** preview command before running ([292442d](https://github.com/reymooy27/infinite/commit/292442d869421509d9510831cd9405d48a000e91))
+* **voice:** show translated command in overlay ([b3d7996](https://github.com/reymooy27/infinite/commit/b3d79961ff71628a5e17e7d72590064aae77bf4b))
+* **voice:** transcribe terminal voice in English ([9dcaa23](https://github.com/reymooy27/infinite/commit/9dcaa238beae4edf89126986dc53177af4ca4b7a))
+
+
+### Performance Improvements
+
+* **docker:** cache llama build independently ([8a0366f](https://github.com/reymooy27/infinite/commit/8a0366fff71eaccbdad312e0f87fd627a7a41410))
+* **ui:** drop modal backdrop blur ([307b354](https://github.com/reymooy27/infinite/commit/307b354ee16d30ec0c819f73b89a062acae5f20f))
+
+
+### Reverts
+
+* **voice:** remove terminal voice command ([5e8a63a](https://github.com/reymooy27/infinite/commit/5e8a63acda4a4b30e4a09dc19e10bb052c2d2891))
+
 ## [1.29.0](https://github.com/reymooy27/infinite/compare/infinite-v1.28.0...infinite-v1.29.0) (2026-12-24)
 
 
