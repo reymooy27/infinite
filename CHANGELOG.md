@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.29.0](https://github.com/reymooy27/infinite/compare/infinite-v1.28.0...infinite-v1.29.0) (2026-12-24)
+
+
+### Features
+
+* **setup:** add setup and doctor commands ([d0da0a3](https://github.com/reymooy27/infinite/commit/d0da0a3d82b1a55e9da39c334f32ffcb13c824b3))
+* **tasks:** support worktrees on SSH hosts ([e2fb9b1](https://github.com/reymooy27/infinite/commit/e2fb9b18ee1881416e1200fa2437092a61b6baa1))
+* **tasks:** support worktrees on SSH hosts ([98ded2c](https://github.com/reymooy27/infinite/commit/98ded2c74cd2cea3db6d50129da1ed0f554902b7))
+* **voice:** add desktop voice shortcut ([85966d0](https://github.com/reymooy27/infinite/commit/85966d0cbbe5dc40e15c657142e407ce79e525d1))
+* **voice:** inline voice input without modal ([ff57706](https://github.com/reymooy27/infinite/commit/ff5770610f647aada0ff98f71920d0a345502854))
+* **voice:** send button stops and submits voice ([b490c10](https://github.com/reymooy27/infinite/commit/b490c108230d6aee7cb6a4974e7feea92892b286))
+* **voice:** show partial transcript inside input ([08d427e](https://github.com/reymooy27/infinite/commit/08d427ea18afb5de83e5daec6b0273af65b22ad5))
+* **voice:** stream partial transcript with overlap ([eb20c41](https://github.com/reymooy27/infinite/commit/eb20c419583c17a2b11d32e8ecefdc44eb697dcc))
+* **voice:** use Indonesian whisper model ([b013428](https://github.com/reymooy27/infinite/commit/b0134280d34ba22f56c67448689a80603a502905))
+* **voice:** use Indonesian whisper model ([25f25c4](https://github.com/reymooy27/infinite/commit/25f25c4884a968bb0e1df547a7ce5ab071cb79a5))
+* **voice:** use keyboard coding dictionary ([87ef48e](https://github.com/reymooy27/infinite/commit/87ef48e60ebffd2396238e3b17cd179a0e442301))
+
+
+### Bug Fixes
+
+* **tasks:** allocate remote port on SSH host ([4ce157c](https://github.com/reymooy27/infinite/commit/4ce157cd4141bb970caeb42d816e4526d0ec4a4d))
+* **voice:** download model at start, gate voice UI ([c9377f3](https://github.com/reymooy27/infinite/commit/c9377f37845e9014d4d36a6632421cea2f7c52b1))
+* **voice:** preserve first word and speed mic start ([81fe24f](https://github.com/reymooy27/infinite/commit/81fe24ff2e45cc0e6c188bb0afdbda31ab87bbfe))
+* **voice:** stop dropping speech, trim silence ([e5341f6](https://github.com/reymooy27/infinite/commit/e5341f6673b69b2b16b18f5adc673cee74294718))
+
+
+### Performance Improvements
+
+* **voice:** stop reloading model per segment ([accb172](https://github.com/reymooy27/infinite/commit/accb172bfb78ff3f1d0bd6e07e1804d1fc86a996))
+
 ## [1.28.0](https://github.com/reymooy27/infinite/compare/infinite-v1.27.0...infinite-v1.28.0) (2026-12-23)
 
 
