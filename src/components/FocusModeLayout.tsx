@@ -545,138 +545,6 @@ export default function FocusModeLayout({
             })}
           </div>
           <div className="order-2 flex-1" />
-          {terminalPaneOpen && (
-            <>
-          <div className="relative min-w-0">
-            <button
-              ref={tabToggleBtnRef}
-              onClick={() => setTabPanelOpen((p) => !p)}
-              className={`min-w-0 flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors cursor-pointer border sm:px-2.5 ${
-                tabPanelOpen
-                  ? "bg-neutral-800 text-white border-neutral-700"
-                  : "text-neutral-300 border-neutral-800 hover:bg-neutral-800 hover:text-white"
-              }`}
-            >
-              <span className="w-20 min-w-0 truncate sm:w-32">
-                {tabs.find((t) => t.id === activeTabId)?.title ??
-                  tabs.find((t) => t.id === activeTabId)?.label ??
-                  "Tab"}
-              </span>
-              <ChevronDown
-                size={11}
-                className={`shrink-0 transition-transform ${tabPanelOpen ? "rotate-180" : ""}`}
-              />
-            </button>
-            {tabPanelOpen && (
-              <div
-                ref={tabPanelRef}
-                className="absolute top-full left-0 mt-1 z-[10000] w-64 bg-neutral-900 border border-neutral-700 rounded-xl shadow-2xl overflow-y-auto"
-                style={{ maxHeight: "min(480px, calc(100vh - 60px))" }}
-              >
-                <div className="px-2 py-1.5 flex flex-col gap-0.5">
-                  {sshWindows.map((win) => {
-                    const isSelected = win.id === activeWindow?.id;
-                    return (
-                      <div
-                        key={win.id}
-                        onClick={() => {
-                          setFocusModeWindowId(win.id);
-                          setWorkspacePanel("terminal");
-                          setTabPanelOpen(false);
-                        }}
-                        className={`flex items-center justify-between px-3 py-1.5 rounded text-xs cursor-pointer transition-colors group ${
-                          isSelected
-                            ? "bg-neutral-800 text-white"
-                            : "text-neutral-400 hover:bg-neutral-800 hover:text-white"
-                        }`}
-                      >
-                        <span className="truncate">
-                          {getWindowLabel(win.id)}
-                        </span>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[10px] uppercase tracking-[0.18em] text-neutral-500">
-                            Win
-                          </span>
-                          <span
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleCloseWindow(win.id);
-                              setTabPanelOpen(false);
-                            }}
-                            className="text-neutral-600 hover:text-red-400 transition-colors sm:opacity-0 sm:group-hover:opacity-100"
-                          >
-                            ×
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {sshWindows.length > 0 && tabs.length > 0 && (
-                    <div className="border-t border-neutral-800 mt-0.5 pt-2" />
-                  )}
-                  {tabs.map((tab) => (
-                    <div
-                      key={tab.id}
-                      onClick={() => {
-                        if (activeWindow)
-                          setActiveTerminalTab(activeWindow.id, tab.id);
-                        setWorkspacePanel("terminal");
-                        setTabPanelOpen(false);
-                      }}
-                      className={`flex items-center justify-between px-3 py-1.5 rounded text-xs cursor-pointer transition-colors group ${
-                        tab.id === activeTabId
-                          ? "bg-neutral-800 text-white"
-                          : "text-neutral-400 hover:bg-neutral-800 hover:text-white"
-                      }`}
-                    >
-                      <span className="truncate">
-                        {tab.title ?? tab.label}
-                      </span>
-                      {tabs.length > 1 && (
-                        <span
-                          onClick={(e) => {
-                            handleCloseTab(e, tab.id);
-                            setTabPanelOpen(false);
-                          }}
-                          title="Close tab (Ctrl+Shift+Q)"
-                          className="ml-2 shrink-0 text-neutral-600 hover:text-white transition-colors sm:opacity-0 sm:group-hover:opacity-100"
-                        >
-                          ×
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                  <div className="flex flex-col gap-1 border-t border-neutral-800 mt-0.5 pt-2">
-                    <div
-                      onClick={() => {
-                        handleAddTab();
-                        setTabPanelOpen(false);
-                      }}
-                      className="flex items-center gap-2 px-3 py-1.5 rounded text-xs cursor-pointer transition-colors text-neutral-500 hover:bg-neutral-800 hover:text-white"
-                    >
-                      <Plus size={12} />
-                      <span>New tab</span>
-                      <span className="ml-auto text-[10px] text-neutral-600">⇧⌃↵</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-          <TerminalPrevButton
-            onClick={handlePrevWindow}
-            disabled={!prevTerminal}
-            iconOnly
-            className="px-2 py-1 rounded text-xs transition-colors cursor-pointer border text-neutral-300 border-neutral-800 hover:bg-neutral-800 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center sm:px-2.5"
-          />
-          <TerminalNextButton
-            onClick={handleNextWindow}
-            disabled={!nextTerminal}
-            iconOnly
-            className="px-2 py-1 rounded text-xs transition-colors cursor-pointer border text-neutral-300 border-neutral-800 hover:bg-neutral-800 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center sm:px-2.5"
-          />
-            </>
-          )}
         </div>
       )}
 
@@ -761,12 +629,144 @@ export default function FocusModeLayout({
                 : "hidden"
             }
           >
+            {terminalPaneOpen && (
+              <div className="flex shrink-0 items-center gap-1 border-b border-neutral-800 bg-neutral-950 px-2 py-1">
+                <div className="relative min-w-0">
+                  <button
+                    ref={tabToggleBtnRef}
+                    onClick={() => setTabPanelOpen((p) => !p)}
+                    className={`min-w-0 flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors cursor-pointer border sm:px-2.5 ${
+                      tabPanelOpen
+                        ? "bg-neutral-800 text-white border-neutral-700"
+                        : "text-neutral-300 border-neutral-800 hover:bg-neutral-800 hover:text-white"
+                    }`}
+                  >
+                    <span className="w-20 min-w-0 truncate sm:w-32">
+                      {tabs.find((t) => t.id === activeTabId)?.title ??
+                        tabs.find((t) => t.id === activeTabId)?.label ??
+                        "Tab"}
+                    </span>
+                    <ChevronDown
+                      size={11}
+                      className={`shrink-0 transition-transform ${tabPanelOpen ? "rotate-180" : ""}`}
+                    />
+                  </button>
+                  {tabPanelOpen && (
+                    <div
+                      ref={tabPanelRef}
+                      className="absolute top-full left-0 mt-1 z-[10000] w-64 bg-neutral-900 border border-neutral-700 rounded-xl shadow-2xl overflow-y-auto"
+                      style={{ maxHeight: "min(480px, calc(100vh - 60px))" }}
+                    >
+                      <div className="px-2 py-1.5 flex flex-col gap-0.5">
+                        {sshWindows.map((win) => {
+                          const isSelected = win.id === activeWindow?.id;
+                          return (
+                            <div
+                              key={win.id}
+                              onClick={() => {
+                                setFocusModeWindowId(win.id);
+                                setWorkspacePanel("terminal");
+                                setTabPanelOpen(false);
+                              }}
+                              className={`flex items-center justify-between px-3 py-1.5 rounded text-xs cursor-pointer transition-colors group ${
+                                isSelected
+                                  ? "bg-neutral-800 text-white"
+                                  : "text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                              }`}
+                            >
+                              <span className="truncate">
+                                {getWindowLabel(win.id)}
+                              </span>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="text-[10px] uppercase tracking-[0.18em] text-neutral-500">
+                                  Win
+                                </span>
+                                <span
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleCloseWindow(win.id);
+                                    setTabPanelOpen(false);
+                                  }}
+                                  className="text-neutral-600 hover:text-red-400 transition-colors sm:opacity-0 sm:group-hover:opacity-100"
+                                >
+                                  ×
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {sshWindows.length > 0 && tabs.length > 0 && (
+                          <div className="border-t border-neutral-800 mt-0.5 pt-2" />
+                        )}
+                        {tabs.map((tab) => (
+                          <div
+                            key={tab.id}
+                            onClick={() => {
+                              if (activeWindow)
+                                setActiveTerminalTab(activeWindow.id, tab.id);
+                              setWorkspacePanel("terminal");
+                              setTabPanelOpen(false);
+                            }}
+                            className={`flex items-center justify-between px-3 py-1.5 rounded text-xs cursor-pointer transition-colors group ${
+                              tab.id === activeTabId
+                                ? "bg-neutral-800 text-white"
+                                : "text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                            }`}
+                          >
+                            <span className="truncate">
+                              {tab.title ?? tab.label}
+                            </span>
+                            {tabs.length > 1 && (
+                              <span
+                                onClick={(e) => {
+                                  handleCloseTab(e, tab.id);
+                                  setTabPanelOpen(false);
+                                }}
+                                title="Close tab (Ctrl+Shift+Q)"
+                                className="ml-2 shrink-0 text-neutral-600 hover:text-white transition-colors sm:opacity-0 sm:group-hover:opacity-100"
+                              >
+                                ×
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                        <div className="flex flex-col gap-1 border-t border-neutral-800 mt-0.5 pt-2">
+                          <div
+                            onClick={() => {
+                              handleAddTab();
+                              setTabPanelOpen(false);
+                            }}
+                            className="flex items-center gap-2 px-3 py-1.5 rounded text-xs cursor-pointer transition-colors text-neutral-500 hover:bg-neutral-800 hover:text-white"
+                          >
+                            <Plus size={12} />
+                            <span>New tab</span>
+                            <span className="ml-auto text-[10px] text-neutral-600">⇧⌃↵</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <TerminalPrevButton
+                  onClick={handlePrevWindow}
+                  disabled={!prevTerminal}
+                  iconOnly
+                  className="px-2 py-1 rounded text-xs transition-colors cursor-pointer border text-neutral-300 border-neutral-800 hover:bg-neutral-800 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center sm:px-2.5"
+                />
+                <TerminalNextButton
+                  onClick={handleNextWindow}
+                  disabled={!nextTerminal}
+                  iconOnly
+                  className="px-2 py-1 rounded text-xs transition-colors cursor-pointer border text-neutral-300 border-neutral-800 hover:bg-neutral-800 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center sm:px-2.5"
+                />
+              </div>
+            )}
             {activeWindow && (
               <div
                 ref={paneAreaRef}
                 className={
                   workspacePanel === "terminal"
-                    ? "relative flex h-full min-h-0 flex-col"
+                    ? "relative flex min-h-0 flex-1 flex-col"
                     : "hidden"
                 }
                 onTouchStart={handleSwipeStart}
