@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text } from "@/components/Text";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Screen } from "@/components/Screen";
@@ -111,11 +111,6 @@ export default function TerminalScreen() {
     paneRefs.current[activeId]?.write(data);
   };
 
-  const sendTmux = (key: string) => {
-    send("\x02");
-    setTimeout(() => send(key), 80);
-  };
-
   const closeTab = (id: string) => {
     if (tabs.length <= 1) return;
     paneRefs.current[id]?.cleanup();
@@ -206,29 +201,20 @@ export default function TerminalScreen() {
             style={styles.keyBarScroll}
             contentContainerStyle={styles.keyBar}
           >
-            {quickBarSlots.map((k, i) => {
-              const prev = quickBarSlots[i - 1];
-              const divider = k.isTmux && !prev?.isTmux;
-              return (
-                <Fragment key={`${k.label}-${k.isTmux ? "tmux" : "key"}`}>
-                  {divider ? <View style={styles.keyDivider} /> : null}
-                  <Pressable
-                    onPress={() => (k.isTmux ? sendTmux(k.data) : send(k.data))}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      k.isTmux ? `tmux ${k.label}` : `Send ${k.label}`
-                    }
-                    style={({ pressed }) => [
-                      styles.key,
-                      k.isTmux && styles.keyTmux,
-                      pressed && styles.keyPressed,
-                    ]}
-                  >
-                    <Text style={styles.keyText}>{k.label}</Text>
-                  </Pressable>
-                </Fragment>
-              );
-            })}
+            {quickBarSlots.map((k, i) => (
+              <Pressable
+                key={`${k.label}-${i}`}
+                onPress={() => send(k.data)}
+                accessibilityRole="button"
+                accessibilityLabel={`Send ${k.label}`}
+                style={({ pressed }) => [
+                  styles.key,
+                  pressed && styles.keyPressed,
+                ]}
+              >
+                <Text style={styles.keyText}>{k.label}</Text>
+              </Pressable>
+            ))}
           </ScrollView>
         ) : null}
       </View>
@@ -290,15 +276,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  keyTmux: { borderColor: theme.accent },
   keyPressed: { opacity: 0.6 },
   keyText: { color: theme.fg, fontSize: 12, fontFamily: theme.mono },
-  keyDivider: {
-    width: StyleSheet.hairlineWidth,
-    height: 22,
-    backgroundColor: theme.border,
-    marginHorizontal: 2,
-  },
   panes: { flex: 1, position: "relative" },
   hidden: { display: "none" },
   empty: { flex: 1, alignItems: "center", justifyContent: "center" },

@@ -3,12 +3,12 @@ import { useEffect, useState } from "react";
 import {
   useSettingsStore,
   AVAILABLE_SHORTCUTS,
-  AVAILABLE_TMUX_SHORTCUTS,
+  decodeShortcutInput,
 } from "@/stores/useSettingsStore";
 import { useSSHStore } from "@/stores/useSSHStore";
 import FileTransferPanel from "@/components/FileTransferPanel";
 import { enablePush, disablePush, isPushEnabled } from "@/lib/push";
-import { DEFAULT_ROUTER_USAGE_BASE_URL, normalizeRouterUsageBaseUrl } from "@/lib/routerUsage";
+import { DEFAULT_ROUTER_USAGE_BASE_URL } from "@/lib/routerUsage";
 import type { TransferRequest } from "@/stores/useFileTransferStore";
 
 interface SettingsPanelProps {
@@ -78,20 +78,30 @@ export default function SettingsPanel({
   const setTerminalFontSize = useSettingsStore((s) => s.setTerminalFontSize);
   const chatFontSize = useSettingsStore((s) => s.chatFontSize);
   const setChatFontSize = useSettingsStore((s) => s.setChatFontSize);
-  const bgColor = useSettingsStore((s) => s.bgColor);
-  const setBgColor = useSettingsStore((s) => s.setBgColor);
+  const terminalBg = useSettingsStore((s) => s.terminalBg);
+  const setTerminalBg = useSettingsStore((s) => s.setTerminalBg);
   const quickBarSlots = useSettingsStore((s) => s.quickBarSlots);
   const setQuickBarSlots = useSettingsStore((s) => s.setQuickBarSlots);
   const routerUsageBaseUrl = useSettingsStore((s) => s.routerUsageBaseUrl);
   const setRouterUsageBaseUrl = useSettingsStore((s) => s.setRouterUsageBaseUrl);
-  const ninerouterApiKey = useSettingsStore((s) => s.ninerouterApiKey);
-  const setNinerouterApiKey = useSettingsStore((s) => s.setNinerouterApiKey);
-  const ninerouterModel = useSettingsStore((s) => s.ninerouterModel);
-  const setNinerouterModel = useSettingsStore((s) => s.setNinerouterModel);
 
   // Push state lives in the browser (permission + SW subscription), not the store.
   const [pushOn, setPushOn] = useState(false);
   const [pushError, setPushError] = useState("");
+  const [customLabel, setCustomLabel] = useState("");
+  const [customData, setCustomData] = useState("");
+  const customSlots = quickBarSlots
+    .map((slot, index) => ({ slot, index }))
+    .filter(({ slot }) => slot.custom);
+
+  const addCustomSlot = () => {
+    const label = customLabel.trim();
+    const data = decodeShortcutInput(customData);
+    if (!label || !data) return;
+    setQuickBarSlots([...quickBarSlots, { label, data, custom: true }]);
+    setCustomLabel("");
+    setCustomData("");
+  };
   useEffect(() => {
     void isPushEnabled().then(setPushOn);
   }, []);
@@ -222,6 +232,20 @@ export default function SettingsPanel({
           </button>
         ))}
 
+        <div>
+          <ToggleRow
+            title="Push notifications"
+            description="Get an OS notification when Claude Code finishes, even with this tab closed. Needs HTTPS or localhost."
+            checked={pushOn}
+            onChange={(v) => void togglePush(v)}
+          />
+          {pushError && (
+            <p role="alert" className="mt-1 px-3 text-[11px] text-red-400">
+              {pushError}
+            </p>
+          )}
+        </div>
+
         <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 px-3 py-2.5">
           <div className="text-[13px] font-medium text-neutral-100">
             9router usage endpoint
@@ -252,37 +276,6 @@ export default function SettingsPanel({
 
   return (
     <div className="space-y-2.5 p-2.5 overflow-y-auto max-h-full">
-      <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 p-3">
-        <h3 className="text-[13px] font-medium text-neutral-100">
-          9router usage source
-        </h3>
-        <p className="mt-1 text-[11px] leading-4.5 text-neutral-400">
-          Infinite server fetches usage from this 9router base URL.
-        </p>
-        <div className="mt-3 flex gap-2">
-          <input
-            value={routerUsageBaseUrl}
-            onChange={(e) => setRouterUsageBaseUrl(e.target.value)}
-            placeholder={DEFAULT_ROUTER_USAGE_BASE_URL}
-            className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-[12px] text-neutral-100 outline-none transition-colors placeholder:text-neutral-500 focus:border-blue-500"
-          />
-          <button
-            onClick={() =>
-              setRouterUsageBaseUrl(DEFAULT_ROUTER_USAGE_BASE_URL)
-            }
-            className="shrink-0 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-[12px] text-neutral-300 transition-colors cursor-pointer hover:border-neutral-600 hover:text-neutral-100"
-          >
-            Default
-          </button>
-        </div>
-        <p className="mt-2 text-[10px] text-neutral-500">
-          Normalized: {normalizeRouterUsageBaseUrl(routerUsageBaseUrl)}
-        </p>
-        <p className="mt-1 text-[10px] text-neutral-500">
-          Must be reachable from Infinite runtime. Local default uses port 20128.
-        </p>
-      </div>
-
       <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 p-3">
         <h3 className="text-[13px] font-medium text-neutral-100">Terminal font size</h3>
         <p className="mt-1 text-[11px] leading-4.5 text-neutral-400">
@@ -341,27 +334,27 @@ export default function SettingsPanel({
 
       <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 p-3">
         <h3 className="text-[13px] font-medium text-neutral-100">
-          Background color
+          Terminal background color
         </h3>
         <p className="mt-1 text-[11px] leading-4.5 text-neutral-400">
-          Choose the app background color.
+          Choose the terminal background color.
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
           {[
-            "#171717",
-            "#1a1a1a",
             "#0a0a0a",
+            "#000000",
+            "#101418",
+            "#1a1024",
+            "#0f1a12",
+            "#1a0f0f",
             "#1e1e2e",
-            "#1a1a2e",
             "#0d1117",
-            "#0f1923",
-            "#2d1b2e",
           ].map((c) => (
             <button
               key={c}
-              onClick={() => setBgColor(c)}
+              onClick={() => setTerminalBg(c)}
               className={`h-7 w-7 rounded-full border-2 transition-all cursor-pointer ${
-                bgColor === c
+                terminalBg === c
                   ? "scale-110 border-white"
                   : "border-transparent hover:scale-110"
               }`}
@@ -372,8 +365,8 @@ export default function SettingsPanel({
           <label className="relative flex h-7 w-7 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-neutral-600 hover:border-neutral-400">
             <input
               type="color"
-              value={bgColor}
-              onChange={(e) => setBgColor(e.target.value)}
+              value={terminalBg}
+              onChange={(e) => setTerminalBg(e.target.value)}
               className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
             />
             <span className="pointer-events-none text-xs leading-none text-neutral-500">
@@ -395,37 +388,27 @@ export default function SettingsPanel({
         checked={autoTmux}
         onChange={setAutoTmux}
       />
-      <div>
-        <ToggleRow
-          title="Push notifications"
-          description="Get an OS notification when Claude Code finishes, even with this tab closed. Needs HTTPS or localhost."
-          checked={pushOn}
-          onChange={(v) => void togglePush(v)}
-        />
-        {pushError && (
-          <p role="alert" className="mt-1 px-3 text-[11px] text-red-400">
-            {pushError}
-          </p>
-        )}
-      </div>
       <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 p-3">
         <h3 className="text-[13px] font-medium text-neutral-100">
           Quick bar buttons
         </h3>
         <p className="mt-1 text-[11px] leading-4.5 text-neutral-400">
-          Choose which shortcuts appear in mobile quick bar. Terminal shortcuts
-          shown at top, tmux shortcuts below.
+          Choose which terminal shortcuts appear in the quick bar.
         </p>
         <div className="mt-2 flex flex-wrap gap-1">
           {AVAILABLE_SHORTCUTS.map((s) => {
-            const active = quickBarSlots.some((q) => q.data === s.data);
+            const active = quickBarSlots.some(
+              (q) => !q.custom && q.data === s.data,
+            );
             return (
               <button
                 key={s.label}
                 onClick={() => {
                   if (active) {
                     setQuickBarSlots(
-                      quickBarSlots.filter((q) => q.data !== s.data),
+                      quickBarSlots.filter(
+                        (q) => q.custom || q.data !== s.data,
+                      ),
                     );
                   } else {
                     setQuickBarSlots([...quickBarSlots, s]);
@@ -442,77 +425,59 @@ export default function SettingsPanel({
             );
           })}
         </div>
-        <div className="mt-1.5 flex flex-wrap gap-1 border-t border-neutral-700 pt-1.5">
-          {AVAILABLE_TMUX_SHORTCUTS.map((s) => {
-            const active = quickBarSlots.some((q) => q.data === s.data);
-            return (
-              <button
-                key={s.label}
-                onClick={() => {
-                  if (active) {
+        <div className="mt-3 border-t border-neutral-700 pt-2">
+          <h4 className="text-[12px] font-medium text-neutral-200">
+            Custom shortcuts
+          </h4>
+          <p className="mt-0.5 text-[10px] text-neutral-500">
+            Add your own. Use \r for Enter, \t for Tab, \x03 for Ctrl+C.
+          </p>
+          <div className="mt-2 flex flex-col gap-1.5 sm:flex-row">
+            <input
+              value={customLabel}
+              onChange={(e) => setCustomLabel(e.target.value)}
+              placeholder="Label"
+              className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-[12px] text-neutral-100 outline-none placeholder:text-neutral-500 focus:border-blue-500"
+            />
+            <input
+              value={customData}
+              onChange={(e) => setCustomData(e.target.value)}
+              placeholder={"Text or keys (e.g. git status\\r)"}
+              className="min-w-0 flex-[2] rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 font-mono text-[12px] text-neutral-100 outline-none placeholder:text-neutral-500 focus:border-blue-500"
+            />
+            <button
+              type="button"
+              onClick={addCustomSlot}
+              disabled={!customLabel.trim() || !customData}
+              className="shrink-0 rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] text-white transition-colors hover:bg-blue-500 disabled:opacity-40 cursor-pointer"
+            >
+              Add
+            </button>
+          </div>
+          {customSlots.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1">
+              {customSlots.map(({ slot, index }) => (
+                <button
+                  key={`${slot.label}-${index}`}
+                  type="button"
+                  onClick={() =>
                     setQuickBarSlots(
-                      quickBarSlots.filter((q) => q.data !== s.data),
-                    );
-                  } else {
-                    setQuickBarSlots([...quickBarSlots, s]);
+                      quickBarSlots.filter((_, i) => i !== index),
+                    )
                   }
-                }}
-                className={`rounded px-2 py-1 font-mono text-[11px] transition-colors cursor-pointer ${
-                  active
-                    ? "bg-blue-600 text-white"
-                    : "bg-neutral-700 text-neutral-400 hover:text-neutral-200"
-                }`}
-              >
-                {s.label}
-              </button>
-            );
-          })}
+                  title="Remove custom shortcut"
+                  className="inline-flex items-center gap-1 rounded bg-neutral-700 px-2 py-1 font-mono text-[11px] text-neutral-200 transition-colors hover:bg-neutral-600 cursor-pointer"
+                >
+                  {slot.label}
+                  <span className="text-neutral-400">×</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <p className="mt-1.5 text-[10px] text-neutral-500">
           {quickBarSlots.length} selected
         </p>
-      </div>
-
-      <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 p-3">
-        <h3 className="text-[13px] font-medium text-neutral-100">
-          9router AI (Voice-to-Command)
-        </h3>
-        <p className="mt-1 text-[11px] leading-4.5 text-neutral-400">
-          AI translation for voice input to Linux commands. Get your API key from{" "}
-          <a
-            href="https://9router.dev"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-400 hover:text-blue-300 underline"
-          >
-            9router.dev
-          </a>
-          .
-        </p>
-        <div className="mt-3 space-y-2">
-          <div>
-            <label className="text-[11px] text-neutral-400">API Key</label>
-            <input
-              type="password"
-              value={ninerouterApiKey}
-              onChange={(e) => setNinerouterApiKey(e.target.value)}
-              placeholder="sk-..."
-              className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-[12px] text-neutral-100 outline-none transition-colors placeholder:text-neutral-500 focus:border-blue-500 font-mono"
-            />
-          </div>
-          <div>
-            <label className="text-[11px] text-neutral-400">Model</label>
-            <input
-              value={ninerouterModel}
-              onChange={(e) => setNinerouterModel(e.target.value)}
-              placeholder="gpt-4o-mini"
-              className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-[12px] text-neutral-100 outline-none transition-colors placeholder:text-neutral-500 focus:border-blue-500 font-mono"
-            />
-          </div>
-          <p className="text-[10px] text-neutral-500">
-            Without API key, voice translation uses rule-based fallback only.
-          </p>
-        </div>
       </div>
     </div>
   );

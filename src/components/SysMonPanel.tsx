@@ -22,14 +22,19 @@ export default function SysMonPanel() {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[10050] flex justify-end">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="System Monitor"
+      className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/70 p-3 md:p-6"
+    >
       <button
         type="button"
         aria-label="Close System Monitor panel"
-        className="absolute inset-0 bg-black/55 backdrop-blur-sm"
+        className="absolute inset-0"
         onClick={closePanel}
       />
-      <aside className="relative z-[10051] h-full w-full max-w-[42rem] border-l border-neutral-800 bg-neutral-950 shadow-2xl">
+      <aside className="relative flex h-full max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-950 shadow-2xl">
         <SysMonitor
           connectionId={connectionId ?? undefined}
           onClose={closePanel}

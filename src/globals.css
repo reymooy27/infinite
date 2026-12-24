@@ -103,6 +103,10 @@ body {
   width: 100% !important;
 }
 
+.xterm .xterm-scrollable-element > .scrollbar {
+  display: none !important;
+}
+
 .xterm .xterm-screen {
   width: 100% !important;
 }
