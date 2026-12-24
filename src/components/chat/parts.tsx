@@ -719,7 +719,7 @@ export const MessageRow = memo(function MessageRow({
                 setTimeout(() => setCopied(false), 1200);
               })}
               title="Copy message"
-              className="flex items-center gap-1 rounded-md px-1 py-0.5 normal-case tracking-normal text-neutral-500 transition-colors hover:text-neutral-200 cursor-pointer"
+              className="flex items-center gap-1 rounded-md px-1 py-0.5 text-[10px] normal-case tracking-normal text-neutral-500 transition-colors hover:text-neutral-200 cursor-pointer"
             >
               {copied ? <Check size={11} /> : <Copy size={11} />}
               {copied ? "Copied" : "Copy"}
