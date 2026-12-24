@@ -5,7 +5,17 @@ import { DEFAULT_ROUTER_USAGE_BASE_URL } from "@/lib/routerUsage";
 export interface QuickBarSlot {
   label: string;
   data: string;
-  isTmux?: boolean;
+  custom?: boolean;
+}
+
+export function decodeShortcutInput(raw: string): string {
+  return raw.replace(/\\(x[0-9a-fA-F]{2}|r|n|t|\\)/g, (_, seq: string) => {
+    if (seq === "r") return "\r";
+    if (seq === "n") return "\n";
+    if (seq === "t") return "\t";
+    if (seq === "\\") return "\\";
+    return String.fromCharCode(parseInt(seq.slice(1), 16));
+  });
 }
 
 export const AVAILABLE_SHORTCUTS: QuickBarSlot[] = [
@@ -28,21 +38,6 @@ export const AVAILABLE_SHORTCUTS: QuickBarSlot[] = [
   { label: "Enter", data: "\r" },
 ];
 
-export const AVAILABLE_TMUX_SHORTCUTS: QuickBarSlot[] = [
-  { label: "next", data: "n", isTmux: true },
-  { label: "prev", data: "p", isTmux: true },
-  { label: "new", data: "c", isTmux: true },
-  { label: "vsplt", data: "%", isTmux: true },
-  { label: "hsplt", data: '"', isTmux: true },
-  { label: "zoom", data: "z", isTmux: true },
-  { label: "kill", data: "x", isTmux: true },
-  { label: "win", data: "w", isTmux: true },
-  { label: "detach", data: "d", isTmux: true },
-  { label: "rename", data: ",", isTmux: true },
-  { label: "scroll", data: "[", isTmux: true },
-  { label: "paste", data: "]", isTmux: true },
-];
-
 const DEFAULT_QUICK_BAR: QuickBarSlot[] = [
   { label: "C-c", data: "\x03" },
   { label: "C-d", data: "\x04" },
@@ -58,7 +53,6 @@ const DEFAULT_QUICK_BAR: QuickBarSlot[] = [
 
 interface SettingsState {
   showTerminalShortcuts: boolean;
-  showTmuxShortcuts: boolean;
   autoTmux: boolean;
   terminalFontSize: number;
   chatFontSize: number;
@@ -72,7 +66,6 @@ interface SettingsState {
   splitRatio: number;
   micButtonPos: { x: number; y: number } | null;
   setShowTerminalShortcuts: (value: boolean) => void;
-  setShowTmuxShortcuts: (value: boolean) => void;
   setAutoTmux: (value: boolean) => void;
   setTerminalFontSize: (value: number) => void;
   setChatFontSize: (value: number) => void;
@@ -91,7 +84,6 @@ export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
       showTerminalShortcuts: true,
-      showTmuxShortcuts: true,
       autoTmux: true,
       terminalFontSize: 13,
       chatFontSize: 14,
@@ -106,7 +98,6 @@ export const useSettingsStore = create<SettingsState>()(
       micButtonPos: null,
       setShowTerminalShortcuts: (value) =>
         set({ showTerminalShortcuts: value }),
-      setShowTmuxShortcuts: (value) => set({ showTmuxShortcuts: value }),
       setAutoTmux: (value) => set({ autoTmux: value }),
       setTerminalFontSize: (value) => set({ terminalFontSize: value }),
       setChatFontSize: (value) => set({ chatFontSize: value }),
@@ -129,13 +120,25 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: "infinite-settings",
-      version: 1,
+      version: 2,
       migrate: (persisted) => {
         const state = persisted as Partial<SettingsState> | undefined;
-        if (state && typeof state.focusMode === "boolean") {
-          return { ...state, focusMode: true };
-        }
-        return state as SettingsState;
+        if (!state) return state as SettingsState;
+        const savedSlots = (
+          state as {
+            quickBarSlots?: Array<QuickBarSlot & { isTmux?: boolean }>;
+          }
+        ).quickBarSlots;
+        const quickBarSlots = Array.isArray(savedSlots)
+          ? savedSlots
+              .filter((slot) => !slot?.isTmux)
+              .map((slot) => ({
+                label: slot.label,
+                data: slot.data,
+                ...(slot.custom ? { custom: true } : {}),
+              }))
+          : DEFAULT_QUICK_BAR;
+        return { ...state, focusMode: true, quickBarSlots } as SettingsState;
       },
     },
   ),

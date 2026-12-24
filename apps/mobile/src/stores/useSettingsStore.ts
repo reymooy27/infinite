@@ -16,7 +16,17 @@ export const TERMINAL_BG_PRESETS = [
 export interface QuickBarSlot {
   label: string;
   data: string;
-  isTmux?: boolean;
+  custom?: boolean;
+}
+
+export function decodeShortcutInput(raw: string): string {
+  return raw.replace(/\\(x[0-9a-fA-F]{2}|r|n|t|\\)/g, (_, seq: string) => {
+    if (seq === "r") return "\r";
+    if (seq === "n") return "\n";
+    if (seq === "t") return "\t";
+    if (seq === "\\") return "\\";
+    return String.fromCharCode(parseInt(seq.slice(1), 16));
+  });
 }
 
 export const AVAILABLE_SHORTCUTS: QuickBarSlot[] = [
@@ -37,21 +47,6 @@ export const AVAILABLE_SHORTCUTS: QuickBarSlot[] = [
   { label: "→", data: "\x1b[C" },
   { label: "Esc", data: "\x1b" },
   { label: "Enter", data: "\r" },
-];
-
-export const AVAILABLE_TMUX_SHORTCUTS: QuickBarSlot[] = [
-  { label: "next", data: "n", isTmux: true },
-  { label: "prev", data: "p", isTmux: true },
-  { label: "new", data: "c", isTmux: true },
-  { label: "vsplt", data: "%", isTmux: true },
-  { label: "hsplt", data: '"', isTmux: true },
-  { label: "zoom", data: "z", isTmux: true },
-  { label: "kill", data: "x", isTmux: true },
-  { label: "win", data: "w", isTmux: true },
-  { label: "detach", data: "d", isTmux: true },
-  { label: "rename", data: ",", isTmux: true },
-  { label: "scroll", data: "[", isTmux: true },
-  { label: "paste", data: "]", isTmux: true },
 ];
 
 const DEFAULT_QUICK_BAR: QuickBarSlot[] = [
@@ -102,7 +97,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       const raw = await AsyncStorage.getItem(STORAGE_KEY);
       if (raw) {
         const saved = JSON.parse(raw) as Partial<MobileSettings>;
-        set({ ...DEFAULT_SETTINGS, ...saved, hydrated: true });
+        const savedSlots = (
+          saved as { quickBarSlots?: Array<QuickBarSlot & { isTmux?: boolean }> }
+        ).quickBarSlots;
+        const quickBarSlots = Array.isArray(savedSlots)
+          ? savedSlots
+              .filter((slot) => !slot?.isTmux)
+              .map(({ label, data, custom }) => ({ label, data, ...(custom ? { custom } : {}) }))
+          : DEFAULT_QUICK_BAR;
+        set({ ...DEFAULT_SETTINGS, ...saved, quickBarSlots, hydrated: true });
         return;
       }
     } catch {}

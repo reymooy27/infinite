@@ -83,7 +83,6 @@ export const SSHPane = ({
   const showTerminalShortcuts = useSettingsStore(
     (s) => s.showTerminalShortcuts,
   );
-  const showTmuxShortcuts = useSettingsStore((s) => s.showTmuxShortcuts);
   const focusMode = useSettingsStore((s) => s.focusMode);
   const quickBarSlots = useSettingsStore((s) => s.quickBarSlots);
   const autoTmux = useSettingsStore((s) => s.autoTmux);
@@ -1096,40 +1095,6 @@ export const SSHPane = ({
     }
   }, []);
 
-  const sendTmux = useCallback((key: string) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: "data", data: "\x02" }));
-      setTimeout(() => {
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ type: "data", data: key }));
-        }
-      }, 80);
-    }
-  }, []);
-
-  const tmuxButtons = useMemo(() => {
-    const tmux = quickBarSlots.filter((s) => s.isTmux);
-    if (tmux.length === 0) return null;
-    // eslint-disable-next-line react-hooks/refs
-    const buttons = tmux.map((s) => (
-      <button
-        key={s.data}
-        onClick={sendTmux.bind(null, s.data)}
-        className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-neutral-500 hover:text-white hover:bg-neutral-700 transition-colors cursor-pointer font-mono"
-      >
-        {s.label}
-      </button>
-    ));
-    return (
-      <div className="flex items-center gap-1 px-2 py-1.5 bg-neutral-900/80 backdrop-blur-sm border border-neutral-600 rounded-lg">
-        <span className="text-[9px] text-neutral-600 font-mono shrink-0 mr-0.5">
-          tmux
-        </span>
-        {buttons}
-      </div>
-    );
-  }, [quickBarSlots, sendTmux]);
-
   const writeClipboardText = useCallback(async (text: string) => {
     if (!text) return false;
 
@@ -1613,13 +1578,7 @@ export const SSHPane = ({
         flexDirection: mobileFocusFlow ? "column" : undefined,
       }}
       className={`bg-[#0a0a0a] ${
-        isMobile
-          ? ""
-          : showTerminalShortcuts
-            ? showTmuxShortcuts
-              ? "pb-28"
-              : "pb-16"
-            : ""
+        isMobile ? "" : showTerminalShortcuts ? "pb-16" : ""
       }`}
     >
       <div
@@ -1653,7 +1612,6 @@ export const SSHPane = ({
             {showTerminalShortcuts && (
               <QuickBar
                 onSend={sendShortcut}
-                onTmux={sendTmux}
                 onCopy={handleCopy}
                 onPaste={handlePaste}
                 onPasteImage={handlePasteImage}
@@ -1678,7 +1636,6 @@ export const SSHPane = ({
             open={drawerOpen}
             onClose={() => setDrawerOpen(false)}
             onSend={sendShortcut}
-            onTmux={sendTmux}
             anchorRef={terminalRef}
           />
         )}
@@ -1687,95 +1644,18 @@ export const SSHPane = ({
       {status === "connected" && !isMobile && (
         <div className="absolute bottom-2 left-2 right-2 z-40 flex flex-col gap-1.5">
           {showTerminalShortcuts && (
-            <div className="flex items-center gap-1 px-2 py-1.5 bg-neutral-900/80 backdrop-blur-sm border border-neutral-700 rounded-lg">
-            <button
-              onClick={() => sendShortcut("\x03")}
-              className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-neutral-400 hover:text-white hover:bg-neutral-700 transition-colors cursor-pointer font-mono"
-              title="Ctrl+C (interrupt)"
-            >
-              C-c
-            </button>
-            <button
-              onClick={() => sendShortcut("\x04")}
-              className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-neutral-400 hover:text-white hover:bg-neutral-700 transition-colors cursor-pointer font-mono"
-              title="Ctrl+D (EOF)"
-            >
-              C-d
-            </button>
-            <button
-              onClick={() => sendShortcut("\x15")}
-              className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-neutral-400 hover:text-white hover:bg-neutral-700 transition-colors cursor-pointer font-mono"
-              title="Ctrl+U (clear line)"
-            >
-              C-u
-            </button>
-            <button
-              onClick={() => sendShortcut("\x17")}
-              className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-neutral-400 hover:text-white hover:bg-neutral-700 transition-colors cursor-pointer font-mono"
-              title="Ctrl+W (delete word)"
-            >
-              C-w
-            </button>
-            <button
-              onClick={() => sendShortcut("\x0c")}
-              className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-neutral-400 hover:text-white hover:bg-neutral-700 transition-colors cursor-pointer font-mono"
-              title="Ctrl+L (clear screen)"
-            >
-              C-l
-            </button>
-            <div className="w-px h-4 bg-neutral-700" />
-            <button
-              onClick={() => sendShortcut("\x1b[A")}
-              className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-sm text-neutral-400 hover:text-white hover:bg-neutral-700 transition-colors cursor-pointer"
-              title="Arrow Up"
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+            <div className="flex items-center gap-1 px-2 py-1.5 bg-neutral-900 border border-neutral-700 rounded-lg overflow-x-auto scrollbar-hide">
+            {quickBarSlots.map((s, i) => (
+              <button
+                key={`${s.label}-${i}`}
+                onClick={() => sendShortcut(s.data)}
+                className="flex-1 shrink-0 h-7 px-2 flex items-center justify-center rounded-md text-[10px] text-neutral-400 hover:text-white hover:bg-neutral-700 transition-colors cursor-pointer font-mono whitespace-nowrap"
+                title={s.label}
               >
-                <polyline points="18 15 12 9 6 15" />
-              </svg>
-            </button>
-            <button
-              onClick={() => sendShortcut("\x1b[B")}
-              className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-sm text-neutral-400 hover:text-white hover:bg-neutral-700 transition-colors cursor-pointer"
-              title="Arrow Down"
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </button>
-            <div className="w-px h-4 bg-neutral-700" />
-            <button
-              onClick={() => sendShortcut("\x09")}
-              className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-neutral-400 hover:text-white hover:bg-neutral-700 transition-colors cursor-pointer font-mono"
-              title="Tab"
-            >
-              Tab
-            </button>
-            <button
-              onClick={() => sendShortcut("\r")}
-              className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-neutral-400 hover:text-white hover:bg-neutral-700 transition-colors cursor-pointer font-mono"
-              title="Enter"
-            >
-              Enter
-            </button>
-            <div className="w-px h-4 bg-neutral-700" />
+                {s.label}
+              </button>
+            ))}
+            <div className="w-px h-4 bg-neutral-700 shrink-0" />
             <button
               onClick={handleCopy}
               className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-neutral-400 hover:text-white hover:bg-neutral-700 transition-colors cursor-pointer font-mono"
@@ -1823,7 +1703,6 @@ export const SSHPane = ({
             </button>
             </div>
           )}
-          {showTmuxShortcuts && tmuxButtons}
         </div>
       )}
       {voicePreview.committed || voicePreview.tentative ? (

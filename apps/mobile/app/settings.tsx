@@ -13,8 +13,8 @@ import { getPref, setPref } from "@/lib/prefs";
 import { startKeepAlive, stopKeepAlive } from "@/agent/keepAlive";
 import {
   AVAILABLE_SHORTCUTS,
-  AVAILABLE_TMUX_SHORTCUTS,
   TERMINAL_BG_PRESETS,
+  decodeShortcutInput,
   useSettingsStore,
   type QuickBarSlot,
 } from "@/stores/useSettingsStore";
@@ -24,6 +24,8 @@ export default function SettingsScreen() {
   const [value, setValue] = useState("");
   const [effective, setEffective] = useState(getApiBase());
   const [usageUrl, setUsageUrl] = useState("");
+  const [customLabel, setCustomLabel] = useState("");
+  const [customData, setCustomData] = useState("");
 
   const terminalFontSize = useSettingsStore((s) => s.terminalFontSize);
   const chatFontSize = useSettingsStore((s) => s.chatFontSize);
@@ -36,16 +38,36 @@ export default function SettingsScreen() {
 
   const toggleSlot = (slot: QuickBarSlot) => {
     const active = quickBarSlots.some(
-      (q) => q.data === slot.data && !!q.isTmux === !!slot.isTmux,
+      (q) => !q.custom && q.data === slot.data,
     );
     setSetting(
       "quickBarSlots",
       active
-        ? quickBarSlots.filter(
-            (q) =>
-              !(q.data === slot.data && !!q.isTmux === !!slot.isTmux),
-          )
+        ? quickBarSlots.filter((q) => q.custom || q.data !== slot.data)
         : [...quickBarSlots, slot],
+    );
+  };
+
+  const customSlots = quickBarSlots
+    .map((slot, index) => ({ slot, index }))
+    .filter(({ slot }) => slot.custom);
+
+  const addCustomSlot = () => {
+    const label = customLabel.trim();
+    const data = decodeShortcutInput(customData);
+    if (!label || !data) return;
+    setSetting("quickBarSlots", [
+      ...quickBarSlots,
+      { label, data, custom: true },
+    ]);
+    setCustomLabel("");
+    setCustomData("");
+  };
+
+  const removeCustomSlot = (index: number) => {
+    setSetting(
+      "quickBarSlots",
+      quickBarSlots.filter((_, i) => i !== index),
     );
   };
 
@@ -186,18 +208,18 @@ export default function SettingsScreen() {
         />
       </Row>
       <Text style={styles.hint}>
-        Row of Esc, Tab, Ctrl and tmux keys above the terminal.
+        Row of Esc, Tab, and Ctrl keys above the terminal.
       </Text>
 
       <View style={styles.field}>
         <Text style={styles.label}>Quick bar buttons</Text>
         <Text style={styles.hint}>
-          Choose which shortcuts appear in the terminal quick bar.
+          Choose which terminal shortcuts appear in the quick bar.
         </Text>
         <View style={styles.chips}>
           {AVAILABLE_SHORTCUTS.map((slot) => {
             const active = quickBarSlots.some(
-              (q) => q.data === slot.data && !q.isTmux,
+              (q) => !q.custom && q.data === slot.data,
             );
             return (
               <Pressable
@@ -215,27 +237,59 @@ export default function SettingsScreen() {
             );
           })}
         </View>
-        <View style={styles.chips}>
-          {AVAILABLE_TMUX_SHORTCUTS.map((slot) => {
-            const active = quickBarSlots.some(
-              (q) => q.data === slot.data && !!q.isTmux,
-            );
-            return (
+        <Text style={styles.subLabel}>Custom shortcuts</Text>
+        <Text style={styles.hint}>
+          {"Add your own. Use \\r for Enter, \\t for Tab, \\x03 for Ctrl+C."}
+        </Text>
+        <TextInput
+          style={styles.input}
+          value={customLabel}
+          onChangeText={setCustomLabel}
+          placeholder="Label"
+          placeholderTextColor={theme.fgDim}
+          autoCapitalize="none"
+          autoCorrect={false}
+          accessibilityLabel="Custom shortcut label"
+        />
+        <TextInput
+          style={[styles.input, styles.monoInput]}
+          value={customData}
+          onChangeText={setCustomData}
+          placeholder={"Text or keys (e.g. git status\\r)"}
+          placeholderTextColor={theme.fgDim}
+          autoCapitalize="none"
+          autoCorrect={false}
+          accessibilityLabel="Custom shortcut keys"
+        />
+        <Pressable
+          onPress={addCustomSlot}
+          disabled={!customLabel.trim() || !customData}
+          accessibilityRole="button"
+          accessibilityLabel="Add custom shortcut"
+          style={({ pressed }) => [
+            styles.customAdd,
+            (!customLabel.trim() || !customData) && styles.disabled,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text style={styles.saveText}>Add shortcut</Text>
+        </Pressable>
+        {customSlots.length > 0 ? (
+          <View style={styles.chips}>
+            {customSlots.map(({ slot, index }) => (
               <Pressable
-                key={slot.label}
-                onPress={() => toggleSlot(slot)}
+                key={`${slot.label}-${index}`}
+                onPress={() => removeCustomSlot(index)}
                 accessibilityRole="button"
-                accessibilityLabel={`tmux shortcut ${slot.label}`}
-                accessibilityState={{ selected: active }}
-                style={[styles.chip, active && styles.chipActive]}
+                accessibilityLabel={`Remove custom shortcut ${slot.label}`}
+                style={styles.customChip}
               >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {slot.label}
-                </Text>
+                <Text style={styles.chipText}>{slot.label}</Text>
+                <Ionicons name="close" size={13} color={theme.fgDim} />
               </Pressable>
-            );
-          })}
-        </View>
+            ))}
+          </View>
+        ) : null}
         <Text style={styles.hint}>{quickBarSlots.length} selected</Text>
       </View>
 
@@ -413,6 +467,26 @@ const styles = StyleSheet.create({
   },
   chipText: { color: theme.fgDim, fontSize: 12 },
   chipTextActive: { color: theme.onPrimary, fontWeight: "600" },
+  subLabel: { color: theme.fg, fontWeight: "600", marginTop: 4 },
+  monoInput: { fontFamily: theme.mono, fontSize: 12 },
+  customAdd: {
+    backgroundColor: theme.primary,
+    borderRadius: theme.radius,
+    paddingVertical: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  customChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+    backgroundColor: theme.bgElevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
+  },
   swatches: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   swatch: {
     width: 40,

@@ -7,7 +7,6 @@ import type { QuickBarSlot } from "@/stores/useSettingsStore";
 
 export function QuickBar({
   onSend,
-  onTmux,
   onCopy,
   onPaste,
   onPasteImage,
@@ -20,7 +19,6 @@ export function QuickBar({
   drawerOpen,
 }: {
   onSend: (data: string) => void;
-  onTmux: (key: string) => void;
   onCopy: () => void;
   onPaste: () => void;
   onPasteImage: () => void;
@@ -37,10 +35,9 @@ export function QuickBar({
   const press = useCallback(
     (s: QuickBarSlot) => {
       if (navigator.vibrate) navigator.vibrate(10);
-      if (s.isTmux) onTmux(s.data);
-      else onSend(s.data);
+      onSend(s.data);
     },
-    [onSend, onTmux],
+    [onSend],
   );
 
   const btn = "shrink-0 w-12 h-10 flex items-center justify-center rounded-lg bg-neutral-800 active:bg-neutral-600 text-[11px] font-mono text-neutral-300 transition-colors";
@@ -49,7 +46,7 @@ export function QuickBar({
     <div
       onTouchStart={(e) => e.stopPropagation()}
       onTouchEnd={(e) => e.stopPropagation()}
-      className="flex items-center gap-1 px-2 py-1.5 mr-5 bg-neutral-900/90 backdrop-blur-sm border border-neutral-700 rounded-lg overflow-x-auto scrollbar-hide"
+      className="flex items-center gap-1 px-2 py-1.5 mr-5 bg-neutral-900 border border-neutral-700 rounded-lg overflow-x-auto scrollbar-hide"
     >
       <VoiceInlineButton
         onText={onVoice}
@@ -58,8 +55,8 @@ export function QuickBar({
         iconSize={13}
         className={`${btn} !text-blue-400`}
       />
-      {slots.map((s) => (
-        <button key={s.label + (s.isTmux ? "-tmux" : "")} onClick={() => press(s)} className={btn}>{s.label}</button>
+      {slots.map((s, i) => (
+        <button key={`${s.label}-${i}`} onClick={() => press(s)} className={btn}>{s.label}</button>
       ))}
       <button onClick={onCopy} className={btn}>
         {copyFeedback ? <span className="text-green-400 text-[10px]">✓</span> : <Copy size={13} />}

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import {
   useSettingsStore,
   AVAILABLE_SHORTCUTS,
-  AVAILABLE_TMUX_SHORTCUTS,
+  decodeShortcutInput,
 } from "@/stores/useSettingsStore";
 import { useSSHStore } from "@/stores/useSSHStore";
 import FileTransferPanel from "@/components/FileTransferPanel";
@@ -92,6 +92,20 @@ export default function SettingsPanel({
   // Push state lives in the browser (permission + SW subscription), not the store.
   const [pushOn, setPushOn] = useState(false);
   const [pushError, setPushError] = useState("");
+  const [customLabel, setCustomLabel] = useState("");
+  const [customData, setCustomData] = useState("");
+  const customSlots = quickBarSlots
+    .map((slot, index) => ({ slot, index }))
+    .filter(({ slot }) => slot.custom);
+
+  const addCustomSlot = () => {
+    const label = customLabel.trim();
+    const data = decodeShortcutInput(customData);
+    if (!label || !data) return;
+    setQuickBarSlots([...quickBarSlots, { label, data, custom: true }]);
+    setCustomLabel("");
+    setCustomData("");
+  };
   useEffect(() => {
     void isPushEnabled().then(setPushOn);
   }, []);
@@ -413,19 +427,22 @@ export default function SettingsPanel({
           Quick bar buttons
         </h3>
         <p className="mt-1 text-[11px] leading-4.5 text-neutral-400">
-          Choose which shortcuts appear in mobile quick bar. Terminal shortcuts
-          shown at top, tmux shortcuts below.
+          Choose which terminal shortcuts appear in the quick bar.
         </p>
         <div className="mt-2 flex flex-wrap gap-1">
           {AVAILABLE_SHORTCUTS.map((s) => {
-            const active = quickBarSlots.some((q) => q.data === s.data);
+            const active = quickBarSlots.some(
+              (q) => !q.custom && q.data === s.data,
+            );
             return (
               <button
                 key={s.label}
                 onClick={() => {
                   if (active) {
                     setQuickBarSlots(
-                      quickBarSlots.filter((q) => q.data !== s.data),
+                      quickBarSlots.filter(
+                        (q) => q.custom || q.data !== s.data,
+                      ),
                     );
                   } else {
                     setQuickBarSlots([...quickBarSlots, s]);
@@ -442,31 +459,55 @@ export default function SettingsPanel({
             );
           })}
         </div>
-        <div className="mt-1.5 flex flex-wrap gap-1 border-t border-neutral-700 pt-1.5">
-          {AVAILABLE_TMUX_SHORTCUTS.map((s) => {
-            const active = quickBarSlots.some((q) => q.data === s.data);
-            return (
-              <button
-                key={s.label}
-                onClick={() => {
-                  if (active) {
+        <div className="mt-3 border-t border-neutral-700 pt-2">
+          <h4 className="text-[12px] font-medium text-neutral-200">
+            Custom shortcuts
+          </h4>
+          <p className="mt-0.5 text-[10px] text-neutral-500">
+            Add your own. Use \r for Enter, \t for Tab, \x03 for Ctrl+C.
+          </p>
+          <div className="mt-2 flex flex-col gap-1.5 sm:flex-row">
+            <input
+              value={customLabel}
+              onChange={(e) => setCustomLabel(e.target.value)}
+              placeholder="Label"
+              className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-[12px] text-neutral-100 outline-none placeholder:text-neutral-500 focus:border-blue-500"
+            />
+            <input
+              value={customData}
+              onChange={(e) => setCustomData(e.target.value)}
+              placeholder={"Text or keys (e.g. git status\\r)"}
+              className="min-w-0 flex-[2] rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 font-mono text-[12px] text-neutral-100 outline-none placeholder:text-neutral-500 focus:border-blue-500"
+            />
+            <button
+              type="button"
+              onClick={addCustomSlot}
+              disabled={!customLabel.trim() || !customData}
+              className="shrink-0 rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] text-white transition-colors hover:bg-blue-500 disabled:opacity-40 cursor-pointer"
+            >
+              Add
+            </button>
+          </div>
+          {customSlots.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1">
+              {customSlots.map(({ slot, index }) => (
+                <button
+                  key={`${slot.label}-${index}`}
+                  type="button"
+                  onClick={() =>
                     setQuickBarSlots(
-                      quickBarSlots.filter((q) => q.data !== s.data),
-                    );
-                  } else {
-                    setQuickBarSlots([...quickBarSlots, s]);
+                      quickBarSlots.filter((_, i) => i !== index),
+                    )
                   }
-                }}
-                className={`rounded px-2 py-1 font-mono text-[11px] transition-colors cursor-pointer ${
-                  active
-                    ? "bg-blue-600 text-white"
-                    : "bg-neutral-700 text-neutral-400 hover:text-neutral-200"
-                }`}
-              >
-                {s.label}
-              </button>
-            );
-          })}
+                  title="Remove custom shortcut"
+                  className="inline-flex items-center gap-1 rounded bg-neutral-700 px-2 py-1 font-mono text-[11px] text-neutral-200 transition-colors hover:bg-neutral-600 cursor-pointer"
+                >
+                  {slot.label}
+                  <span className="text-neutral-400">×</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <p className="mt-1.5 text-[10px] text-neutral-500">
           {quickBarSlots.length} selected
