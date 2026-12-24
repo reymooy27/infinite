@@ -1385,6 +1385,18 @@ export default function AgentChat({
     return () => ro.disconnect();
   }, []);
 
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setScrolledUp(false);
+    if (showDiff) {
+      el.scrollTop = 0;
+    } else {
+      stickRef.current = true;
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [showDiff]);
+
   // Auto-grow composer.
   useEffect(() => {
     const ta = taRef.current;
