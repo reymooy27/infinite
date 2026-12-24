@@ -78,6 +78,7 @@ export const SSHPane = ({
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [voicePreview, setVoicePreview] = useState({ committed: "", tentative: "" });
+  const voicePreviewTimerRef = useRef<number | null>(null);
   const suggestBufRef = useRef("");
   const inputTrackerRef = useRef<((data: string) => void) | null>(null);
   const showTerminalShortcuts = useSettingsStore(
@@ -1571,6 +1572,25 @@ export const SSHPane = ({
     if (conn) useFileTransferStore.getState().openDownload(conn);
   }, [connectionId]);
 
+  const handleVoicePreview = useCallback(
+    (preview: { committed: string; tentative: string }) => {
+      if (voicePreviewTimerRef.current !== null) {
+        window.clearTimeout(voicePreviewTimerRef.current);
+        voicePreviewTimerRef.current = null;
+      }
+      setVoicePreview(preview);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (voicePreviewTimerRef.current !== null) {
+        window.clearTimeout(voicePreviewTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleVoiceSend = useCallback(async (text: string) => {
     const { ninerouterApiKey, ninerouterModel } = useSettingsStore.getState();
     let command = text;
@@ -1594,6 +1614,14 @@ export const SSHPane = ({
     if (safety === "blocked") return;
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       const payload = safety === "confirm" ? command : command + "\r";
+      setVoicePreview({ committed: command, tentative: "" });
+      if (voicePreviewTimerRef.current !== null) {
+        window.clearTimeout(voicePreviewTimerRef.current);
+      }
+      voicePreviewTimerRef.current = window.setTimeout(() => {
+        voicePreviewTimerRef.current = null;
+        setVoicePreview({ committed: "", tentative: "" });
+      }, 1500);
       inputTrackerRef.current?.(payload);
       wsRef.current.send(JSON.stringify({ type: "data", data: payload }));
     }
@@ -1648,7 +1676,7 @@ export const SSHPane = ({
                 onCopy={handleCopy}
                 onPaste={handlePaste}
                 onVoice={handleVoiceSend}
-                onVoicePreview={setVoicePreview}
+                onVoicePreview={handleVoicePreview}
                 voiceShortcutEvent={isActive && windowId ? `app-voice-toggle-${windowId}` : undefined}
                 onToggleDrawer={() => setDrawerOpen((o) => !o)}
                 copyFeedback={copyFeedback}
@@ -1713,7 +1741,7 @@ export const SSHPane = ({
             <div className="w-px h-4 bg-neutral-700" />
             <VoiceInlineButton
               onText={handleVoiceSend}
-              onPreview={setVoicePreview}
+              onPreview={handleVoicePreview}
               shortcutEvent={isActive && windowId ? `app-voice-toggle-${windowId}` : undefined}
               iconSize={16}
               className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-blue-400 hover:text-blue-300 hover:bg-blue-600/20 transition-colors cursor-pointer font-mono"
