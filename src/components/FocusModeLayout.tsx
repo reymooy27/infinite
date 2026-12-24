@@ -5,7 +5,6 @@ import {
   Plus,
   Terminal,
   ChevronDown,
-  ChevronUp,
   GitBranch,
   FileCode2,
   Sparkles,
@@ -343,13 +342,6 @@ export default function FocusModeLayout({
     (document.activeElement as HTMLElement | null)?.blur();
     if (dx < 0) handleNextWindow();
     else handlePrevWindow();
-  };
-
-  const handlePage = (action: "pageup" | "pagedown") => {
-    if (!activeWindowId) return;
-    window.dispatchEvent(
-      new CustomEvent(`app-page-${activeWindowId}`, { detail: { action } }),
-    );
   };
 
   // Focus-mode keyboard shortcuts: Ctrl/Cmd+Shift+<key>.
@@ -784,26 +776,6 @@ export default function FocusModeLayout({
                       enableTouchScroll
                     />
                   ))}
-                </div>
-                <div className="absolute right-2 top-1/2 z-30 flex -translate-y-1/2 flex-col gap-2 md:hidden">
-                  <button
-                    type="button"
-                    onClick={() => handlePage("pageup")}
-                    title="Page up"
-                    aria-label="Page up"
-                    className="flex size-9 items-center justify-center rounded-full border border-neutral-700 bg-neutral-800/80 text-white shadow-lg backdrop-blur-sm active:bg-neutral-600"
-                  >
-                    <ChevronUp size={18} strokeWidth={3} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handlePage("pagedown")}
-                    title="Page down"
-                    aria-label="Page down"
-                    className="flex size-9 items-center justify-center rounded-full border border-neutral-700 bg-neutral-800/80 text-white shadow-lg backdrop-blur-sm active:bg-neutral-600"
-                  >
-                    <ChevronDown size={18} strokeWidth={3} />
-                  </button>
                 </div>
               </div>
             )}
