@@ -748,8 +748,8 @@ export default function FocusModeGitPanel({
     [projectId, directory, connectionId],
   );
 
-  const fetchPullRequests = useCallback(async () => {
-    if (!projectId) return;
+  const fetchPullRequests = useCallback(async (): Promise<GitPullRequestList | null> => {
+    if (!projectId) return null;
     setPrLoading(true);
     try {
       const params = new URLSearchParams();
@@ -769,13 +769,16 @@ export default function FocusModeGitPanel({
         throw new Error(body.error || "Failed to load pull requests");
       }
       setPrData(body);
+      return body;
     } catch (err) {
-      setPrData({
+      const fallback: GitPullRequestList = {
         available: false,
         reason:
           err instanceof Error ? err.message : "Failed to load pull requests",
         pullRequests: [],
-      });
+      };
+      setPrData(fallback);
+      return fallback;
     } finally {
       setPrLoading(false);
     }
@@ -823,6 +826,18 @@ export default function FocusModeGitPanel({
       setCommitModalOpen(false);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void fetchPullRequests().then((body) => {
+      if (cancelled || !body?.available) return;
+      setPrOpen(body.pullRequests.length > 0);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchPullRequests, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -1766,7 +1781,7 @@ export default function FocusModeGitPanel({
                       onClick={() => {
                         const next = !prOpen;
                         setPrOpen(next);
-                        if (next && !prData) void fetchPullRequests();
+                        if (next) void fetchPullRequests();
                       }}
                       className={`flex w-full items-center justify-between px-3 py-1.5 text-[10px] uppercase tracking-[0.16em] text-neutral-300 hover:bg-neutral-800/40 ${
                         prOpen ? "border-b border-sky-500/20" : ""
