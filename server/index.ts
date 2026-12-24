@@ -63,7 +63,6 @@ import threadsRouter from "./routes/threads.js";
 import prefsRouter from "./routes/prefs.js";
 import { handleVoiceSocket } from "./lib/voice-stream.js";
 import { shutdownWhisperServer } from "./lib/whisper.js";
-import { shutdownCommandModel } from "./lib/command-model.js";
 
 const LOCAL_USER_ID = "local-user";
 
@@ -887,7 +886,6 @@ server.listen(PORT, () => {
 function shutdown(signal: string) {
   logger.info(`${signal} received, shutting down...`);
   shutdownWhisperServer();
-  shutdownCommandModel();
   wss.clients.forEach((ws) => ws.close(1001, "Server shutting down"));
   server.close(() => {
     logger.info("Server closed");

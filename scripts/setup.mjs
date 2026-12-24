@@ -11,17 +11,10 @@ const doctorOnly = args.has("--check") || args.has("--doctor");
 const dockerMode = args.has("--docker");
 const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
 const modelName = "ggml-small-id-q8_0.bin";
-const englishModelName = "ggml-base.en-q5_1.bin";
 const modelsDir = path.join(root, "server", "models");
 const modelPath = path.join(modelsDir, modelName);
-const englishModelPath = path.join(modelsDir, englishModelName);
 const modelSize = 264464624;
-const englishModelSize = 59721011;
 const enginePath = path.join(root, ".whisper-build", "bin", "whisper-server");
-const commandModelName = "ec-1.5b.Q4_K_M.gguf";
-const commandModelPath = path.join(modelsDir, commandModelName);
-const commandModelSize = 986047872;
-const commandEnginePath = path.join(root, ".command-build", "bin", "llama-server");
 
 let failed = false;
 const ok = (msg) => console.log(`ok    ${msg}`);
@@ -84,22 +77,6 @@ function modelInstalled() {
   }
 }
 
-function englishModelInstalled() {
-  try {
-    return fs.statSync(englishModelPath).size === englishModelSize;
-  } catch {
-    return false;
-  }
-}
-
-function commandModelInstalled() {
-  try {
-    return fs.statSync(commandModelPath).size === commandModelSize;
-  } catch {
-    return false;
-  }
-}
-
 async function main() {
   if (!fs.existsSync(path.join(root, "package.json")) || !fs.existsSync(path.join(root, "server"))) {
     console.error("FAIL  run this from the Infinite repo root");
@@ -126,27 +103,17 @@ async function main() {
       /* reported below */
     }
     ensureEnv();
-    if (!modelInstalled() || !englishModelInstalled()) {
-      console.log("      downloading Whisper models (~310 MB)...");
+    if (!modelInstalled()) {
+      console.log("      downloading Whisper model (~253 MB)...");
       const downloaded = run(
         process.execPath,
         ["scripts/setup-whisper.mjs", "--models-only"],
         { stdio: "inherit" },
       );
       if (downloaded.status !== 0) fail("Whisper model download failed");
-      else ok("Whisper models ready");
-    }
-    if (!commandModelInstalled()) {
-      console.log("      downloading local command model (~940 MiB)...");
-      const downloaded = run(
-        process.execPath,
-        ["scripts/setup-command-model.mjs", "--models-only"],
-        { stdio: "inherit" },
-      );
-      if (downloaded.status !== 0) fail("Local command model download failed");
-      else ok("Local command model ready");
+      else ok("Whisper model ready");
     } else {
-      ok("Local command model ready");
+      ok("Whisper model ready");
     }
     if (!dockerMode) {
       if (!fs.existsSync(enginePath)) {
@@ -165,25 +132,6 @@ async function main() {
         } else {
           warn(
             "cmake/make not found; local voice engine not built (Docker builds it automatically, or install build tools and run `npm run setup:whisper`)",
-          );
-        }
-      }
-      if (!fs.existsSync(commandEnginePath)) {
-        if (hasCommand("cmake") && hasCommand("make")) {
-          console.log("      building local command model engine...");
-          const built = run(
-            process.execPath,
-            ["scripts/setup-command-model.mjs", "--build-only"],
-            { stdio: "inherit" },
-          );
-          if (built.status !== 0) {
-            warn("llama-server build failed; install cmake/g++ or use Docker");
-          } else {
-            ok("llama-server built");
-          }
-        } else {
-          warn(
-            "cmake/make not found; local command model engine not built (Docker builds it automatically, or install build tools and run `npm run setup:command`)",
           );
         }
       }
@@ -221,18 +169,6 @@ async function main() {
     }
     if (modelInstalled()) ok(`Whisper model installed (${modelName}, 253 MB)`);
     else fail(`Whisper model missing at server/models/${modelName} (run \`npm run setup\` or start Docker once)`);
-    if (englishModelInstalled()) {
-      ok(`Whisper English model installed (${englishModelName}, 57 MiB)`);
-    } else {
-      warn(`Whisper English model missing at server/models/${englishModelName} (run \`npm run setup:whisper\`)`);
-    }
-    if (commandModelInstalled()) {
-      ok(`Local command model installed (${commandModelName}, 940 MiB)`);
-    } else {
-      warn(
-        `Local command model missing at server/models/${commandModelName} (run \`npm run setup:command\` or start Docker once)`,
-      );
-    }
   }
 
   if (dockerMode) {
@@ -249,10 +185,6 @@ async function main() {
     if (fs.existsSync(enginePath)) ok("local whisper-server built");
     else if (hasCommand("docker", ["--version"])) warn("local whisper-server not built (Docker mode still works)");
     else fail("local whisper-server missing (run `npm run setup` after installing cmake/make/g++)");
-
-    if (fs.existsSync(commandEnginePath)) ok("local llama-server built");
-    else if (hasCommand("docker", ["--version"])) warn("local llama-server not built (Docker mode still works)");
-    else warn("local llama-server missing (run `npm run setup:command` after installing cmake/make/g++)");
 
     if (fs.existsSync(path.join(root, "infinite.db"))) ok("SQLite database ready");
     else warn("infinite.db not found yet (run `npm run db:deploy` or `npm run setup`)");

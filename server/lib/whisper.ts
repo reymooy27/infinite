@@ -8,7 +8,6 @@ import { CODING_PROMPT, applyCodingVocabulary } from "./voice-vocab.js";
 import { logger } from "./logger.js";
 
 const DEFAULT_MODEL = "ggml-small-id-q8_0.bin";
-const ENGLISH_MODEL = "ggml-base.en-q5_1.bin";
 const AUDIO_CTX = 512;
 const STARTUP_TIMEOUT_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 45_000;
@@ -21,12 +20,11 @@ interface WhisperEngine {
   lastUsedAt: number;
   exited: boolean;
   stderrTail: string;
-  key: string;
-  idleTimer: NodeJS.Timeout | null;
 }
 
-const engines = new Map<string, WhisperEngine>();
-const starting = new Map<string, Promise<WhisperEngine>>();
+let engine: WhisperEngine | null = null;
+let starting: Promise<WhisperEngine> | null = null;
+let idleTimer: NodeJS.Timeout | null = null;
 
 function candidate(explicit: string | undefined, paths: string[]): string | null {
   if (explicit) return explicit;
@@ -36,31 +34,17 @@ function candidate(explicit: string | undefined, paths: string[]): string | null
   return null;
 }
 
-function resolvePaths(language = defaultLanguage()) {
+function resolvePaths() {
   const cwd = process.cwd();
   const binary = candidate(process.env.WHISPER_SERVER_BIN, [
     path.join(cwd, ".whisper-build", "bin", "whisper-server"),
     path.join(cwd, "vendor", "whisper.cpp", "build", "bin", "whisper-server"),
     "/app/whisper/whisper-server",
   ]);
-  const modelCandidates =
-    language === "en"
-      ? [
-          process.env.WHISPER_EN_MODEL_PATH,
-          path.join(cwd, "server", "models", ENGLISH_MODEL),
-          path.join("/app", "whisper", "models", ENGLISH_MODEL),
-          process.env.WHISPER_MODEL_PATH,
-          path.join(cwd, "server", "models", DEFAULT_MODEL),
-          path.join("/app", "whisper", "models", DEFAULT_MODEL),
-        ]
-      : [
-          process.env.WHISPER_MODEL_PATH,
-          path.join(cwd, "server", "models", DEFAULT_MODEL),
-          path.join("/app", "whisper", "models", DEFAULT_MODEL),
-        ];
-  const model = modelCandidates.find(
-    (item): item is string => typeof item === "string" && existsSync(item),
-  );
+  const model = candidate(process.env.WHISPER_MODEL_PATH, [
+    path.join(cwd, "server", "models", DEFAULT_MODEL),
+    path.join("/app", "whisper", "models", DEFAULT_MODEL),
+  ]);
   if (!binary || !existsSync(binary)) {
     throw new Error(
       "Whisper engine belum tersedia. Jalankan `npm run setup:whisper` atau build image Docker.",
@@ -162,30 +146,30 @@ function createConnectionOnce(port: number): Promise<void> {
   });
 }
 
-function clearIdleTimer(target: WhisperEngine | null) {
-  if (!target?.idleTimer) return;
-  clearTimeout(target.idleTimer);
-  target.idleTimer = null;
+function clearIdleTimer() {
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
 }
 
 function scheduleIdleUnload(target: WhisperEngine) {
-  clearIdleTimer(target);
+  clearIdleTimer();
   const timeout = idleTimeoutMs();
-  if (timeout <= 0 || engines.get(target.key) !== target || target.busy > 0) return;
-  target.idleTimer = setTimeout(() => {
-    target.idleTimer = null;
-    if (engines.get(target.key) === target && target.busy === 0) {
+  if (timeout <= 0 || engine !== target || target.busy > 0) return;
+  idleTimer = setTimeout(() => {
+    if (engine === target && target.busy === 0) {
       logger.info("[Whisper] Unloading idle engine");
       stopEngine(target);
     }
   }, timeout);
-  target.idleTimer.unref?.();
+  idleTimer.unref?.();
 }
 
-function stopEngine(target: WhisperEngine | null) {
+function stopEngine(target: WhisperEngine | null = engine) {
   if (!target) return;
-  clearIdleTimer(target);
-  if (engines.get(target.key) === target) engines.delete(target.key);
+  clearIdleTimer();
+  if (engine === target) engine = null;
   if (target.exited) return;
   target.exited = true;
   try {
@@ -203,9 +187,10 @@ function stopEngine(target: WhisperEngine | null) {
   killTimer.unref?.();
 }
 
-async function startEngine(language: string): Promise<WhisperEngine> {
-  const { binary, model } = resolvePaths(language);
+async function startEngine(): Promise<WhisperEngine> {
+  const { binary, model } = resolvePaths();
   const port = await freePort();
+  const language = defaultLanguage();
   const args = [
     "-m",
     model,
@@ -247,8 +232,6 @@ async function startEngine(language: string): Promise<WhisperEngine> {
     lastUsedAt: Date.now(),
     exited: false,
     stderrTail: "",
-    key: model,
-    idleTimer: null,
   };
   child.stderr?.setEncoding("utf8");
   child.stderr?.on("data", (chunk: string) => {
@@ -258,11 +241,11 @@ async function startEngine(language: string): Promise<WhisperEngine> {
   child.on("error", (error) => {
     target.exited = true;
     logger.error("[Whisper] Engine process error", { error: error.message });
-    if (engines.get(target.key) === target) engines.delete(target.key);
+    if (engine === target) engine = null;
   });
   child.on("exit", (code, signal) => {
     target.exited = true;
-    if (engines.get(target.key) === target) engines.delete(target.key);
+    if (engine === target) engine = null;
     if (target.busy > 0) {
       logger.error("[Whisper] Engine exited during request", {
         code,
@@ -281,25 +264,19 @@ async function startEngine(language: string): Promise<WhisperEngine> {
       `${error instanceof Error ? error.message : String(error)}${tail ? ` ${tail}` : ""}`,
     );
   }
-  engines.set(target.key, target);
+  engine = target;
   scheduleIdleUnload(target);
   return target;
 }
 
-export async function ensureWhisperServer(
-  language = defaultLanguage(),
-): Promise<WhisperEngine> {
-  const { model } = resolvePaths(language);
-  const existing = engines.get(model);
-  if (existing && !existing.exited) return existing;
-  let pending = starting.get(model);
-  if (!pending) {
-    pending = startEngine(language).finally(() => {
-      starting.delete(model);
+export async function ensureWhisperServer(): Promise<void> {
+  if (engine && !engine.exited) return;
+  if (!starting) {
+    starting = startEngine().finally(() => {
+      starting = null;
     });
-    starting.set(model, pending);
   }
-  return pending;
+  await starting;
 }
 
 export interface TranscribeOptions {
@@ -312,17 +289,17 @@ export async function transcribeWav(
   wav: Buffer,
   options: TranscribeOptions = {},
 ): Promise<string> {
-  const language = options.language || defaultLanguage();
-  const target = await ensureWhisperServer(language);
+  await ensureWhisperServer();
+  const target = engine;
   if (!target) throw new Error("Whisper engine is not running.");
-  clearIdleTimer(target);
+  clearIdleTimer();
   target.busy += 1;
   target.lastUsedAt = Date.now();
   try {
     const form = new FormData();
     form.set("file", new Blob([new Uint8Array(wav)], { type: "audio/wav" }), "audio.wav");
     form.set("response_format", "json");
-    form.set("language", language);
+    form.set("language", options.language || defaultLanguage());
     form.set("no_timestamps", "true");
     form.set("suppress_non_speech", "true");
     form.set("temperature", "0");
@@ -378,19 +355,15 @@ export function whisperStatus(): {
   }
 }
 
-export function currentWhisperModel(language = defaultLanguage()): string {
+export function currentWhisperModel(): string {
   try {
-    const { model } = resolvePaths(language);
-    return path.basename(model).replace(/^ggml-/, "").replace(/\.bin$/, "");
+    return path.basename(resolvePaths().model).replace(/^ggml-/, "").replace(/\.bin$/, "");
   } catch {
-    return (language === "en" ? ENGLISH_MODEL : DEFAULT_MODEL)
-      .replace(/^ggml-/, "")
-      .replace(/\.bin$/, "");
+    return DEFAULT_MODEL.replace(/^ggml-/, "").replace(/\.bin$/, "");
   }
 }
 
 export function shutdownWhisperServer() {
-  for (const target of [...engines.values()]) stopEngine(target);
-  engines.clear();
-  starting.clear();
+  stopEngine(engine);
+  engine = null;
 }

@@ -11,7 +11,6 @@ interface VoiceInlineButtonProps {
   onActiveChange?: (active: boolean) => void;
   finishSignal?: number;
   shortcutEvent?: string;
-  lang?: string;
   className?: string;
   iconSize?: number;
   title?: string;
@@ -23,7 +22,6 @@ export default function VoiceInlineButton({
   onActiveChange,
   finishSignal,
   shortcutEvent,
-  lang = "id",
   className = "",
   iconSize = 15,
   title = "Voice input (Ctrl/Cmd+Shift+Space)",
@@ -38,7 +36,7 @@ export default function VoiceInlineButton({
     stop,
     cancel,
     reset,
-  } = useVoiceToText({ lang });
+  } = useVoiceToText({ lang: "id" });
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
   const onPreviewRef = useRef(onPreview);

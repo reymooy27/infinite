@@ -382,10 +382,6 @@ export default function FocusModeLayout({
     Space: () => {
       if (workspacePanel === "agent") {
         window.dispatchEvent(new CustomEvent("infinite-voice-toggle-agent"));
-        return;
-      }
-      if (workspacePanel === "terminal" && activeWindowId) {
-        window.dispatchEvent(new CustomEvent(`app-voice-toggle-${activeWindowId}`));
       }
     },
     // Ctrl+Shift+T is browser-reserved (reopen closed tab) and can't be

@@ -20,7 +20,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QuickBar } from "@/components/QuickBar";
 import { suggest, recordCommand, isShellPromptLine } from "@/lib/commandSuggestions";
 import { ShortcutDrawer } from "@/components/ShortcutDrawer";
-import VoiceInlineButton from "@/components/VoiceInlineButton";
 import TerminalNextButton from "@/components/TerminalNextButton";
 import AgentChat from "./AgentChat";
 import { useFileTransferStore } from "@/stores/useFileTransferStore";
@@ -77,11 +76,6 @@ export const SSHPane = ({
     return window.matchMedia("(max-width: 767px)").matches;
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [voicePreview, setVoicePreview] = useState({ committed: "", tentative: "" });
-  const [voiceCommand, setVoiceCommand] = useState<{
-    command: string;
-    explanation?: string;
-  } | null>(null);
   const suggestBufRef = useRef("");
   const inputTrackerRef = useRef<((data: string) => void) | null>(null);
   const showTerminalShortcuts = useSettingsStore(
@@ -1575,58 +1569,6 @@ export const SSHPane = ({
     if (conn) useFileTransferStore.getState().openDownload(conn);
   }, [connectionId]);
 
-  const handleVoicePreview = useCallback(
-    (preview: { committed: string; tentative: string }) => {
-      if (preview.committed || preview.tentative) setVoiceCommand(null);
-      setVoicePreview(preview);
-    },
-    [],
-  );
-
-  const handleVoiceSend = useCallback(async (text: string) => {
-    const { ninerouterApiKey, ninerouterModel } = useSettingsStore.getState();
-    let command = text;
-    let safety: string | undefined;
-    let explanation: string | undefined;
-    try {
-      const res = await fetch("/api/voice/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text,
-          apiKey: ninerouterApiKey,
-          model: ninerouterModel,
-        }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          translated?: string;
-          safety?: string;
-          explanation?: string;
-        };
-        if (data.translated?.trim()) command = data.translated.trim();
-        safety = data.safety;
-        explanation = data.explanation;
-      }
-    } catch {}
-    setVoicePreview({ committed: "", tentative: "" });
-    if (safety === "blocked") return;
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      setVoiceCommand({ command, explanation });
-    }
-  }, []);
-
-  const runVoiceCommand = useCallback(() => {
-    if (!voiceCommand) return;
-    const ws = wsRef.current;
-    if (ws?.readyState === WebSocket.OPEN) {
-      const payload = voiceCommand.command + "\r";
-      inputTrackerRef.current?.(payload);
-      ws.send(JSON.stringify({ type: "data", data: payload }));
-    }
-    setVoiceCommand(null);
-  }, [voiceCommand]);
-
   const mobileFocusFlow = isMobile && focusMode;
 
   return (
@@ -1675,10 +1617,6 @@ export const SSHPane = ({
                 onSend={sendShortcut}
                 onCopy={handleCopy}
                 onPaste={handlePaste}
-                onVoice={handleVoiceSend}
-                onVoicePreview={handleVoicePreview}
-                voiceShortcutEvent={isActive && windowId ? `app-voice-toggle-${windowId}` : undefined}
-                voiceLang="en"
                 onToggleDrawer={() => setDrawerOpen((o) => !o)}
                 copyFeedback={copyFeedback}
                 pasteFeedback={pasteFeedback}
@@ -1740,15 +1678,6 @@ export const SSHPane = ({
               )}
             </button>
             <div className="w-px h-4 bg-neutral-700" />
-            <VoiceInlineButton
-              onText={handleVoiceSend}
-              onPreview={handleVoicePreview}
-              shortcutEvent={isActive && windowId ? `app-voice-toggle-${windowId}` : undefined}
-              lang="en"
-              iconSize={16}
-              className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-blue-400 hover:text-blue-300 hover:bg-blue-600/20 transition-colors cursor-pointer font-mono"
-            />
-            <div className="w-px h-4 bg-neutral-700" />
             <button
               onClick={handleUploadClick}
               className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-neutral-400 hover:text-white hover:bg-neutral-700 transition-colors cursor-pointer"
@@ -1767,48 +1696,6 @@ export const SSHPane = ({
           )}
         </div>
       )}
-      {voiceCommand ? (
-        <div
-          className="absolute bottom-20 left-1/2 z-40 w-[min(92vw,520px)] -translate-x-1/2 rounded-xl border border-neutral-700 bg-neutral-900/95 px-3 py-2 text-xs leading-relaxed text-neutral-200 shadow-2xl"
-          onTouchStart={(e) => e.stopPropagation()}
-          onTouchEnd={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-start gap-2">
-            <div className="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono">
-              {voiceCommand.command}
-            </div>
-            <div className="flex shrink-0 gap-1">
-              <button
-                type="button"
-                onClick={runVoiceCommand}
-                className="rounded-md bg-blue-600 px-2 py-1 text-[11px] text-white transition-colors cursor-pointer hover:bg-blue-500"
-              >
-                Run
-              </button>
-              <button
-                type="button"
-                onClick={() => setVoiceCommand(null)}
-                className="rounded-md bg-neutral-700 px-2 py-1 text-[11px] text-neutral-200 transition-colors cursor-pointer hover:bg-neutral-600"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-          {voiceCommand.explanation ? (
-            <div className="mt-1 text-[10px] text-neutral-400">
-              {voiceCommand.explanation}
-            </div>
-          ) : null}
-        </div>
-      ) : voicePreview.committed || voicePreview.tentative ? (
-        <div className="pointer-events-none absolute bottom-20 left-1/2 z-40 w-[min(92vw,520px)] -translate-x-1/2 rounded-xl border border-neutral-700 bg-neutral-900/95 px-3 py-2 text-xs leading-relaxed text-neutral-200 shadow-2xl">
-          {voicePreview.committed ? <span>{voicePreview.committed}</span> : null}
-          {voicePreview.committed && voicePreview.tentative ? " " : null}
-          {voicePreview.tentative ? (
-            <span className="italic text-neutral-500">{voicePreview.tentative}</span>
-          ) : null}
-        </div>
-      ) : null}
       {status !== "connected" && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-white text-sm z-50">
           {status === "connecting" && (

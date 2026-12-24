@@ -17,9 +17,7 @@ dist
 dist-ssr
 .server-build
 .whisper-build
-.command-build
 server/models/*.bin
-server/models/*.gguf
 vendor/whisper.cpp/build/
 vendor/whisper.cpp/bindings/javascript/package.json
 tsconfig.tsbuildinfo

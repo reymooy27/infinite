@@ -7,7 +7,6 @@ dist
 server/.env
 server/data
 .whisper-build
-.command-build
 server/models
 vendor/whisper.cpp/build
 *.db
