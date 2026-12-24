@@ -3,6 +3,8 @@ import { logger } from "../lib/logger.js";
 import { whisperStatus } from "../lib/whisper.js";
 import {
   commandModelStatus,
+  fixCommandTypos,
+  normalizeSpokenShellCommand,
   translateWithLocalCommandModel,
 } from "../lib/command-model.js";
 
@@ -17,7 +19,7 @@ interface TranslateRequest {
 interface TranslateResponse {
   translated: string;
   original: string;
-  source: "rule" | "ai" | "local";
+  source: "rule" | "ai" | "local" | "direct";
   safety?: string;
   explanation?: string;
 }
@@ -165,11 +167,21 @@ router.post("/translate", async (req: Request, res: Response) => {
       return;
     }
 
+    const direct = normalizeSpokenShellCommand(text);
+    if (direct) {
+      res.json({
+        translated: direct,
+        original: text,
+        source: "direct",
+      } as TranslateResponse);
+      return;
+    }
+
     if (process.env.COMMAND_MODEL_DISABLED !== "1") {
       const local = await translateWithLocalCommandModel(text);
       if (local) {
         res.json({
-          translated: local.command,
+          translated: fixCommandTypos(local.command),
           original: text,
           source: "local",
           safety: local.safety,
@@ -181,18 +193,30 @@ router.post("/translate", async (req: Request, res: Response) => {
 
     const aiResult = await translateWith9Router(text, apiKey, model);
     if (aiResult) {
-      res.json({ translated: aiResult, original: text, source: "ai" } as TranslateResponse);
+      res.json({
+        translated: fixCommandTypos(aiResult),
+        original: text,
+        source: "ai",
+      } as TranslateResponse);
       return;
     }
 
     const ruleResult = ruleBasedTranslate(text);
 
     if (ruleResult !== text) {
-      res.json({ translated: ruleResult, original: text, source: "rule" } as TranslateResponse);
+      res.json({
+        translated: fixCommandTypos(ruleResult),
+        original: text,
+        source: "rule",
+      } as TranslateResponse);
       return;
     }
 
-    res.json({ translated: text, original: text, source: "rule" } as TranslateResponse);
+    res.json({
+      translated: fixCommandTypos(text),
+      original: text,
+      source: "rule",
+    } as TranslateResponse);
   } catch (err) {
     logger.error("[VoiceTranslate] Error", { error: err instanceof Error ? err.message : String(err) });
     res.status(500).json({ error: "Translation failed" });

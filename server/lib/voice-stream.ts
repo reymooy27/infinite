@@ -266,11 +266,11 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
     starting = true;
     void (async () => {
       try {
-        await ensureWhisperServer();
+        await ensureWhisperServer(language);
         if (closed) return;
         started = true;
         starting = false;
-        safeSend({ type: "ready", language, model: currentWhisperModel() });
+        safeSend({ type: "ready", language, model: currentWhisperModel(language) });
       } catch (error) {
         starting = false;
         if (!closed) {

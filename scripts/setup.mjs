@@ -11,9 +11,12 @@ const doctorOnly = args.has("--check") || args.has("--doctor");
 const dockerMode = args.has("--docker");
 const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
 const modelName = "ggml-small-id-q8_0.bin";
+const englishModelName = "ggml-base.en-q5_1.bin";
 const modelsDir = path.join(root, "server", "models");
 const modelPath = path.join(modelsDir, modelName);
+const englishModelPath = path.join(modelsDir, englishModelName);
 const modelSize = 264464624;
+const englishModelSize = 59721011;
 const enginePath = path.join(root, ".whisper-build", "bin", "whisper-server");
 const commandModelName = "shelp-s135.gguf";
 const commandModelPath = path.join(modelsDir, commandModelName);
@@ -81,6 +84,14 @@ function modelInstalled() {
   }
 }
 
+function englishModelInstalled() {
+  try {
+    return fs.statSync(englishModelPath).size === englishModelSize;
+  } catch {
+    return false;
+  }
+}
+
 function commandModelInstalled() {
   try {
     return fs.statSync(commandModelPath).size === commandModelSize;
@@ -115,17 +126,15 @@ async function main() {
       /* reported below */
     }
     ensureEnv();
-    if (!modelInstalled()) {
-      console.log("      downloading Whisper model (~253 MB)...");
+    if (!modelInstalled() || !englishModelInstalled()) {
+      console.log("      downloading Whisper models (~310 MB)...");
       const downloaded = run(
         process.execPath,
         ["scripts/setup-whisper.mjs", "--models-only"],
         { stdio: "inherit" },
       );
       if (downloaded.status !== 0) fail("Whisper model download failed");
-      else ok("Whisper model ready");
-    } else {
-      ok("Whisper model ready");
+      else ok("Whisper models ready");
     }
     if (!commandModelInstalled()) {
       console.log("      downloading local command model (~138 MiB)...");
@@ -212,6 +221,11 @@ async function main() {
     }
     if (modelInstalled()) ok(`Whisper model installed (${modelName}, 253 MB)`);
     else fail(`Whisper model missing at server/models/${modelName} (run \`npm run setup\` or start Docker once)`);
+    if (englishModelInstalled()) {
+      ok(`Whisper English model installed (${englishModelName}, 57 MiB)`);
+    } else {
+      warn(`Whisper English model missing at server/models/${englishModelName} (run \`npm run setup:whisper\`)`);
+    }
     if (commandModelInstalled()) {
       ok(`Local command model installed (${commandModelName}, 138 MiB)`);
     } else {

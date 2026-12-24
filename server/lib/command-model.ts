@@ -12,6 +12,113 @@ const STDERR_TAIL_CHARS = 2000;
 const SHELP_SYSTEM_PROMPT =
   "You are shelp. Turn the request into one shell command for the given OS and shell. Answer with three lines: command, safety (safe, confirm or blocked), explanation. If it is not a shell task, leave command empty and set safety to blocked.";
 
+const SHELL_COMMANDS = new Set([
+  "git", "docker", "docker-compose", "npm", "npx", "pnpm", "yarn", "bun",
+  "node", "deno", "python", "python3", "pip", "pip3", "uv", "go", "cargo",
+  "make", "cmake", "gcc", "g++", "clang", "ls", "cd", "pwd", "mv", "cp",
+  "rm", "rmdir", "mkdir", "touch", "cat", "less", "echo", "printf", "grep",
+  "find", "sed", "awk", "cut", "sort", "uniq", "wc", "head", "tail", "chmod",
+  "chown", "ln", "tar", "zip", "unzip", "gzip", "curl", "wget", "ssh", "scp",
+  "rsync", "sftp", "systemctl", "service", "journalctl", "ps", "top", "htop",
+  "kill", "pkill", "killall", "df", "du", "free", "uname", "whoami", "id",
+  "env", "export", "source", "alias", "history", "clear", "which", "tree",
+  "tmux", "screen", "vim", "vi", "nano", "code", "gh", "kubectl", "helm",
+  "terraform", "ansible", "apt", "apt-get", "yum", "dnf", "pacman", "brew",
+  "snap", "sudo", "bash", "sh", "zsh",
+]);
+
+const SPOKEN_SYMBOLS: Record<string, string> = {
+  dot: ".",
+  period: ".",
+  point: ".",
+  slash: "/",
+  backslash: "\\",
+  dash: "-",
+  hyphen: "-",
+  underscore: "_",
+  pipe: "|",
+  tilde: "~",
+  star: "*",
+  asterisk: "*",
+  colon: ":",
+  semicolon: ";",
+  comma: ",",
+  minus: "-",
+};
+
+const GIT_SUBCOMMAND_FIXES: Record<string, string> = {
+  comet: "commit",
+  comit: "commit",
+  komit: "commit",
+  commmit: "commit",
+  stats: "status",
+  stat: "status",
+  staus: "status",
+  pus: "push",
+  poosh: "push",
+  ad: "add",
+  dif: "diff",
+  branc: "branch",
+  checout: "checkout",
+  chekout: "checkout",
+};
+
+function fixFirstTwoTokens(tokens: string[]): string[] {
+  if (tokens.length >= 2 && tokens[0].toLowerCase() === "git") {
+    const fix = GIT_SUBCOMMAND_FIXES[tokens[1].toLowerCase()];
+    if (fix) tokens[1] = fix;
+  }
+  if (
+    tokens.length >= 2 &&
+    ["get", "gitt", "gti"].includes(tokens[0].toLowerCase()) &&
+    GIT_SUBCOMMAND_FIXES[tokens[1].toLowerCase()]
+  ) {
+    tokens[0] = "git";
+    tokens[1] = GIT_SUBCOMMAND_FIXES[tokens[1].toLowerCase()];
+  }
+  if (tokens.length >= 2 && ["doker", "dokcer"].includes(tokens[0].toLowerCase())) {
+    tokens[0] = "docker";
+  }
+  if (tokens.length >= 2 && tokens[0].toLowerCase() === "docker") {
+    const sub = tokens[1].toLowerCase();
+    if (["compos", "kompos", "composse"].includes(sub)) tokens[1] = "compose";
+  }
+  if (tokens[0] && SHELL_COMMANDS.has(tokens[0].toLowerCase())) {
+    tokens[0] = tokens[0].toLowerCase();
+  }
+  if (
+    tokens.length >= 2 &&
+    ["git", "docker", "docker-compose"].includes(tokens[0])
+  ) {
+    tokens[1] = tokens[1].toLowerCase();
+  }
+  return tokens;
+}
+
+export function normalizeSpokenShellCommand(input: string): string | null {
+  const raw = input.trim();
+  if (!raw) return null;
+  let tokens = raw.split(/\s+/);
+  while (
+    tokens.length > 1 &&
+    ["please", "run", "execute", "tolong", "jalankan"].includes(tokens[0].toLowerCase())
+  ) {
+    tokens = tokens.slice(1);
+  }
+  if (!SHELL_COMMANDS.has(tokens[0].toLowerCase())) return null;
+  tokens = tokens.map((token) => SPOKEN_SYMBOLS[token.toLowerCase()] ?? token);
+  tokens = fixFirstTwoTokens(tokens);
+  let command = tokens.join(" ");
+  command = command.replace(/([A-Za-z0-9_-])\s+\.\s+([A-Za-z0-9_-])/g, "$1.$2");
+  command = command.replace(/([A-Za-z0-9_-])\s+\/\s+([A-Za-z0-9_-])/g, "$1/$2");
+  return command;
+}
+
+export function fixCommandTypos(command: string): string {
+  const tokens = command.trim().split(/\s+/);
+  return fixFirstTwoTokens(tokens).join(" ");
+}
+
 const RISK_MARKERS: Array<[RegExp, string]> = [
   [/(^|[\s;&|(])sudo\s/, "uses sudo"],
   [/(?<!git)(^|[\s;&|(])rm\s/, "deletes files"],
