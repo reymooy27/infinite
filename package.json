@@ -16,7 +16,9 @@
     "db:deploy": "prisma migrate deploy --schema server/prisma/schema.prisma",
     "db:push": "prisma db push --schema server/prisma/schema.prisma",
     "db:studio": "prisma studio --schema server/prisma/schema.prisma",
-    "postinstall": "patch-package && prisma generate"
+    "postinstall": "patch-package && prisma generate",
+    "setup": "node scripts/setup.mjs",
+    "doctor": "node scripts/setup.mjs --check"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",

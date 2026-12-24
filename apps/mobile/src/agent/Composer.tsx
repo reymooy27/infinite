@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Text, TextInput } from "@/components/Text";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -9,10 +9,11 @@ import {
   type OcCommand,
   type OcFilePart,
 } from "@/agent/opencode";
-import { VoiceInputSheet } from "@/agent/VoiceInputSheet";
 import { appendDraft } from "@/voice/protocol";
 import { useVoiceInput } from "@/voice/useVoiceInput";
 import { theme } from "@/theme";
+
+const LEVEL_BARS = [0.45, 0.75, 1, 0.65, 0.4];
 
 export interface ComposerContext {
   tokens: number;
@@ -78,25 +79,38 @@ export const Composer = memo(function Composer({
   const [mentions, setMentions] = useState<string[]>([]);
   const [fileHits, setFileHits] = useState<string[]>([]);
   const [mentionDismissed, setMentionDismissed] = useState(false);
-  const [voiceOpen, setVoiceOpen] = useState(false);
+  const pendingVoiceSubmitRef = useRef(false);
+  const submitRef = useRef<(text?: string) => void>(() => {});
 
   const voice = useVoiceInput({
     lang: "id",
     onFinal: (text) => {
+      if (pendingVoiceSubmitRef.current) {
+        pendingVoiceSubmitRef.current = false;
+        const combined = input.trim() ? `${input.trimEnd()} ${text}`.trim() : text;
+        submitRef.current(combined);
+        return;
+      }
       setInput((prev) => appendDraft(prev, text));
-      setVoiceOpen(false);
     },
   });
 
-  const openVoice = () => {
-    if (busy) return;
-    setVoiceOpen(true);
-    voice.start();
-  };
+  const voiceActive =
+    voice.status === "connecting" ||
+    voice.status === "recording" ||
+    voice.status === "processing";
 
-  const closeVoice = () => {
-    voice.cancel();
-    setVoiceOpen(false);
+  const toggleVoice = () => {
+    if (busy || voice.available !== true) return;
+    if (voice.status === "recording") {
+      voice.stop();
+      return;
+    }
+    if (voice.status === "connecting" || voice.status === "processing") {
+      voice.cancel();
+      return;
+    }
+    voice.start();
   };
 
   const atQuery = /(?:^|\s)@([\w./@+-]*)$/.exec(input)?.[1];
@@ -142,15 +156,38 @@ export const Composer = memo(function Composer({
         ? cmdList.map((c) => `/${c.name}`)
         : [];
 
-  const submit = () => {
-    const text = input.trim();
+  const submit = (overrideText?: string) => {
+    const raw = overrideText ?? input;
+    const text = raw.trim();
     if ((!text && mentions.length === 0 && attachments.length === 0) || busy) return;
-    const parts = buildMentionParts(input, mentions, directory);
+    const parts = buildMentionParts(raw, mentions, directory);
     setInput("");
     setMentions([]);
     setFileHits([]);
     setMentionDismissed(false);
     onSend(text, parts);
+  };
+  submitRef.current = submit;
+
+  useEffect(() => {
+    if (voice.status === "error" || voice.status === "idle") {
+      pendingVoiceSubmitRef.current = false;
+    }
+  }, [voice.status]);
+
+  const handleVoiceSubmit = () => {
+    if (!voiceActive) {
+      submit();
+      return;
+    }
+    if (voice.status === "connecting") {
+      pendingVoiceSubmitRef.current = false;
+      voice.cancel();
+      if (input.trim()) submit();
+      return;
+    }
+    pendingVoiceSubmitRef.current = true;
+    if (voice.status === "recording") voice.stop();
   };
 
   return (
@@ -265,6 +302,20 @@ export const Composer = memo(function Composer({
         </View>
       ) : null}
 
+      {voice.status === "error" ? (
+        <Pressable
+          style={styles.voiceErrorRow}
+          onPress={() => voice.start()}
+          accessibilityRole="button"
+          accessibilityLabel="Coba lagi voice input"
+        >
+          <Ionicons name="mic-off-outline" size={13} color={theme.danger} />
+          <Text style={styles.voiceErrorText} numberOfLines={2}>
+            {voice.error?.message || "Terjadi kesalahan voice input."}
+          </Text>
+        </Pressable>
+      ) : null}
+
       <View style={styles.composer}>
         <Pressable
           style={styles.attachBtn}
@@ -306,21 +357,32 @@ export const Composer = memo(function Composer({
           )}
         </Pressable>
         <View style={styles.inputWrap}>
-          {!input ? (
-            <Text pointerEvents="none" style={styles.placeholder}>
-              Ask anything
+          {voiceActive && (voice.committed || voice.tentative) ? (
+            <Text style={styles.voiceInputText} numberOfLines={4}>
+              {input.trim() ? `${input.trimEnd()} ` : ""}
+              {voice.committed ? <Text>{voice.committed}</Text> : null}
+              {voice.committed && voice.tentative ? " " : null}
+              {voice.tentative ? <Text style={styles.voiceTentative}>{voice.tentative}</Text> : null}
             </Text>
-          ) : null}
-          <TextInput
-            value={input}
-            onChangeText={(v) => {
-              setInput(v);
-              setMentionDismissed(false);
-            }}
-            multiline
-            editable={!busy}
-            style={styles.input}
-          />
+          ) : (
+            <>
+              {!input ? (
+                <Text pointerEvents="none" style={styles.placeholder}>
+                  Ask anything
+                </Text>
+              ) : null}
+              <TextInput
+                value={input}
+                onChangeText={(v) => {
+                  setInput(v);
+                  setMentionDismissed(false);
+                }}
+                multiline
+                editable={!busy}
+                style={styles.input}
+              />
+            </>
+          )}
         </View>
         {busy ? (
           <Pressable
@@ -339,26 +401,53 @@ export const Composer = memo(function Composer({
         ) : (
           <>
             <Pressable
-              style={[styles.micBtn, voiceOpen && styles.micBtnActive]}
-              onPress={openVoice}
+              style={[
+                styles.micBtn,
+                voice.available !== true && styles.micBtnDisabled,
+                voiceActive && styles.micBtnActive,
+                voice.status === "recording" && styles.micBtnRecording,
+              ]}
+              onPress={toggleVoice}
+              disabled={busy || voice.available !== true}
               accessibilityRole="button"
-              accessibilityLabel="Voice input"
+              accessibilityLabel={
+                voice.available !== true
+                  ? "Voice input belum tersedia — model Whisper belum terpasang"
+                  : voice.status === "recording"
+                    ? "Stop recording"
+                    : "Voice input"
+              }
             >
-              <Ionicons
-                name={voiceOpen ? "mic" : "mic-outline"}
-                size={15}
-                color={voiceOpen ? theme.accent : theme.fgDim}
-              />
+              {voice.available !== true ? (
+                <Ionicons name="mic-off-outline" size={15} color={theme.fgDim} />
+              ) : voice.status === "recording" ? (
+                <View style={styles.voiceBars} accessibilityLabel="Audio level">
+                  {LEVEL_BARS.map((weight, index) => (
+                    <View
+                      key={index}
+                      style={[
+                        styles.voiceBar,
+                        { height: 3 + Math.min(1, voice.level * weight) * 15 },
+                      ]}
+                    />
+                  ))}
+                  <Ionicons name="stop" size={11} color={theme.danger} />
+                </View>
+              ) : voiceActive ? (
+                <ActivityIndicator size="small" color={theme.danger} />
+              ) : (
+                <Ionicons name="mic-outline" size={15} color={theme.fgDim} />
+              )}
             </Pressable>
             <Pressable
               style={[
                 styles.sendBtn,
-                (!input.trim() || voiceOpen) && styles.sendBtnDisabled,
+                !input.trim() && !voiceActive && styles.sendBtnDisabled,
               ]}
-              onPress={submit}
-              disabled={voiceOpen || (!input.trim() && mentions.length === 0 && attachments.length === 0)}
+              onPress={handleVoiceSubmit}
+              disabled={!voiceActive && !input.trim() && mentions.length === 0 && attachments.length === 0}
               accessibilityRole="button"
-              accessibilityLabel="Send"
+              accessibilityLabel={voiceActive ? "Stop and send" : "Send"}
             >
               <Ionicons name="arrow-up" size={18} color={theme.bg} />
             </Pressable>
@@ -366,18 +455,6 @@ export const Composer = memo(function Composer({
         )}
       </View>
 
-      <VoiceInputSheet
-        visible={voiceOpen}
-        status={voice.status}
-        committed={voice.committed}
-        tentative={voice.tentative}
-        level={voice.level}
-        elapsed={voice.elapsed}
-        error={voice.error}
-        onStop={voice.stop}
-        onRetry={() => voice.start()}
-        onClose={closeVoice}
-      />
     </View>
   );
 });
@@ -527,14 +604,28 @@ const styles = StyleSheet.create({
   },
   sendBtnDisabled: { opacity: 0.35 },
   micBtn: {
-    width: 32,
+    minWidth: 32,
     height: 32,
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: theme.bg,
   },
-  micBtnActive: { backgroundColor: `${theme.accent}1f` },
+  micBtnDisabled: { opacity: 0.4 },
+  micBtnActive: { backgroundColor: `${theme.danger}1f` },
+  micBtnRecording: { paddingHorizontal: 10 },
+  voiceBars: { flexDirection: "row", alignItems: "center", gap: 3 },
+  voiceBar: { width: 3, borderRadius: 2, backgroundColor: theme.danger },
+  voiceErrorRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 4,
+    paddingBottom: 6,
+  },
+  voiceErrorText: { color: theme.danger, fontSize: 11, flex: 1 },
+  voiceInputText: { color: theme.fg, fontSize: 15, lineHeight: 21 },
+  voiceTentative: { color: theme.fgDim, fontStyle: "italic" },
   stopBtn: {
     width: 40,
     height: 40,

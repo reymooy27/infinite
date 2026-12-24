@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { useCallback } from "react";
-import { Copy, Image as ImageIcon, Mic, MoreHorizontal } from "lucide-react";
+import { Copy, Image as ImageIcon, MoreHorizontal } from "lucide-react";
+import VoiceInlineButton from "@/components/VoiceInlineButton";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import type { QuickBarSlot } from "@/stores/useSettingsStore";
 
@@ -11,6 +12,8 @@ export function QuickBar({
   onPaste,
   onPasteImage,
   onVoice,
+  onVoicePreview,
+  voiceShortcutEvent,
   onToggleDrawer,
   copyFeedback,
   pasteFeedback,
@@ -21,7 +24,9 @@ export function QuickBar({
   onCopy: () => void;
   onPaste: () => void;
   onPasteImage: () => void;
-  onVoice: () => void;
+  onVoice: (text: string) => void;
+  onVoicePreview?: (preview: { committed: string; tentative: string }) => void;
+  voiceShortcutEvent?: string;
   onToggleDrawer: () => void;
   copyFeedback: boolean;
   pasteFeedback: boolean;
@@ -46,9 +51,13 @@ export function QuickBar({
       onTouchEnd={(e) => e.stopPropagation()}
       className="flex items-center gap-1 px-2 py-1.5 mr-5 bg-neutral-900/90 backdrop-blur-sm border border-neutral-700 rounded-lg overflow-x-auto scrollbar-hide"
     >
-      <button onClick={onVoice} className={`${btn} !text-blue-400`} title="Voice Input" aria-label="Voice Input">
-        <Mic size={13} />
-      </button>
+      <VoiceInlineButton
+        onText={onVoice}
+        onPreview={onVoicePreview}
+        shortcutEvent={voiceShortcutEvent}
+        iconSize={13}
+        className={`${btn} !text-blue-400`}
+      />
       {slots.map((s) => (
         <button key={s.label + (s.isTmux ? "-tmux" : "")} onClick={() => press(s)} className={btn}>{s.label}</button>
       ))}

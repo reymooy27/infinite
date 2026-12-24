@@ -4,10 +4,11 @@ import { createServer, Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { cleanTranscript } from "./voice-audio.js";
+import { CODING_PROMPT, applyCodingVocabulary } from "./voice-vocab.js";
 import { logger } from "./logger.js";
 
-const DEFAULT_MODEL = "ggml-small-q5_1.bin";
-const DEFAULT_VAD_MODEL = "ggml-silero-v6.2.0.bin";
+const DEFAULT_MODEL = "ggml-small-id-q8_0.bin";
+const AUDIO_CTX = 512;
 const STARTUP_TIMEOUT_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 45_000;
 const STDERR_TAIL_CHARS = 2000;
@@ -15,7 +16,6 @@ const STDERR_TAIL_CHARS = 2000;
 interface WhisperEngine {
   child: ChildProcess;
   port: number;
-  modelPath: string;
   busy: number;
   lastUsedAt: number;
   exited: boolean;
@@ -45,10 +45,6 @@ function resolvePaths() {
     path.join(cwd, "server", "models", DEFAULT_MODEL),
     path.join("/app", "whisper", "models", DEFAULT_MODEL),
   ]);
-  const vad = candidate(process.env.WHISPER_VAD_MODEL_PATH, [
-    path.join(cwd, "server", "models", DEFAULT_VAD_MODEL),
-    path.join("/app", "whisper", "models", DEFAULT_VAD_MODEL),
-  ]);
   if (!binary || !existsSync(binary)) {
     throw new Error(
       "Whisper engine belum tersedia. Jalankan `npm run setup:whisper` atau build image Docker.",
@@ -59,12 +55,7 @@ function resolvePaths() {
       "Model Whisper belum tersedia. Jalankan `npm run setup:whisper` atau build image Docker.",
     );
   }
-  if (!vad || !existsSync(vad)) {
-    throw new Error(
-      "Model VAD Whisper belum tersedia. Jalankan `npm run setup:whisper` atau build image Docker.",
-    );
-  }
-  return { binary, model, vad };
+  return { binary, model };
 }
 
 function threads(): number {
@@ -197,7 +188,7 @@ function stopEngine(target: WhisperEngine | null = engine) {
 }
 
 async function startEngine(): Promise<WhisperEngine> {
-  const { binary, model, vad } = resolvePaths();
+  const { binary, model } = resolvePaths();
   const port = await freePort();
   const language = defaultLanguage();
   const args = [
@@ -214,22 +205,16 @@ async function startEngine(): Promise<WhisperEngine> {
     "-nt",
     "-sns",
     "-bs",
-    "5",
+    "2",
     "-ml",
     "-1",
-    "--vad",
-    "-vm",
-    vad,
-    "--vad-min-silence-duration-ms",
-    "500",
-    "--vad-speech-pad-ms",
-    "200",
   ];
   logger.info("[Whisper] Starting local engine", {
     port,
     model: path.basename(model),
     threads: threads(),
     language,
+    beam: 2,
   });
   const child = spawn(binary, args, {
     stdio: ["ignore", "pipe", "pipe"],
@@ -243,7 +228,6 @@ async function startEngine(): Promise<WhisperEngine> {
   const target: WhisperEngine = {
     child,
     port,
-    modelPath: model,
     busy: 0,
     lastUsedAt: Date.now(),
     exited: false,
@@ -298,25 +282,7 @@ export async function ensureWhisperServer(): Promise<void> {
 export interface TranscribeOptions {
   language?: string;
   prompt?: string;
-  signal?: AbortSignal;
-  fresh?: boolean;
   beamSize?: number;
-}
-
-async function reloadWhisperModel(target: WhisperEngine, signal?: AbortSignal): Promise<void> {
-  const form = new FormData();
-  form.set("model", target.modelPath);
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  const response = await fetch(`http://127.0.0.1:${target.port}/load`, {
-    method: "POST",
-    body: form,
-    signal: combined,
-  });
-  const text = await response.text().catch(() => "");
-  if (!response.ok) {
-    throw new Error(text || `Whisper reload failed (${response.status})`);
-  }
 }
 
 export async function transcribeWav(
@@ -330,7 +296,6 @@ export async function transcribeWav(
   target.busy += 1;
   target.lastUsedAt = Date.now();
   try {
-    if (options.fresh) await reloadWhisperModel(target, options.signal);
     const form = new FormData();
     form.set("file", new Blob([new Uint8Array(wav)], { type: "audio/wav" }), "audio.wav");
     form.set("response_format", "json");
@@ -338,15 +303,15 @@ export async function transcribeWav(
     form.set("no_timestamps", "true");
     form.set("suppress_non_speech", "true");
     form.set("temperature", "0");
+    form.set("audio_ctx", String(AUDIO_CTX));
     if (options.beamSize) form.set("beam_size", String(options.beamSize));
-    if (options.prompt) form.set("prompt", options.prompt.slice(-200));
+    const context = options.prompt?.trim();
+    form.set("prompt", context ? `${CODING_PROMPT} ${context}` : CODING_PROMPT);
 
-    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     const response = await fetch(`http://127.0.0.1:${target.port}/inference`, {
       method: "POST",
       body: form,
-      signal,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const payload = (await response.json().catch(() => null)) as
       | { text?: string; error?: string }
@@ -354,13 +319,13 @@ export async function transcribeWav(
     if (!response.ok) {
       throw new Error(payload?.error || `Whisper request failed (${response.status})`);
     }
-    return cleanTranscript(payload?.text || "");
+    return applyCodingVocabulary(cleanTranscript(payload?.text || ""));
   } catch (error) {
-    if (options.signal?.aborted) throw error;
     if (target.exited) {
       throw new Error("Whisper engine berhenti saat memproses audio. Coba lagi.");
     }
     if (error instanceof Error && error.name === "TimeoutError") {
+      stopEngine(target);
       throw new Error("Whisper terlalu lama memproses audio.");
     }
     throw error;
@@ -368,6 +333,25 @@ export async function transcribeWav(
     target.busy -= 1;
     target.lastUsedAt = Date.now();
     scheduleIdleUnload(target);
+  }
+}
+
+export function whisperStatus(): {
+  available: boolean;
+  model: string | null;
+  engine: string | null;
+  error?: string;
+} {
+  try {
+    const { binary, model } = resolvePaths();
+    return { available: true, model: path.basename(model), engine: path.basename(binary) };
+  } catch (error) {
+    return {
+      available: false,
+      model: null,
+      engine: null,
+      error: error instanceof Error ? error.message : String(error),
+    };
   }
 }
 

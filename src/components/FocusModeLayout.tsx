@@ -387,6 +387,15 @@ export default function FocusModeLayout({
         new CustomEvent(`app-paste-image-${activeWindowId}`),
       );
     },
+    Space: () => {
+      if (workspacePanel === "agent") {
+        window.dispatchEvent(new CustomEvent("infinite-voice-toggle-agent"));
+        return;
+      }
+      if (workspacePanel === "terminal" && activeWindowId) {
+        window.dispatchEvent(new CustomEvent(`app-voice-toggle-${activeWindowId}`));
+      }
+    },
     // Ctrl+Shift+T is browser-reserved (reopen closed tab) and can't be
     // intercepted; Enter is free everywhere.
     Enter: activeWindow ? handleAddTab : handleAddTerminal, // new terminal tab

@@ -202,7 +202,7 @@ export function useVoiceToText(options: UseVoiceToTextOptions = {}) {
         if (!navigator.mediaDevices?.getUserMedia) {
           throw new Error("Browser tidak mendukung akses mikrofon.");
         }
-        const stream = await navigator.mediaDevices.getUserMedia({
+        const streamPromise = navigator.mediaDevices.getUserMedia({
           audio: {
             channelCount: 1,
             echoCancellation: true,
@@ -210,11 +210,6 @@ export function useVoiceToText(options: UseVoiceToTextOptions = {}) {
             autoGainControl: true,
           },
         });
-        if (sessionRef.current?.id !== id) {
-          for (const track of stream.getTracks()) track.stop();
-          return;
-        }
-        session.stream = stream;
 
         const AudioContextCtor =
           window.AudioContext ||
@@ -227,8 +222,23 @@ export function useVoiceToText(options: UseVoiceToTextOptions = {}) {
           audioContext = new AudioContextCtor();
         }
         session.audioContext = audioContext;
-        await audioContext.audioWorklet.addModule(workletUrl);
-        if (sessionRef.current?.id !== id) return;
+        let stream: MediaStream;
+        try {
+          await audioContext.audioWorklet.addModule(workletUrl);
+          stream = await streamPromise;
+        } catch (cause) {
+          void streamPromise
+            .then((late) => {
+              for (const track of late.getTracks()) track.stop();
+            })
+            .catch(() => {});
+          throw cause;
+        }
+        if (sessionRef.current?.id !== id) {
+          for (const track of stream.getTracks()) track.stop();
+          return;
+        }
+        session.stream = stream;
 
         const worklet = new AudioWorkletNode(audioContext, "infinite-pcm-capture", {
           channelCount: 1,
@@ -288,6 +298,7 @@ export function useVoiceToText(options: UseVoiceToTextOptions = {}) {
               language: lang,
               sampleRate: 16000,
               audioEncoding: "pcm16",
+              partialText: true,
             }),
           );
         };

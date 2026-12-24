@@ -2,21 +2,24 @@ import type { IncomingMessage } from "node:http";
 import { WebSocket, type RawData } from "ws";
 import { logger } from "./logger.js";
 import {
-  appendTranscript,
   encodeWav,
   findQuietCut,
+  mergeOverlappedTranscript,
   pcm16ToFloat32,
   rms,
+  SILENCE_RMS,
+  stripOverlapPrefix,
   TARGET_SAMPLE_RATE,
+  trimSilence,
 } from "./voice-audio.js";
 import { currentWhisperModel, ensureWhisperServer, transcribeWav } from "./whisper.js";
 
 const MAX_SESSION_SAMPLES = 5 * 60 * TARGET_SAMPLE_RATE;
 const MAX_FRAME_BYTES = 64_000;
-const MIN_PARTIAL_SAMPLES = 1.2 * TARGET_SAMPLE_RATE;
-const MAX_SEGMENT_SAMPLES = 20 * TARGET_SAMPLE_RATE;
-const PARTIAL_INTERVAL_MS = 2_500;
-const SILENCE_RMS = 0.0015;
+const MIN_PARTIAL_SAMPLES = 1 * TARGET_SAMPLE_RATE;
+const MAX_CHUNK_SAMPLES = 10 * TARGET_SAMPLE_RATE;
+const OVERLAP_SAMPLES = 1 * TARGET_SAMPLE_RATE;
+const PARTIAL_INTERVAL_MS = 1_500;
 const MAX_START_BYTES = 4_096;
 
 function envInt(name: string, fallback: number): number {
@@ -24,7 +27,7 @@ function envInt(name: string, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
 }
 
-const FINAL_BEAM_SIZE = envInt("WHISPER_BEAM_SIZE", 5);
+const FINAL_BEAM_SIZE = envInt("WHISPER_BEAM_SIZE", 2);
 const TENTATIVE_BEAM_SIZE = envInt("WHISPER_TENTATIVE_BEAM_SIZE", 1);
 
 type AudioEncoding = "pcm16" | "float32";
@@ -71,8 +74,6 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
   let lastEmittedTentative = "";
   let revision = 0;
   let lastPartialAt = 0;
-  const abort = new AbortController();
-  let tentativeAbort: AbortController | null = null;
 
   const safeSend = (payload: unknown) => {
     if (closed || ws.readyState !== WebSocket.OPEN) return;
@@ -85,7 +86,6 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
 
   const fail = (message: string) => {
     if (closed) return;
-    abort.abort();
     if (ws.readyState === WebSocket.OPEN) {
       try {
         ws.send(JSON.stringify({ type: "error", message }));
@@ -134,37 +134,20 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
 
   const transcribeChunk = async (
     samples: Float32Array,
-    options: { fresh?: boolean; beamSize?: number; signal?: AbortSignal } = {},
+    options: { beamSize?: number } = {},
   ): Promise<string> => {
-    if (samples.length === 0 || rms(samples) < SILENCE_RMS) return "";
-    const wav = encodeWav(samples, TARGET_SAMPLE_RATE);
-    const signal = options.signal
-      ? AbortSignal.any([abort.signal, options.signal])
-      : abort.signal;
+    const trimmed = trimSilence(samples, TARGET_SAMPLE_RATE);
+    if (trimmed.length === 0 || rms(trimmed) < SILENCE_RMS) return "";
+    const wav = encodeWav(trimmed, TARGET_SAMPLE_RATE);
     return transcribeWav(wav, {
       language,
-      prompt: committed ? committed.slice(-200) : undefined,
-      signal,
-      fresh: options.fresh,
+      prompt: committed ? committed.slice(-160) : undefined,
       beamSize: options.beamSize,
     });
   };
 
-  const transcribeTentative = async (samples: Float32Array): Promise<string> => {
-    const controller = new AbortController();
-    tentativeAbort = controller;
-    try {
-      return await transcribeChunk(samples, {
-        beamSize: TENTATIVE_BEAM_SIZE,
-        signal: controller.signal,
-      });
-    } catch (error) {
-      if (controller.signal.aborted || finishing || closed) return "";
-      throw error;
-    } finally {
-      if (tentativeAbort === controller) tentativeAbort = null;
-    }
-  };
+  const transcribeTentative = (samples: Float32Array): Promise<string> =>
+    transcribeChunk(samples, { beamSize: TENTATIVE_BEAM_SIZE });
 
   const pump = async () => {
     if (processing || closed) return;
@@ -175,14 +158,18 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
           while (segmentLength > 0 && !closed) {
             const samples = allSamples();
             const cut =
-              samples.length > MAX_SEGMENT_SAMPLES
-                ? findQuietCut(samples, MAX_SEGMENT_SAMPLES, TARGET_SAMPLE_RATE)
+              samples.length > MAX_CHUNK_SAMPLES
+                ? findQuietCut(samples, MAX_CHUNK_SAMPLES, TARGET_SAMPLE_RATE)
                 : samples.length;
             const chunk = samples.subarray(0, cut);
-            replaceSegment(samples.subarray(cut));
-            const text = await transcribeChunk(chunk, { fresh: true, beamSize: FINAL_BEAM_SIZE });
+            if (cut < samples.length) {
+              replaceSegment(samples.subarray(Math.max(0, cut - OVERLAP_SAMPLES)));
+            } else {
+              replaceSegment(new Float32Array());
+            }
+            const text = await transcribeChunk(chunk, { beamSize: FINAL_BEAM_SIZE });
             if (closed) return;
-            if (text) committed = appendTranscript(committed, text);
+            if (text) committed = mergeOverlappedTranscript(committed, text);
             tentative = "";
             emitUpdate();
             if (cut >= samples.length) break;
@@ -204,14 +191,14 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
           return;
         }
 
-        if (segmentLength >= MAX_SEGMENT_SAMPLES) {
+        if (segmentLength >= MAX_CHUNK_SAMPLES) {
           const samples = allSamples();
-          const cut = findQuietCut(samples, MAX_SEGMENT_SAMPLES, TARGET_SAMPLE_RATE);
+          const cut = findQuietCut(samples, MAX_CHUNK_SAMPLES, TARGET_SAMPLE_RATE);
           const chunk = samples.subarray(0, cut);
-          replaceSegment(samples.subarray(cut));
-          const text = await transcribeChunk(chunk, { fresh: true, beamSize: FINAL_BEAM_SIZE });
+          replaceSegment(samples.subarray(Math.max(0, cut - OVERLAP_SAMPLES)));
+          const text = await transcribeChunk(chunk, { beamSize: FINAL_BEAM_SIZE });
           if (closed) return;
-          if (text) committed = appendTranscript(committed, text);
+          if (text) committed = mergeOverlappedTranscript(committed, text);
           tentative = "";
           emitUpdate();
           continue;
@@ -227,8 +214,10 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
           if (rms(snapshot) >= SILENCE_RMS) {
             const text = await transcribeTentative(snapshot);
             if (closed) return;
-            if (text !== tentative) {
-              tentative = text;
+            if (finishing) break;
+            const remainder = stripOverlapPrefix(committed, text);
+            if (remainder !== tentative) {
+              tentative = remainder;
               emitUpdate();
             }
           }
@@ -236,7 +225,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
         break;
       }
     } catch (error) {
-      if (closed || abort.signal.aborted) return;
+      if (closed) return;
       logger.warn("[Voice] Transcription session failed", { error: messageFromError(error) });
       fail(messageFromError(error));
     } finally {
@@ -320,14 +309,12 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
       }
       if (finishing) return;
       finishing = true;
-      tentativeAbort?.abort();
       dirty = true;
       void pump();
       return;
     }
     if (command.type === "cancel") {
       closed = true;
-      abort.abort();
       try {
         ws.close(1000, "cancelled");
       } catch {
@@ -384,10 +371,8 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
 
   ws.on("close", () => {
     closed = true;
-    abort.abort();
   });
   ws.on("error", () => {
     closed = true;
-    abort.abort();
   });
 }

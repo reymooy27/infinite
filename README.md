@@ -139,19 +139,30 @@ A Monaco-based editor for the active project's directory:
 
 Voice input records raw PCM in the browser (16 kHz mono, 100 ms AudioWorklet
 chunks) and streams it over `/ws/voice` to a local `whisper.cpp` server. The
-server runs `ggml-small-q5_1.bin` with Silero VAD, emits live committed and
-tentative transcript updates, and commits finished segments on pause/stop.
-Nothing is sent to Google or a cloud STT provider.
+server runs `ggml-small-id-q8_0.bin` (Indonesian fine-tune) with leading and
+trailing silence trimmed, the keyboard dictionary's 520+ coding terms converted
+into a Whisper initial prompt plus transcript normalization, streams live
+partial transcripts while recording, and commits 10s chunks with 1s audio
+overlap deduped at word boundaries. Nothing is sent to Google or a cloud STT
+provider.
 
-- **Dev setup**: `npm run setup:whisper` builds the vendored engine from
-  `vendor/whisper.cpp` into `.whisper-build/bin/whisper-server` and downloads
-  the pinned `ggml-small-q5_1.bin` (~181 MiB) and `ggml-silero-v6.2.0.bin`
-  (~0.9 MiB) into `server/models/` (SHA-256 verified, gitignored).
-- **Docker**: `Dockerfile.server` builds the engine and bakes both models into
-  the image (image grows ~185–190 MB), so `docker compose up` works offline.
+- **Dev setup**: `npm run setup` prepares `.env`, installs dependencies,
+  downloads the pinned `ggml-small-id-q8_0.bin` (~252 MiB) into
+  `server/models/`, builds the vendored engine from `vendor/whisper.cpp` into
+  `.whisper-build/bin/whisper-server`, and applies migrations; `npm run doctor`
+  checks the result. The model is SHA-256 verified, gitignored, and a local
+  runtime asset — not committed to git. (`npm run setup:whisper` still builds
+  and downloads just the voice pieces.)
+- **Docker**: `Dockerfile.server` ships only the engine binary; the model is
+  not baked into the image. On first container start the entrypoint downloads
+  it into the mounted `./server/models` directory (or reuses an existing model
+  there), so the image stays small. Voice input is disabled until the model is
+  available (`GET /api/voice/status`).
+- **Desktop shortcut**: `Ctrl/Cmd+Shift+Space` toggles voice recording for the
+  active Agent or Terminal panel.
 - **Env overrides**: `WHISPER_SERVER_BIN`, `WHISPER_MODEL_PATH`,
-  `WHISPER_VAD_MODEL_PATH`, `WHISPER_THREADS` (default half the cores),
-  `WHISPER_BEAM_SIZE` (default `5`; set `2` for faster final decodes),
+  `WHISPER_THREADS` (default half the cores),
+  `WHISPER_BEAM_SIZE` (default `2`; set `1` for fastest final decodes),
   `WHISPER_TENTATIVE_BEAM_SIZE` (default `1`; live partial decodes),
   `WHISPER_LANGUAGE` (default `id`), `WHISPER_IDLE_TIMEOUT_MS` (default
   `600000`; `0` keeps the model loaded).
@@ -557,6 +568,17 @@ Docker.
 - Node.js 20+
 - npm
 
+### One-command setup (recommended)
+
+```bash
+npm run setup    # install deps, create .env + secret, download Whisper model, build voice engine, apply DB migrations
+npm run doctor   # verify everything is ready
+npm run dev
+```
+
+`npm run setup -- --docker` prepares `.env` from `.env.docker` and prefetches the
+Whisper model for Docker (`docker compose up -d --build` after that).
+
 ### 1. Configure environment
 
 ```bash
@@ -867,6 +889,8 @@ npm run dev
 npm run build
 npm run start
 npm run lint
+npm run setup            # one-command local setup
+npm run doctor           # verify prerequisites and installation
 npm run db:deploy
 npm run db:migrate
 npm run db:studio
@@ -923,6 +947,7 @@ docker build -f Dockerfile.server -t infinite-server .
 docker run -d \
   --name infinite-server \
   -p 7891:7891 \
+  -v "$PWD/server/models:/app/whisper/models" \
   -e DATABASE_URL=file:/data/infinite.db \
   -e ENCRYPTION_SECRET=... \
   -e PORT=7891 \

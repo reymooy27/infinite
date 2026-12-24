@@ -12,7 +12,6 @@ import {
   ListChecks,
   Loader2,
   MessageSquarePlus,
-  Mic,
   Minimize2,
   Plus,
   Shield,
@@ -37,7 +36,7 @@ import { useProjectStore } from "@/stores/useProjectStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import ModelPicker from "@/components/ModelPicker";
 import SessionPicker, { type PickableSession } from "@/components/SessionPicker";
-import VoiceInputOverlay from "@/components/VoiceInputOverlay";
+import VoiceInlineButton from "@/components/VoiceInlineButton";
 import {
   ActivityGroup,
   CompactionMarker,
@@ -404,7 +403,10 @@ export default function AgentChat({
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [cmdIdx, setCmdIdx] = useState(0);
-  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voicePreview, setVoicePreview] = useState({ committed: "", tentative: "" });
+  const [voiceActive, setVoiceActive] = useState(false);
+  const [voiceFinishSignal, setVoiceFinishSignal] = useState(0);
+  const pendingVoiceSubmitRef = useRef(false);
   const [files, setFiles] = useState<DraftFile[]>([]);
   const [todos, setTodos] = useState<OcTodo[]>([]);
   const [fileHits, setFileHits] = useState<string[]>([]);
@@ -437,7 +439,7 @@ export default function AgentChat({
   const openingThreadRef = useRef(false);
   const pendingSendRef = useRef(false);
   const pendingBaseRef = useRef<Set<string>>(new Set());
-  const sendRef = useRef<(() => void) | null>(null);
+  const sendRef = useRef<((text?: string) => void) | null>(null);
   const draftModelRef = useRef<OcModel | null>(null);
   draftModelRef.current = draftModel;
   const harnessSeqRef = useRef(0);
@@ -1863,8 +1865,8 @@ export default function AgentChat({
     }
   };
 
-  const send = async () => {
-    const text = input.trim();
+  const send = async (overrideText?: string) => {
+    const text = (overrideText ?? input).trim();
     if ((!text && files.length === 0) || !projectId) return;
     if (draftHarness !== harness) {
       pendingSendRef.current = true;
@@ -2255,30 +2257,20 @@ export default function AgentChat({
   };
 
   const handleVoiceSend = useCallback((text: string) => {
+    if (pendingVoiceSubmitRef.current) {
+      pendingVoiceSubmitRef.current = false;
+      const combined = input.trim() ? `${input.trimEnd()} ${text}` : text;
+      void sendRef.current?.(combined);
+      return;
+    }
     setInput((prev) => (prev ? `${prev.trimEnd()} ${text}` : text));
     setDismissed(false);
     taRef.current?.focus();
-  }, []);
+  }, [input]);
 
-  const translateVoice = useCallback(async (text: string) => {
-    try {
-      const { ninerouterApiKey, ninerouterModel } = useSettingsStore.getState();
-      const res = await fetch("/api/voice/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text,
-          apiKey: ninerouterApiKey || undefined,
-          model: ninerouterModel || undefined,
-        }),
-      });
-      if (!res.ok) throw new Error("Translation failed");
-      const data = await res.json();
-      return data.translated || text;
-    } catch {
-      return text;
-    }
-  }, []);
+  useEffect(() => {
+    if (!voiceActive) pendingVoiceSubmitRef.current = false;
+  }, [voiceActive]);
 
   const threadBusy = (t: AgentThread) =>
     t.status === "running" ||
@@ -2835,27 +2827,40 @@ export default function AgentChat({
                           : "model"}
                   </span>
                 </button>
-                <textarea
-                  ref={taRef}
-                  rows={1}
-                  value={input}
-                  onChange={(e) => {
-                    setInput(e.target.value);
-                    setDismissed(false);
-                    setMentionDismissed(false);
-                    setCmdIdx(0);
-                  }}
-                  onKeyDown={handleKeyDown}
-                  onPaste={(e) => {
-                    if (showAttach && e.clipboardData.files.length > 0) {
-                      e.preventDefault();
-                      void addFiles(e.clipboardData.files);
-                    }
-                  }}
-                  placeholder="Ask anything"
-                  disabled={activeBusy}
-                  className="min-h-9 flex-1 resize-none bg-transparent px-1.5 py-2 text-sm text-neutral-100 outline-none placeholder:text-xs placeholder:font-normal placeholder:text-neutral-600 disabled:opacity-50"
-                />
+                {voicePreview.committed || voicePreview.tentative ? (
+                  <div className="flex min-h-9 min-w-0 flex-1 items-start px-1.5 py-2 text-sm leading-normal">
+                    <div className="max-h-32 w-full overflow-y-auto whitespace-pre-wrap break-words text-neutral-100">
+                      {input.trim() ? <span>{input.trimEnd()} </span> : null}
+                      {voicePreview.committed ? <span>{voicePreview.committed}</span> : null}
+                      {voicePreview.committed && voicePreview.tentative ? " " : null}
+                      {voicePreview.tentative ? (
+                        <span className="italic text-neutral-500">{voicePreview.tentative}</span>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <textarea
+                    ref={taRef}
+                    rows={1}
+                    value={input}
+                    onChange={(e) => {
+                      setInput(e.target.value);
+                      setDismissed(false);
+                      setMentionDismissed(false);
+                      setCmdIdx(0);
+                    }}
+                    onKeyDown={handleKeyDown}
+                    onPaste={(e) => {
+                      if (showAttach && e.clipboardData.files.length > 0) {
+                        e.preventDefault();
+                        void addFiles(e.clipboardData.files);
+                      }
+                    }}
+                    placeholder="Ask anything"
+                    disabled={activeBusy}
+                    className="min-h-9 flex-1 resize-none bg-transparent px-1.5 py-2 text-sm text-neutral-100 outline-none placeholder:text-xs placeholder:font-normal placeholder:text-neutral-600 disabled:opacity-50"
+                  />
+                )}
                 {showPlanToggle && (
                   <button
                     type="button"
@@ -2878,13 +2883,15 @@ export default function AgentChat({
                     )}
                   </button>
                 )}
-                <button
-                  onClick={() => setVoiceOpen(true)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 hover:bg-neutral-800 hover:text-sky-300 disabled:opacity-40 cursor-pointer"
-                  title="Voice input"
-                >
-                  <Mic size={15} />
-                </button>
+                <VoiceInlineButton
+                  onText={handleVoiceSend}
+                  onPreview={setVoicePreview}
+                  onActiveChange={setVoiceActive}
+                  finishSignal={voiceFinishSignal}
+                  shortcutEvent="infinite-voice-toggle-agent"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-sky-300 cursor-pointer"
+                  iconSize={15}
+                />
                 {activeBusy ? (
                   <button
                     onClick={() => void stop()}
@@ -2901,10 +2908,17 @@ export default function AgentChat({
                   </button>
                 ) : (
                   <button
-                    onClick={() => void send()}
-                    disabled={!input.trim() && files.length === 0}
+                    onClick={() => {
+                      if (voiceActive) {
+                        pendingVoiceSubmitRef.current = true;
+                        setVoiceFinishSignal((n) => n + 1);
+                        return;
+                      }
+                      void send();
+                    }}
+                    disabled={!voiceActive && !input.trim() && files.length === 0}
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-950 hover:bg-white disabled:opacity-40 cursor-pointer"
-                    title="Send"
+                    title={voiceActive ? "Stop and send" : "Send"}
                   >
                     <ArrowUp size={17} />
                   </button>
@@ -2978,12 +2992,6 @@ export default function AgentChat({
         />
       )}
 
-      <VoiceInputOverlay
-        isOpen={voiceOpen}
-        onClose={() => setVoiceOpen(false)}
-        onSend={handleVoiceSend}
-        onTranslate={translateVoice}
-      />
     </div>
   );
 }

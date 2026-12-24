@@ -12,7 +12,6 @@ import {
   FileTerminal,
   Image as ImageIcon,
   Loader2,
-  Mic,
   RefreshCw,
   SquareTerminal,
   Upload,
@@ -21,7 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QuickBar } from "@/components/QuickBar";
 import { suggest, recordCommand, isShellPromptLine } from "@/lib/commandSuggestions";
 import { ShortcutDrawer } from "@/components/ShortcutDrawer";
-import VoiceInputOverlay from "@/components/VoiceInputOverlay";
+import VoiceInlineButton from "@/components/VoiceInlineButton";
 import TerminalNextButton from "@/components/TerminalNextButton";
 import AgentChat from "./AgentChat";
 import { useFileTransferStore } from "@/stores/useFileTransferStore";
@@ -78,9 +77,9 @@ export const SSHPane = ({
     return window.matchMedia("(max-width: 767px)").matches;
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [voicePreview, setVoicePreview] = useState({ committed: "", tentative: "" });
   const suggestBufRef = useRef("");
   const inputTrackerRef = useRef<((data: string) => void) | null>(null);
-  const [voiceOverlayOpen, setVoiceOverlayOpen] = useState(false);
   const showTerminalShortcuts = useSettingsStore(
     (s) => s.showTerminalShortcuts,
   );
@@ -1600,35 +1599,7 @@ export const SSHPane = ({
     }
   }, []);
 
-  const openVoiceOverlay = useCallback(() => {
-    setVoiceOverlayOpen(true);
-  }, []);
-
-  const closeVoiceOverlay = useCallback(() => {
-    setVoiceOverlayOpen(false);
-  }, []);
-
   const mobileFocusFlow = isMobile && focusMode;
-
-  const translateVoice = useCallback(async (text: string) => {
-    try {
-      const { ninerouterApiKey, ninerouterModel } = useSettingsStore.getState();
-      const res = await fetch("/api/voice/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text,
-          apiKey: ninerouterApiKey || undefined,
-          model: ninerouterModel || undefined,
-        }),
-      });
-      if (!res.ok) throw new Error("Translation failed");
-      const data = await res.json();
-      return data.translated || text;
-    } catch {
-      return text;
-    }
-  }, []);
 
   return (
     <div
@@ -1686,7 +1657,9 @@ export const SSHPane = ({
                 onCopy={handleCopy}
                 onPaste={handlePaste}
                 onPasteImage={handlePasteImage}
-                onVoice={openVoiceOverlay}
+                onVoice={handleVoiceSend}
+                onVoicePreview={setVoicePreview}
+                voiceShortcutEvent={isActive && windowId ? `app-voice-toggle-${windowId}` : undefined}
                 onToggleDrawer={() => setDrawerOpen((o) => !o)}
                 copyFeedback={copyFeedback}
                 pasteFeedback={pasteFeedback}
@@ -1826,13 +1799,13 @@ export const SSHPane = ({
               )}
             </button>
             <div className="w-px h-4 bg-neutral-700" />
-            <button
-              onClick={openVoiceOverlay}
+            <VoiceInlineButton
+              onText={handleVoiceSend}
+              onPreview={setVoicePreview}
+              shortcutEvent={isActive && windowId ? `app-voice-toggle-${windowId}` : undefined}
+              iconSize={16}
               className="flex-1 h-7 px-1 flex items-center justify-center rounded-md text-[10px] text-blue-400 hover:text-blue-300 hover:bg-blue-600/20 transition-colors cursor-pointer font-mono"
-              title="Voice Input (Speech to Text)"
-            >
-              <Mic className="w-4 h-4" />
-            </button>
+            />
             <div className="w-px h-4 bg-neutral-700" />
             <button
               onClick={handleUploadClick}
@@ -1853,6 +1826,15 @@ export const SSHPane = ({
           {showTmuxShortcuts && tmuxButtons}
         </div>
       )}
+      {voicePreview.committed || voicePreview.tentative ? (
+        <div className="pointer-events-none absolute bottom-20 left-1/2 z-40 w-[min(92vw,520px)] -translate-x-1/2 rounded-xl border border-neutral-700 bg-neutral-900/95 px-3 py-2 text-xs leading-relaxed text-neutral-200 shadow-2xl">
+          {voicePreview.committed ? <span>{voicePreview.committed}</span> : null}
+          {voicePreview.committed && voicePreview.tentative ? " " : null}
+          {voicePreview.tentative ? (
+            <span className="italic text-neutral-500">{voicePreview.tentative}</span>
+          ) : null}
+        </div>
+      ) : null}
       {status !== "connected" && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-white text-sm z-50">
           {status === "connecting" && (
@@ -1882,13 +1864,6 @@ export const SSHPane = ({
           )}
         </div>
       )}
-      <VoiceInputOverlay
-        isOpen={voiceOverlayOpen}
-        onClose={closeVoiceOverlay}
-        onSend={handleVoiceSend}
-        isMobile={isMobile}
-        onTranslate={translateVoice}
-      />
     </div>
   );
 };

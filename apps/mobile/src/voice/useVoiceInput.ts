@@ -7,7 +7,7 @@ import {
   type AudioStream,
   type AudioStreamBuffer,
 } from "expo-audio";
-import { getWsBase } from "@/config";
+import { getApiBase, getWsBase } from "@/config";
 import { normalizePcm16, pcm16Level } from "./audio";
 import { parseVoiceMessage } from "./protocol";
 
@@ -48,6 +48,7 @@ export function useVoiceInput(options: VoiceInputOptions = {}) {
   const [error, setError] = useState<Error | null>(null);
   const [level, setLevel] = useState(0);
   const [elapsed, setElapsed] = useState(0);
+  const [available, setAvailable] = useState<boolean | null>(null);
 
   const statusRef = useRef<VoiceInputStatus>("idle");
   const sessionRef = useRef<Session | null>(null);
@@ -219,6 +220,7 @@ export function useVoiceInput(options: VoiceInputOptions = {}) {
                 language: lang,
                 sampleRate: 16000,
                 audioEncoding: "pcm16",
+                partialText: true,
               }),
             );
           } catch {
@@ -323,6 +325,26 @@ export function useVoiceInput(options: VoiceInputOptions = {}) {
   }, [endSession, updateStatus]);
 
   useEffect(() => {
+    let alive = true;
+    const check = () => {
+      fetch(`${getApiBase()}/api/voice/status`)
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error("status failed"))))
+        .then((data: { available?: boolean }) => {
+          if (alive) setAvailable(Boolean(data.available));
+        })
+        .catch(() => {
+          if (alive) setAvailable(false);
+        });
+    };
+    check();
+    const timer = setInterval(check, 15000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const clearTimer = () => {
       if (timer) {
@@ -370,6 +392,7 @@ export function useVoiceInput(options: VoiceInputOptions = {}) {
     error,
     level,
     elapsed,
+    available,
     start,
     stop,
     cancel,
