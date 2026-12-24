@@ -58,7 +58,7 @@ export default function SettingsSidebar({
       role="dialog"
       aria-modal="true"
       aria-label="Settings"
-      className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm md:p-6"
+      className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/70 p-3 md:p-6"
     >
       <button
         type="button"
