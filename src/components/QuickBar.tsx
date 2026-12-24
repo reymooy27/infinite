@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { useCallback } from "react";
-import { Copy, Image as ImageIcon, MoreHorizontal } from "lucide-react";
+import { Copy, MoreHorizontal } from "lucide-react";
 import VoiceInlineButton from "@/components/VoiceInlineButton";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import type { QuickBarSlot } from "@/stores/useSettingsStore";
@@ -9,7 +9,6 @@ export function QuickBar({
   onSend,
   onCopy,
   onPaste,
-  onPasteImage,
   onVoice,
   onVoicePreview,
   voiceShortcutEvent,
@@ -21,7 +20,6 @@ export function QuickBar({
   onSend: (data: string) => void;
   onCopy: () => void;
   onPaste: () => void;
-  onPasteImage: () => void;
   onVoice: (text: string) => void;
   onVoicePreview?: (preview: { committed: string; tentative: string }) => void;
   voiceShortcutEvent?: string;
@@ -63,9 +61,6 @@ export function QuickBar({
       </button>
       <button onClick={onPaste} className={btn}>
         {pasteFeedback ? <span className="text-green-400 text-[10px]">✓</span> : <span className="text-[10px]">Paste</span>}
-      </button>
-      <button onClick={onPasteImage} className={btn} title="Pick Image">
-        {pasteFeedback ? <span className="text-green-400 text-[10px]">✓</span> : <ImageIcon size={13} />}
       </button>
       <button
         onClick={onToggleDrawer}

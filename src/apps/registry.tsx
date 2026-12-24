@@ -1626,7 +1626,6 @@ export const SSHPane = ({
                 onSend={sendShortcut}
                 onCopy={handleCopy}
                 onPaste={handlePaste}
-                onPasteImage={handlePasteImage}
                 onVoice={handleVoiceSend}
                 onVoicePreview={setVoicePreview}
                 voiceShortcutEvent={isActive && windowId ? `app-voice-toggle-${windowId}` : undefined}
