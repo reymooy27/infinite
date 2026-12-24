@@ -1571,10 +1571,27 @@ export const SSHPane = ({
     if (conn) useFileTransferStore.getState().openDownload(conn);
   }, [connectionId]);
 
-  const handleVoiceSend = useCallback((text: string) => {
+  const handleVoiceSend = useCallback(async (text: string) => {
+    const { ninerouterApiKey, ninerouterModel } = useSettingsStore.getState();
+    let command = text;
+    try {
+      const res = await fetch("/api/voice/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text,
+          apiKey: ninerouterApiKey,
+          model: ninerouterModel,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { translated?: string };
+        if (data.translated?.trim()) command = data.translated.trim();
+      }
+    } catch {}
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      inputTrackerRef.current?.(text + "\r");
-      wsRef.current.send(JSON.stringify({ type: "data", data: text + "\r" }));
+      inputTrackerRef.current?.(command + "\r");
+      wsRef.current.send(JSON.stringify({ type: "data", data: command + "\r" }));
     }
   }, []);
 
