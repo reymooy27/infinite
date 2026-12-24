@@ -15,6 +15,12 @@ COPY vendor/whisper.cpp ./vendor/whisper.cpp
 COPY scripts/setup-whisper.mjs ./scripts/setup-whisper.mjs
 RUN node scripts/setup-whisper.mjs --build-only --build-dir /tmp/whisper-build
 
+FROM node:22-alpine AS command-builder
+WORKDIR /app
+RUN apk add --no-cache build-base cmake linux-headers
+COPY scripts/setup-command-model.mjs ./scripts/setup-command-model.mjs
+RUN node scripts/setup-command-model.mjs --build-only --build-dir /tmp/command-build
+
 FROM node:22-alpine AS runner
 WORKDIR /app
 RUN apk add --no-cache tini openssl su-exec libstdc++ libgomp git \
@@ -22,8 +28,10 @@ RUN apk add --no-cache tini openssl su-exec libstdc++ libgomp git \
 COPY --from=deps /app/node_modules ./node_modules
 COPY server/ ./server/
 COPY scripts/setup-whisper.mjs ./scripts/setup-whisper.mjs
+COPY scripts/setup-command-model.mjs ./scripts/setup-command-model.mjs
 COPY prisma.config.ts ./prisma.config.ts
 COPY --from=whisper-builder /tmp/whisper-build/bin/whisper-server ./whisper/whisper-server
+COPY --from=command-builder /tmp/command-build/bin/llama-server ./command-model/llama-server
 RUN mkdir -p ./whisper/models \
   && npx tsc -p server/tsconfig.build.json --outDir ./server-build \
   && chmod +x ./server/docker-entrypoint.sh
@@ -34,6 +42,8 @@ ENV WS_PORT=7891
 ENV OPENCODE_IN_CONTAINER=1
 ENV WHISPER_SERVER_BIN=/app/whisper/whisper-server
 ENV WHISPER_MODEL_PATH=/app/whisper/models/ggml-small-id-q8_0.bin
+ENV COMMAND_MODEL_BIN=/app/command-model/llama-server
+ENV COMMAND_MODEL_PATH=/app/whisper/models/shelp-s135.gguf
 
 EXPOSE 7891
 ENTRYPOINT ["/sbin/tini", "--", "/app/server/docker-entrypoint.sh"]

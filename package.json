@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "setup:opencode": "node scripts/install-opencode-hostd.mjs",
     "setup:whisper": "node scripts/setup-whisper.mjs",
+    "setup:command": "node scripts/setup-command-model.mjs",
     "db:migrate": "prisma migrate dev --schema server/prisma/schema.prisma",
     "db:deploy": "prisma migrate deploy --schema server/prisma/schema.prisma",
     "db:push": "prisma db push --schema server/prisma/schema.prisma",

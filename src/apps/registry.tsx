@@ -1574,6 +1574,7 @@ export const SSHPane = ({
   const handleVoiceSend = useCallback(async (text: string) => {
     const { ninerouterApiKey, ninerouterModel } = useSettingsStore.getState();
     let command = text;
+    let safety: string | undefined;
     try {
       const res = await fetch("/api/voice/translate", {
         method: "POST",
@@ -1585,13 +1586,16 @@ export const SSHPane = ({
         }),
       });
       if (res.ok) {
-        const data = (await res.json()) as { translated?: string };
+        const data = (await res.json()) as { translated?: string; safety?: string };
         if (data.translated?.trim()) command = data.translated.trim();
+        safety = data.safety;
       }
     } catch {}
+    if (safety === "blocked") return;
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      inputTrackerRef.current?.(command + "\r");
-      wsRef.current.send(JSON.stringify({ type: "data", data: command + "\r" }));
+      const payload = safety === "confirm" ? command : command + "\r";
+      inputTrackerRef.current?.(payload);
+      wsRef.current.send(JSON.stringify({ type: "data", data: payload }));
     }
   }, []);
 

@@ -486,10 +486,12 @@ export default function SettingsPanel({
 
       <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 p-3">
         <h3 className="text-[13px] font-medium text-neutral-100">
-          9router AI (Voice-to-Command)
+          Voice-to-Command
         </h3>
         <p className="mt-1 text-[11px] leading-4.5 text-neutral-400">
-          AI translation for voice input to Linux commands. Get your API key from{" "}
+          The local shelp model translates voice into Linux commands. Optional
+          9router API fallback is used when the local model is unavailable; get
+          a key from{" "}
           <a
             href="https://9router.dev"
             target="_blank"
@@ -502,7 +504,7 @@ export default function SettingsPanel({
         </p>
         <div className="mt-3 space-y-2">
           <div>
-            <label className="text-[11px] text-neutral-400">API Key</label>
+            <label className="text-[11px] text-neutral-400">9router API Key (optional)</label>
             <input
               type="password"
               value={ninerouterApiKey}
@@ -512,7 +514,7 @@ export default function SettingsPanel({
             />
           </div>
           <div>
-            <label className="text-[11px] text-neutral-400">Model</label>
+            <label className="text-[11px] text-neutral-400">9router Model (optional)</label>
             <input
               value={ninerouterModel}
               onChange={(e) => setNinerouterModel(e.target.value)}
@@ -521,7 +523,8 @@ export default function SettingsPanel({
             />
           </div>
           <p className="text-[10px] text-neutral-500">
-            Without API key, voice translation uses rule-based fallback only.
+            The local model runs automatically. Without an API key, the 9router
+            fallback is skipped and rule-based translation is used instead.
           </p>
         </div>
       </div>

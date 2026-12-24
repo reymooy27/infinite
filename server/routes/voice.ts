@@ -1,6 +1,10 @@
 import { Router, type Request, type Response } from "express";
 import { logger } from "../lib/logger.js";
 import { whisperStatus } from "../lib/whisper.js";
+import {
+  commandModelStatus,
+  translateWithLocalCommandModel,
+} from "../lib/command-model.js";
 
 const router = Router();
 
@@ -13,7 +17,9 @@ interface TranslateRequest {
 interface TranslateResponse {
   translated: string;
   original: string;
-  source: "rule" | "ai";
+  source: "rule" | "ai" | "local";
+  safety?: string;
+  explanation?: string;
 }
 
 const SYSTEM_PROMPT = `You are a voice-to-command translator for Linux/Unix terminals.
@@ -146,7 +152,7 @@ async function translateWith9Router(text: string, apiKey?: string, model?: strin
 }
 
 router.get("/status", (_req: Request, res: Response) => {
-  res.json(whisperStatus());
+  res.json({ ...whisperStatus(), commandModel: commandModelStatus() });
 });
 
 // POST /api/voice/translate
@@ -157,6 +163,20 @@ router.post("/translate", async (req: Request, res: Response) => {
     if (!text || typeof text !== "string") {
       res.status(400).json({ error: "Text is required" });
       return;
+    }
+
+    if (process.env.COMMAND_MODEL_DISABLED !== "1") {
+      const local = await translateWithLocalCommandModel(text);
+      if (local) {
+        res.json({
+          translated: local.command,
+          original: text,
+          source: "local",
+          safety: local.safety,
+          explanation: local.explanation,
+        } as TranslateResponse);
+        return;
+      }
     }
 
     const aiResult = await translateWith9Router(text, apiKey, model);

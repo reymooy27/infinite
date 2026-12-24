@@ -5,6 +5,8 @@ set -e
 # root-owned, so fix it first — then re-exec as PUID:PGID.
 MODEL_PATH="${WHISPER_MODEL_PATH:-/app/whisper/models/ggml-small-id-q8_0.bin}"
 MODEL_DIR="$(dirname "$MODEL_PATH")"
+COMMAND_MODEL_PATH="${COMMAND_MODEL_PATH:-/app/whisper/models/shelp-s135.gguf}"
+COMMAND_MODEL_DIR="$(dirname "$COMMAND_MODEL_PATH")"
 
 download_model() {
   if [ -f "$MODEL_PATH" ]; then
@@ -18,18 +20,37 @@ download_model() {
   return 1
 }
 
+download_command_model() {
+  if [ -f "$COMMAND_MODEL_PATH" ]; then
+    return 0
+  fi
+  echo "[command-model] model not found at $COMMAND_MODEL_PATH — downloading..."
+  if (cd /app && node /app/scripts/setup-command-model.mjs --models-only --model-dir "$COMMAND_MODEL_DIR"); then
+    return 0
+  fi
+  echo "[command-model] model download failed; local voice-to-command falls back to rule/9router"
+  return 1
+}
+
 if [ "$(id -u)" = "0" ]; then
   PUID="${PUID:-1000}"
   PGID="${PGID:-1000}"
-  mkdir -p /data "$MODEL_DIR"
-  chown -R "$PUID:$PGID" /data "$MODEL_DIR" 2>/dev/null || true
+  mkdir -p /data "$MODEL_DIR" "$COMMAND_MODEL_DIR"
+  chown -R "$PUID:$PGID" /data "$MODEL_DIR" "$COMMAND_MODEL_DIR" 2>/dev/null || true
   if [ ! -f "$MODEL_PATH" ]; then
     (cd /app && su-exec "$PUID:$PGID" node /app/scripts/setup-whisper.mjs --models-only --model-dir "$MODEL_DIR") || \
       echo "[whisper] model download failed; voice input stays disabled until the model is available"
+  fi
+  if [ ! -f "$COMMAND_MODEL_PATH" ]; then
+    (cd /app && su-exec "$PUID:$PGID" node /app/scripts/setup-command-model.mjs --models-only --model-dir "$COMMAND_MODEL_DIR") || \
+      echo "[command-model] model download failed; local voice-to-command falls back to rule/9router"
   fi
   exec su-exec "$PUID:$PGID" "$@"
 fi
 if [ ! -f "$MODEL_PATH" ]; then
   download_model || true
+fi
+if [ ! -f "$COMMAND_MODEL_PATH" ]; then
+  download_command_model || true
 fi
 exec "$@"
