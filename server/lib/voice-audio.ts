@@ -20,12 +20,12 @@ export function trimSilence(samples: Float32Array, sampleRate = TARGET_SAMPLE_RA
     if (value > peak) peak = value;
   }
   if (peak < SILENCE_RMS) return new Float32Array();
-  const threshold = Math.max(SILENCE_RMS, peak * 0.05);
+  const threshold = Math.max(SILENCE_RMS, peak * 0.02);
   let first = 0;
   while (first < frames && energies[first]! < threshold) first++;
   let last = frames - 1;
   while (last > first && energies[last]! < threshold) last--;
-  const pad = Math.round(0.25 * sampleRate);
+  const pad = Math.round(0.4 * sampleRate);
   const start = Math.max(0, first * frame - pad);
   const end = Math.min(samples.length, (last + 1) * frame + pad);
   return samples.subarray(start, end);

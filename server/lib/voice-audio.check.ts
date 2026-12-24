@@ -106,3 +106,12 @@ test("trimSilence removes padding but keeps speech", () => {
   assert.ok(trimmed.length >= rate);
   assert.equal(trimSilence(new Float32Array(rate)).length, 0);
 });
+
+test("trimSilence keeps a soft opening word before loud speech", () => {
+  const rate = TARGET_SAMPLE_RATE;
+  const samples = new Float32Array(4 * rate);
+  for (let i = 0; i < rate; i++) samples[i] = Math.sin(i / 10) * 0.02;
+  for (let i = rate; i < 2 * rate; i++) samples[i] = Math.sin(i / 10) * 0.4;
+  const trimmed = trimSilence(samples);
+  assert.ok(trimmed.length >= 2 * rate);
+});
