@@ -657,7 +657,7 @@ export default function FileTransferPanel({
                 <RefreshCw size={14} />
               </button>
             </div>
-            <div className="mt-2 h-40 overflow-auto rounded-lg border border-neutral-800 bg-neutral-950">
+            <div className="mt-2 h-72 overflow-auto rounded-lg border border-neutral-800 bg-neutral-950">
               {browserLoading ? (
                 <div className="h-full flex items-center justify-center text-xs text-neutral-500">
                   Loading folders...
@@ -742,7 +742,7 @@ export default function FileTransferPanel({
                   {browserCurrentPath}
                 </div>
 
-                <div className="h-56 overflow-auto rounded-lg border border-neutral-800 bg-neutral-950">
+                <div className="h-72 overflow-auto rounded-lg border border-neutral-800 bg-neutral-950">
                   {browserLoading ? (
                     <div className="h-full flex items-center justify-center text-xs text-neutral-500">
                       Loading files...
