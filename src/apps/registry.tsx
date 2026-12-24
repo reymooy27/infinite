@@ -97,7 +97,6 @@ export const SSHPane = ({
   const sessionId = [windowId || "", tabId, activeProjectId].filter(Boolean).join("-");
   const bufferKeyRef = useRef(sessionId);
   const ctrlWBlockedRef = useRef(false);
-  const keyboardLockedRef = useRef(false);
   const statusRef = useRef(status);
   const isActiveRef = useRef(isActive);
   const hasAutoNavigatedRef = useRef(hasNavigated ?? false);
@@ -298,25 +297,6 @@ export const SSHPane = ({
     // scroll freely first.
     if (isMobile && isScrolledUpRef.current) return;
     termInstanceRef.current?.focus();
-  }, [isMobile]);
-
-  // Ctrl+W is a browser-reserved shortcut; the only way to intercept it is
-  // the Keyboard Lock API, which only captures reserved keys in fullscreen.
-  // Chromium-only + needs a user gesture, so we trigger from a terminal click.
-  const lockKeyboard = useCallback(async () => {
-    if (keyboardLockedRef.current) return;
-    if (isMobile) return;
-    const kb = (navigator as any).keyboard;
-    if (!kb?.lock) return; // ponytail: Chromium-only; other browsers keep native Ctrl+W
-    try {
-      if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen();
-      }
-      await kb.lock(["KeyW"]);
-      keyboardLockedRef.current = true;
-    } catch {
-      /* denied or unsupported — fall back to native behavior */
-    }
   }, [isMobile]);
 
   const forwardReservedTerminalShortcut = useCallback(
@@ -1616,7 +1596,6 @@ export const SSHPane = ({
     >
       <div
         ref={terminalRef}
-        onMouseDown={lockKeyboard}
         className={mobileFocusFlow ? "w-full flex-1 min-h-0" : "w-full h-full"}
         style={{
           position: "relative",
