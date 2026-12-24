@@ -505,17 +505,6 @@ export default function FocusModeLayout({
         <TaskSwitcher />
 
         <div className="flex-1" />
-
-        <div className="flex items-center gap-0.5 shrink-0">
-          <button
-            onClick={() => setPaneRefreshKey((k) => k + 1)}
-            disabled={!activeWindow}
-            title="Refresh terminal (Ctrl+Shift+K)"
-            className="px-1.5 text-neutral-500 hover:text-white transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed rounded hover:bg-neutral-800"
-          >
-            <RefreshCw size={14} />
-          </button>
-        </div>
       </div>
 
       {activeProjectId && (
@@ -759,6 +748,14 @@ export default function FocusModeLayout({
                   iconOnly
                   className="px-2 py-1 rounded text-xs transition-colors cursor-pointer border text-neutral-300 border-neutral-800 hover:bg-neutral-800 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center sm:px-2.5"
                 />
+                <button
+                  onClick={() => setPaneRefreshKey((k) => k + 1)}
+                  disabled={!activeWindow}
+                  title="Refresh terminal (Ctrl+Shift+K)"
+                  className="ml-auto px-2 py-1 rounded text-xs transition-colors cursor-pointer border text-neutral-300 border-neutral-800 hover:bg-neutral-800 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center sm:px-2.5"
+                >
+                  <RefreshCw size={14} />
+                </button>
               </div>
             )}
             {activeWindow && (
