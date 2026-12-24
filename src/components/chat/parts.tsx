@@ -468,7 +468,7 @@ function CodePre({ children }: { children?: React.ReactNode }) {
       <button
         onClick={copy}
         title="Copy code"
-        className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/90 px-1.5 py-0.5 text-[10px] text-neutral-300 opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer"
+        className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/90 px-1.5 py-0.5 text-[10px] text-neutral-300 cursor-pointer"
       >
         {copied ? <Check size={10} /> : <Copy size={10} />}
         {copied ? "Copied" : "Copy"}
@@ -686,32 +686,11 @@ export const MessageRow = memo(function MessageRow({
           : "py-1"
       }`}
     >
-      {(isUser || text) && (
-        <div
-          className={`group/head flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-neutral-500 ${
-            isUser ? "border-b border-[#EC5B2B]/15 px-3 py-1.5" : "px-0 py-1"
-          }`}
-        >
-          {isUser && (
-            <>
-              <span className="text-[#FFC799]">You</span>
-              {entry.info.time?.created && (
-                <span>· {relTime(entry.info.time.created)}</span>
-              )}
-            </>
-          )}
-          {text && (
-            <button
-              onClick={() => copyText(text, () => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1200);
-              })}
-              title="Copy message"
-              className={`${isUser ? "" : "ml-auto"} flex items-center gap-1 rounded-md px-1 py-0.5 normal-case tracking-normal text-neutral-500 opacity-0 transition-opacity hover:text-neutral-200 group-hover/head:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer`}
-            >
-              {copied ? <Check size={11} /> : <Copy size={11} />}
-              {copied ? "Copied" : "Copy"}
-            </button>
+      {isUser && (
+        <div className="flex items-center gap-2 border-b border-[#EC5B2B]/15 px-3 py-1.5 text-[10px] uppercase tracking-[0.16em] text-neutral-500">
+          <span className="text-[#FFC799]">You</span>
+          {entry.info.time?.created && (
+            <span>· {relTime(entry.info.time.created)}</span>
           )}
         </div>
       )}
@@ -730,6 +709,21 @@ export const MessageRow = memo(function MessageRow({
             <span className="break-words whitespace-pre-wrap select-text">
               {ocErrorMessage(entry.info.error) ?? "Model error"}
             </span>
+          </div>
+        )}
+        {text && (
+          <div className="flex justify-end">
+            <button
+              onClick={() => copyText(text, () => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1200);
+              })}
+              title="Copy message"
+              className="flex items-center gap-1 rounded-md px-1 py-0.5 normal-case tracking-normal text-neutral-500 transition-colors hover:text-neutral-200 cursor-pointer"
+            >
+              {copied ? <Check size={11} /> : <Copy size={11} />}
+              {copied ? "Copied" : "Copy"}
+            </button>
           </div>
         )}
       </div>
