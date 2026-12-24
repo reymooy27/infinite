@@ -1642,7 +1642,7 @@ export default function FocusModeGitPanel({
                                     });
                                   }}
                                   disabled={actionBusy}
-                                  className="shrink-0 rounded p-1 text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-700 hover:text-sky-200 group-hover/branch:opacity-100 disabled:opacity-0"
+                                  className="shrink-0 rounded p-1 text-neutral-500 transition-colors hover:bg-neutral-700 hover:text-sky-200 disabled:opacity-30 disabled:cursor-not-allowed"
                                   title={`Merge ${entry.name} into ${data.branch ?? "current"}`}
                                 >
                                   <GitMerge size={12} />
