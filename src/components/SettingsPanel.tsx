@@ -236,6 +236,20 @@ export default function SettingsPanel({
           </button>
         ))}
 
+        <div>
+          <ToggleRow
+            title="Push notifications"
+            description="Get an OS notification when Claude Code finishes, even with this tab closed. Needs HTTPS or localhost."
+            checked={pushOn}
+            onChange={(v) => void togglePush(v)}
+          />
+          {pushError && (
+            <p role="alert" className="mt-1 px-3 text-[11px] text-red-400">
+              {pushError}
+            </p>
+          )}
+        </div>
+
         <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 px-3 py-2.5">
           <div className="text-[13px] font-medium text-neutral-100">
             9router usage endpoint
@@ -378,19 +392,6 @@ export default function SettingsPanel({
         checked={autoTmux}
         onChange={setAutoTmux}
       />
-      <div>
-        <ToggleRow
-          title="Push notifications"
-          description="Get an OS notification when Claude Code finishes, even with this tab closed. Needs HTTPS or localhost."
-          checked={pushOn}
-          onChange={(v) => void togglePush(v)}
-        />
-        {pushError && (
-          <p role="alert" className="mt-1 px-3 text-[11px] text-red-400">
-            {pushError}
-          </p>
-        )}
-      </div>
       <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 p-3">
         <h3 className="text-[13px] font-medium text-neutral-100">
           Quick bar buttons
