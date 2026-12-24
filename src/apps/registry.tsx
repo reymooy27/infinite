@@ -78,7 +78,10 @@ export const SSHPane = ({
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [voicePreview, setVoicePreview] = useState({ committed: "", tentative: "" });
-  const voicePreviewTimerRef = useRef<number | null>(null);
+  const [voiceCommand, setVoiceCommand] = useState<{
+    command: string;
+    explanation?: string;
+  } | null>(null);
   const suggestBufRef = useRef("");
   const inputTrackerRef = useRef<((data: string) => void) | null>(null);
   const showTerminalShortcuts = useSettingsStore(
@@ -1574,27 +1577,17 @@ export const SSHPane = ({
 
   const handleVoicePreview = useCallback(
     (preview: { committed: string; tentative: string }) => {
-      if (voicePreviewTimerRef.current !== null) {
-        window.clearTimeout(voicePreviewTimerRef.current);
-        voicePreviewTimerRef.current = null;
-      }
+      if (preview.committed || preview.tentative) setVoiceCommand(null);
       setVoicePreview(preview);
     },
     [],
   );
 
-  useEffect(() => {
-    return () => {
-      if (voicePreviewTimerRef.current !== null) {
-        window.clearTimeout(voicePreviewTimerRef.current);
-      }
-    };
-  }, []);
-
   const handleVoiceSend = useCallback(async (text: string) => {
     const { ninerouterApiKey, ninerouterModel } = useSettingsStore.getState();
     let command = text;
     let safety: string | undefined;
+    let explanation: string | undefined;
     try {
       const res = await fetch("/api/voice/translate", {
         method: "POST",
@@ -1606,26 +1599,33 @@ export const SSHPane = ({
         }),
       });
       if (res.ok) {
-        const data = (await res.json()) as { translated?: string; safety?: string };
+        const data = (await res.json()) as {
+          translated?: string;
+          safety?: string;
+          explanation?: string;
+        };
         if (data.translated?.trim()) command = data.translated.trim();
         safety = data.safety;
+        explanation = data.explanation;
       }
     } catch {}
+    setVoicePreview({ committed: "", tentative: "" });
     if (safety === "blocked") return;
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      const payload = safety === "confirm" ? command : command + "\r";
-      setVoicePreview({ committed: command, tentative: "" });
-      if (voicePreviewTimerRef.current !== null) {
-        window.clearTimeout(voicePreviewTimerRef.current);
-      }
-      voicePreviewTimerRef.current = window.setTimeout(() => {
-        voicePreviewTimerRef.current = null;
-        setVoicePreview({ committed: "", tentative: "" });
-      }, 1500);
-      inputTrackerRef.current?.(payload);
-      wsRef.current.send(JSON.stringify({ type: "data", data: payload }));
+      setVoiceCommand({ command, explanation });
     }
   }, []);
+
+  const runVoiceCommand = useCallback(() => {
+    if (!voiceCommand) return;
+    const ws = wsRef.current;
+    if (ws?.readyState === WebSocket.OPEN) {
+      const payload = voiceCommand.command + "\r";
+      inputTrackerRef.current?.(payload);
+      ws.send(JSON.stringify({ type: "data", data: payload }));
+    }
+    setVoiceCommand(null);
+  }, [voiceCommand]);
 
   const mobileFocusFlow = isMobile && focusMode;
 
@@ -1767,7 +1767,40 @@ export const SSHPane = ({
           )}
         </div>
       )}
-      {voicePreview.committed || voicePreview.tentative ? (
+      {voiceCommand ? (
+        <div
+          className="absolute bottom-20 left-1/2 z-40 w-[min(92vw,520px)] -translate-x-1/2 rounded-xl border border-neutral-700 bg-neutral-900/95 px-3 py-2 text-xs leading-relaxed text-neutral-200 shadow-2xl"
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono">
+              {voiceCommand.command}
+            </div>
+            <div className="flex shrink-0 gap-1">
+              <button
+                type="button"
+                onClick={runVoiceCommand}
+                className="rounded-md bg-blue-600 px-2 py-1 text-[11px] text-white transition-colors cursor-pointer hover:bg-blue-500"
+              >
+                Run
+              </button>
+              <button
+                type="button"
+                onClick={() => setVoiceCommand(null)}
+                className="rounded-md bg-neutral-700 px-2 py-1 text-[11px] text-neutral-200 transition-colors cursor-pointer hover:bg-neutral-600"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+          {voiceCommand.explanation ? (
+            <div className="mt-1 text-[10px] text-neutral-400">
+              {voiceCommand.explanation}
+            </div>
+          ) : null}
+        </div>
+      ) : voicePreview.committed || voicePreview.tentative ? (
         <div className="pointer-events-none absolute bottom-20 left-1/2 z-40 w-[min(92vw,520px)] -translate-x-1/2 rounded-xl border border-neutral-700 bg-neutral-900/95 px-3 py-2 text-xs leading-relaxed text-neutral-200 shadow-2xl">
           {voicePreview.committed ? <span>{voicePreview.committed}</span> : null}
           {voicePreview.committed && voicePreview.tentative ? " " : null}
