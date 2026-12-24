@@ -518,6 +518,28 @@ export const SSHPane = ({
     termInstanceRef.current = term;
 
     const fit = new FitAddon();
+    // FitAddon reserves 14px for the (now hidden) scrollbar; use full width.
+    fit.proposeDimensions = () => {
+      const element = term.element;
+      const parent = element?.parentElement;
+      const cell = term._core?._renderService?.dimensions?.css?.cell;
+      if (!element || !parent || !cell?.width || !cell?.height) return undefined;
+      const parentStyle = window.getComputedStyle(parent);
+      const elementStyle = window.getComputedStyle(element);
+      const width =
+        Math.max(0, parseInt(parentStyle.width)) -
+        parseInt(elementStyle.paddingLeft) -
+        parseInt(elementStyle.paddingRight);
+      const height =
+        parseInt(parentStyle.height) -
+        parseInt(elementStyle.paddingTop) -
+        parseInt(elementStyle.paddingBottom);
+      if (!Number.isFinite(width) || !Number.isFinite(height)) return undefined;
+      return {
+        cols: Math.max(2, Math.floor(width / cell.width)),
+        rows: Math.max(1, Math.floor(height / cell.height)),
+      };
+    };
     fitRef.current = fit;
     term.loadAddon(fit);
     const links = new WebLinksAddon((_event, uri) => {
