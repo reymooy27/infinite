@@ -26,12 +26,15 @@ export default function App() {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pendingSection, setPendingSection] = useState<string | null>(null);
-  const openSection = (section: string) => {
+  const [returnToSettings, setReturnToSettings] = useState(false);
+  const openSection = (section: string, origin?: "settings") => {
     if (section === "settings") {
       setPendingSection(null);
+      setReturnToSettings(false);
       setSettingsOpen(true);
       return;
     }
+    setReturnToSettings(origin === "settings");
     setPendingSection(section);
   };
 
@@ -145,6 +148,14 @@ export default function App() {
       <Sidebar
         openSection={pendingSection}
         onOpenSectionConsumed={() => setPendingSection(null)}
+        onBackToSettings={
+          returnToSettings
+            ? () => {
+                setReturnToSettings(false);
+                setSettingsOpen(true);
+              }
+            : undefined
+        }
       />
       <SettingsSidebar
         isOpen={settingsOpen}
@@ -153,7 +164,7 @@ export default function App() {
         onTransferConsumed={clearTransferRequest}
         onOpenSection={(section) => {
           setSettingsOpen(false);
-          openSection(section);
+          openSection(section, "settings");
         }}
       />
     </div>
