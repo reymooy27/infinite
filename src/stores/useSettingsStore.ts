@@ -56,6 +56,7 @@ interface SettingsState {
   autoTmux: boolean;
   terminalFontSize: number;
   chatFontSize: number;
+  terminalBg: string;
   bgColor: string;
   quickBarSlots: QuickBarSlot[];
   routerUsageBaseUrl: string;
@@ -69,6 +70,7 @@ interface SettingsState {
   setAutoTmux: (value: boolean) => void;
   setTerminalFontSize: (value: number) => void;
   setChatFontSize: (value: number) => void;
+  setTerminalBg: (color: string) => void;
   setBgColor: (color: string) => void;
   setQuickBarSlots: (slots: QuickBarSlot[]) => void;
   setRouterUsageBaseUrl: (value: string) => void;
@@ -87,6 +89,7 @@ export const useSettingsStore = create<SettingsState>()(
       autoTmux: true,
       terminalFontSize: 13,
       chatFontSize: 14,
+      terminalBg: "#0a0a0a",
       bgColor: "#171717",
       quickBarSlots: DEFAULT_QUICK_BAR,
       routerUsageBaseUrl: DEFAULT_ROUTER_USAGE_BASE_URL,
@@ -101,6 +104,7 @@ export const useSettingsStore = create<SettingsState>()(
       setAutoTmux: (value) => set({ autoTmux: value }),
       setTerminalFontSize: (value) => set({ terminalFontSize: value }),
       setChatFontSize: (value) => set({ chatFontSize: value }),
+      setTerminalBg: (color) => set({ terminalBg: color }),
       setBgColor: (color) => set({ bgColor: color }),
       setQuickBarSlots: (slots) => set({ quickBarSlots: slots }),
       setRouterUsageBaseUrl: (value) => set({ routerUsageBaseUrl: value }),

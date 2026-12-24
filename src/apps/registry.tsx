@@ -87,6 +87,7 @@ export const SSHPane = ({
   const quickBarSlots = useSettingsStore((s) => s.quickBarSlots);
   const autoTmux = useSettingsStore((s) => s.autoTmux);
   const terminalFontSize = useSettingsStore((s) => s.terminalFontSize);
+  const terminalBg = useSettingsStore((s) => s.terminalBg);
   const setTerminalCwd = useTerminalSessionStore((s) => s.setTerminalCwd);
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
   const projectDirectory = useProjectStore((s) => {
@@ -505,7 +506,7 @@ export const SSHPane = ({
     const term = new XTerminal({
       theme: {
         foreground: "#e0e0e0",
-        background: "#0a0a0a",
+        background: useSettingsStore.getState().terminalBg,
         cursor: "#e0e0e0",
       },
       fontSize: terminalFontSize,
@@ -879,6 +880,17 @@ export const SSHPane = ({
       forceTerminalRepaint();
     }
   }, [forceTerminalRepaint, terminalFontSize]);
+
+  useEffect(() => {
+    if (termInstanceRef.current) {
+      termInstanceRef.current.options.theme = {
+        foreground: "#e0e0e0",
+        background: terminalBg,
+        cursor: "#e0e0e0",
+      };
+      forceTerminalRepaint();
+    }
+  }, [forceTerminalRepaint, terminalBg]);
 
   useEffect(() => {
     if (!isMobile || !isActiveRef.current || !termInstanceRef.current) return;
@@ -1572,14 +1584,13 @@ export const SSHPane = ({
         visibility: isActive ? "visible" : "hidden",
         position: "absolute",
         inset: 0,
+        backgroundColor: terminalBg,
         // QuickBar is in-flow below; inset is keyboard-only on purpose.
         paddingBottom: mobileFocusFlow ? `${keyboardHeight ?? 0}px` : undefined,
         display: mobileFocusFlow ? "flex" : undefined,
         flexDirection: mobileFocusFlow ? "column" : undefined,
       }}
-      className={`bg-[#0a0a0a] ${
-        isMobile ? "" : showTerminalShortcuts ? "pb-16" : ""
-      }`}
+      className={isMobile ? "" : showTerminalShortcuts ? "pb-16" : ""}
     >
       <div
         ref={terminalRef}
@@ -1760,6 +1771,7 @@ const SSHTerminal = ({
   const closeTerminalTab = useWindowStore((s) => s.closeTerminalTab);
   const setActiveTerminalTab = useWindowStore((s) => s.setActiveTerminalTab);
   const focusWindow = useWindowStore((s) => s.focusWindow);
+  const terminalBg = useSettingsStore((s) => s.terminalBg);
 
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const keyboardRafRef = useRef<number | null>(null);
@@ -1828,7 +1840,10 @@ const SSHTerminal = ({
   };
 
   return (
-    <div className="w-full h-full flex flex-col bg-[#0a0a0a]">
+    <div
+      className="w-full h-full flex flex-col"
+      style={{ backgroundColor: terminalBg }}
+    >
       <div className="flex items-center h-9 bg-neutral-950 border-b border-neutral-800 shrink-0 overflow-x-auto scrollbar-none">
         {tabs.map((tab) => (
           <button
@@ -1836,9 +1851,10 @@ const SSHTerminal = ({
             onClick={() => windowId && setActiveTerminalTab(windowId, tab.id)}
             className={`flex items-center gap-1 px-3 h-full text-xs shrink-0 border-r border-neutral-800 transition-colors cursor-pointer ${
               tab.id === activeTabId
-                ? "text-white bg-[#0a0a0a]"
+                ? "text-white"
                 : "text-neutral-500 hover:text-neutral-300 hover:bg-neutral-900"
             }`}
+            style={tab.id === activeTabId ? { backgroundColor: terminalBg } : undefined}
           >
             <span className="max-w-[6rem] truncate">
               {tab.title ?? tab.label}

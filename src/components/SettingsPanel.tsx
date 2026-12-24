@@ -78,8 +78,8 @@ export default function SettingsPanel({
   const setTerminalFontSize = useSettingsStore((s) => s.setTerminalFontSize);
   const chatFontSize = useSettingsStore((s) => s.chatFontSize);
   const setChatFontSize = useSettingsStore((s) => s.setChatFontSize);
-  const bgColor = useSettingsStore((s) => s.bgColor);
-  const setBgColor = useSettingsStore((s) => s.setBgColor);
+  const terminalBg = useSettingsStore((s) => s.terminalBg);
+  const setTerminalBg = useSettingsStore((s) => s.setTerminalBg);
   const quickBarSlots = useSettingsStore((s) => s.quickBarSlots);
   const setQuickBarSlots = useSettingsStore((s) => s.setQuickBarSlots);
   const routerUsageBaseUrl = useSettingsStore((s) => s.routerUsageBaseUrl);
@@ -324,27 +324,27 @@ export default function SettingsPanel({
 
       <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 p-3">
         <h3 className="text-[13px] font-medium text-neutral-100">
-          Background color
+          Terminal background color
         </h3>
         <p className="mt-1 text-[11px] leading-4.5 text-neutral-400">
-          Choose the app background color.
+          Choose the terminal background color.
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
           {[
-            "#171717",
-            "#1a1a1a",
             "#0a0a0a",
+            "#000000",
+            "#101418",
+            "#1a1024",
+            "#0f1a12",
+            "#1a0f0f",
             "#1e1e2e",
-            "#1a1a2e",
             "#0d1117",
-            "#0f1923",
-            "#2d1b2e",
           ].map((c) => (
             <button
               key={c}
-              onClick={() => setBgColor(c)}
+              onClick={() => setTerminalBg(c)}
               className={`h-7 w-7 rounded-full border-2 transition-all cursor-pointer ${
-                bgColor === c
+                terminalBg === c
                   ? "scale-110 border-white"
                   : "border-transparent hover:scale-110"
               }`}
@@ -355,8 +355,8 @@ export default function SettingsPanel({
           <label className="relative flex h-7 w-7 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-neutral-600 hover:border-neutral-400">
             <input
               type="color"
-              value={bgColor}
-              onChange={(e) => setBgColor(e.target.value)}
+              value={terminalBg}
+              onChange={(e) => setTerminalBg(e.target.value)}
               className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
             />
             <span className="pointer-events-none text-xs leading-none text-neutral-500">
