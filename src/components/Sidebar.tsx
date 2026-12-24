@@ -72,8 +72,6 @@ export default function Sidebar({
     return p?.name ?? null;
   });
   const sheetRef = useRef<HTMLDivElement>(null);
-  const startY = useRef(0);
-  const startTransform = useRef(0);
 
   const isSidebarPage = (value: string): value is SidebarPage =>
     value === "root" ||
@@ -95,33 +93,6 @@ export default function Sidebar({
       return () => cancelAnimationFrame(frame);
     }
   }, [openSection, onOpenSectionConsumed]);
-
-  const handlePointerDown = useCallback((e: React.PointerEvent) => {
-    if (e.target instanceof HTMLButtonElement) return;
-    startY.current = e.clientY;
-    startTransform.current = 0;
-    sheetRef.current?.setPointerCapture(e.pointerId);
-  }, []);
-
-  const handlePointerMove = useCallback((e: React.PointerEvent) => {
-    if (!sheetRef.current) return;
-    const delta = e.clientY - startY.current;
-    const newTransform = Math.max(0, delta);
-    startTransform.current = newTransform;
-    sheetRef.current.style.transform = `translateY(${newTransform}px)`;
-  }, []);
-
-  const handlePointerUp = useCallback((e: React.PointerEvent) => {
-    if (!sheetRef.current) return;
-    if (startTransform.current > 100) {
-      setIsOpen(false);
-      setActivePage("root");
-    }
-    sheetRef.current.style.transform = "";
-    try {
-      sheetRef.current.releasePointerCapture(e.pointerId);
-    } catch {}
-  }, []);
 
   const handleClose = useCallback(() => {
     setIsOpen(false);
@@ -184,25 +155,25 @@ export default function Sidebar({
   return (
     <>
       {isOpen && (
-        <>
-          <div
-            className="fixed inset-0 bg-black/50 z-[9999] sm:hidden"
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          onClick={handleClose}
+          className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm md:p-6"
+        >
+          <button
+            type="button"
+            aria-label="Close modal"
+            className="absolute inset-0"
             onClick={handleClose}
           />
-          <div className="sm:fixed sm:top-4 sm:left-4 sm:z-[10000]">
-            <div
-              ref={sheetRef}
-              className="fixed bottom-0 left-0 right-0 sm:absolute sm:top-full sm:left-0 sm:right-auto sm:bottom-auto sm:mt-[40px] w-full sm:w-[28rem] bg-neutral-900/95 backdrop-blur-md border border-neutral-700 rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden sm:max-h-[62vh] max-h-[70vh] flex flex-col transition-transform touch-none z-[10000] animate-[slideUp_0.3s_ease-out] sm:animate-[fadeSlideIn_0.12s_ease-out]"
-            >
-              <div
-                className="sm:hidden w-full flex justify-center pt-3 pb-2 cursor-grab active:cursor-grabbing"
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-              >
-                <div className="w-10 h-1 bg-neutral-600 rounded-full" />
-              </div>
-              <div className="flex items-center justify-between border-b border-neutral-700 px-3 py-2.5 shrink-0">
+          <div
+            ref={sheetRef}
+            onClick={(event) => event.stopPropagation()}
+            className="relative flex h-full max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-950 shadow-2xl"
+          >
+              <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-3 shrink-0">
                 <div className="flex items-center gap-1.5">
                   {activePage !== "root" && (
                     <button
@@ -313,7 +284,6 @@ export default function Sidebar({
               </div>
             </div>
           </div>
-        </>
       )}
     </>
   );

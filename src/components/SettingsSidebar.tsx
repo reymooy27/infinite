@@ -55,12 +55,22 @@ export default function SettingsSidebar({
 
   return (
     <div
-      ref={panelRef}
       role="dialog"
+      aria-modal="true"
       aria-label="Settings"
-      className="fixed top-0 right-0 bottom-0 z-[10002] w-80 max-w-[85vw] bg-neutral-900 border-l border-neutral-700 shadow-2xl flex flex-col animate-[slideInRight_0.12s_ease-out]"
+      className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm md:p-6"
     >
-      <div className="flex items-center justify-between px-3 py-2.5 border-b border-neutral-800 shrink-0">
+      <button
+        type="button"
+        aria-label="Close modal"
+        className="absolute inset-0"
+        onClick={() => onOpenChange(false)}
+      />
+      <div
+        ref={panelRef}
+        className="relative flex h-full max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-950 shadow-2xl"
+      >
+      <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-800 shrink-0">
         <div className="flex items-center gap-1.5">
           {page !== "root" && (
             <button
@@ -116,6 +126,7 @@ export default function SettingsSidebar({
           onOpenSection={onOpenSection}
           transferRequest={activeTransfer}
         />
+      </div>
       </div>
     </div>
   );
