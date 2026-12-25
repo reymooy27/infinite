@@ -11,7 +11,9 @@ import {
   getThread,
   listThreads,
   loadThreadMessages,
+  normalizeSessionTitle,
   partsFromHarness,
+  renameThread,
   setProviderSession,
   updateThread,
 } from "./thread-store.js";
@@ -70,6 +72,31 @@ await updateThread(thread.id, { title: "renamed", status: "running" });
 const updated = await getThread(thread.id);
 assert.equal(updated?.title, "renamed");
 assert.equal(updated?.status, "running");
+
+assert.equal(normalizeSessionTitle("  hello\n\tworld  "), "hello world");
+assert.equal(normalizeSessionTitle("   "), null);
+assert.equal(normalizeSessionTitle(123), null);
+assert.equal(Array.from(normalizeSessionTitle("x".repeat(300)) ?? "").length, 120);
+
+const claudeRename = await renameThread(
+  { ...thread, title: "before claude" },
+  "  after\n claude  ",
+);
+assert.equal(claudeRename.title, "after claude");
+assert.equal((await getThread(thread.id))?.title, "after claude");
+
+const codexThread = await createThread({ scopeId: projectId, harnessId: "codex", title: "before codex" });
+const codexRenamed = await renameThread(codexThread, "after codex");
+assert.equal(codexRenamed.title, "after codex");
+assert.equal((await getThread(codexThread.id))?.title, "after codex");
+await assert.rejects(() => renameThread(codexThread, "   "), /Title cannot be empty/);
+await deleteThread(codexThread.id);
+
+const proxyDraft = await createThread({ scopeId: projectId, harnessId: "opencode", title: "before proxy" });
+const proxyRenamed = await renameThread(proxyDraft, "after proxy");
+assert.equal(proxyRenamed.title, "after proxy");
+assert.equal((await getThread(proxyDraft.id))?.title, "after proxy");
+await deleteThread(proxyDraft.id);
 
 await setProviderSession(thread.id, "provider-session-1", "opus");
 const withSession = await getThread(thread.id);

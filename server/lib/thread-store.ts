@@ -3,7 +3,8 @@ import { prisma } from "./prisma.js";
 import { listSessions, loadTranscript } from "./opencodeDb.js";
 import { listDiskHarnessSessions, loadDiskTranscript } from "./harness-sessions.js";
 import { resolveScope } from "./scope.js";
-import { getHarness, type HarnessId } from "./harness-registry.js";
+import { getHarness, type HarnessId, type ProxyHarnessId } from "./harness-registry.js";
+import { PROXY_SESSION_RENAME } from "./harness-rename.js";
 type HarnessMessagePart =
   | { kind: "text"; text: string }
   | { kind: "tool"; name: string; input?: unknown; output?: unknown };
@@ -306,6 +307,33 @@ export async function updateThread(
       ...(patch.modelLabel !== undefined ? { modelLabel: patch.modelLabel } : {}),
     },
   });
+}
+
+export const SESSION_TITLE_MAX = 120;
+
+export function normalizeSessionTitle(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const title = value.replace(/\s+/g, " ").trim();
+  if (!title) return null;
+  return Array.from(title).slice(0, SESSION_TITLE_MAX).join("");
+}
+
+export async function renameThread(thread: ThreadDto, rawTitle: unknown): Promise<ThreadDto> {
+  const title = normalizeSessionTitle(rawTitle);
+  if (!title) throw new Error("Title cannot be empty");
+  const harness = getHarness(thread.harnessId);
+  if (!harness) throw new Error(`Unknown harness: ${thread.harnessId}`);
+  if (harness.protocol === "proxy") {
+    const rename = PROXY_SESSION_RENAME[thread.harnessId as ProxyHarnessId];
+    if (!rename) throw new Error(`Rename is not supported for ${harness.label} sessions`);
+    await rename({
+      scopeId: thread.taskId ?? thread.projectId,
+      providerSessionId: thread.providerSessionId,
+      title,
+    });
+  }
+  if (title !== thread.title) await updateThread(thread.id, { title });
+  return { ...thread, title };
 }
 
 export async function deleteThread(threadId: string): Promise<void> {

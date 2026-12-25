@@ -26,6 +26,8 @@ export type HarnessEntry =
   | (HarnessBase & { id: "opencode"; protocol: "proxy" })
   | (HarnessBase & { id: ThreadHarnessId; protocol: "thread"; bin: ThreadHarnessId });
 
+export type ProxyHarnessId = Extract<HarnessEntry, { protocol: "proxy" }>["id"];
+
 export const HARNESS_REGISTRY: Record<HarnessId, HarnessEntry> = {
   opencode: {
     id: "opencode",
