@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, Loader2, MessagesSquare, Plus, Search, Trash2, X } from "lucide-react";
+import { Check, Loader2, MessagesSquare, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 
 export interface PickableSession {
   id: string;
@@ -15,6 +15,7 @@ interface SessionPickerProps {
   onSelect: (id: string) => void;
   onNew: () => void;
   onDelete: (id: string) => void;
+  onRename?: (id: string, title: string) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -35,9 +36,12 @@ export default function SessionPicker({
   onSelect,
   onNew,
   onDelete,
+  onRename,
   onClose,
 }: SessionPickerProps) {
   const [query, setQuery] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -124,37 +128,81 @@ export default function SessionPicker({
                     active ? "bg-neutral-800" : "hover:bg-neutral-800/60"
                   }`}
                 >
-                  <button
-                    onClick={() => onSelect(s.id)}
-                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
-                  >
-                    <Check
-                      size={13}
-                      className={`shrink-0 ${active ? "text-emerald-400" : "text-transparent"}`}
-                    />
-                    {s.busy && (
-                      <Loader2
-                        size={12}
-                        aria-label="Running"
-                        className="shrink-0 animate-spin text-indigo-300"
+                  {editingId === s.id ? (
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5 pl-[23px]">
+                      <input
+                        autoFocus
+                        value={editDraft}
+                        onChange={(e) => setEditDraft(e.target.value)}
+                        onFocus={(e) => e.currentTarget.select()}
+                        maxLength={120}
+                        placeholder="Session name"
+                        className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm text-neutral-100 outline-none placeholder:text-neutral-600"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            e.currentTarget.blur();
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            e.currentTarget.value = s.title ?? "";
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        onBlur={(e) => {
+                          const title = e.currentTarget.value.replace(/\s+/g, " ").trim();
+                          setEditingId(null);
+                          if (title && title !== (s.title ?? "")) void onRename?.(s.id, title);
+                        }}
                       />
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm text-neutral-100">
-                        {s.title || "Untitled"}
-                      </span>
-                      <span className="mt-0.5 block truncate text-[10px] text-neutral-500">
-                        {relTime(s.updated)}
-                      </span>
-                    </span>
-                  </button>
-                  <button
-                    onClick={() => onDelete(s.id)}
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-700 hover:text-rose-300 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 cursor-pointer"
-                    title="Delete session"
-                  >
-                    <Trash2 size={12} />
-                  </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => onSelect(s.id)}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+                      >
+                        <Check
+                          size={13}
+                          className={`shrink-0 ${active ? "text-emerald-400" : "text-transparent"}`}
+                        />
+                        {s.busy && (
+                          <Loader2
+                            size={12}
+                            aria-label="Running"
+                            className="shrink-0 animate-spin text-indigo-300"
+                          />
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm text-neutral-100">
+                            {s.title || "Untitled"}
+                          </span>
+                          <span className="mt-0.5 block truncate text-[10px] text-neutral-500">
+                            {relTime(s.updated)}
+                          </span>
+                        </span>
+                      </button>
+                      {onRename && (
+                        <button
+                          onClick={() => {
+                            setEditingId(s.id);
+                            setEditDraft(s.title ?? "");
+                          }}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-700 hover:text-neutral-200 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 cursor-pointer"
+                          title="Rename session"
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => onDelete(s.id)}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-700 hover:text-rose-300 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 cursor-pointer"
+                        title="Delete session"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </>
+                  )}
                 </div>
               );
             })

@@ -17,7 +17,7 @@ export const threadsApi = {
     api.get<OcMessageEntry[]>(`/api/threads/${enc(threadId)}/messages`),
   eventsUrl: (threadId: string) => `${API_BASE}/api/threads/${enc(threadId)}/events`,
   rename: (threadId: string, title: string) =>
-    api.patch<{ ok: boolean }>(`/api/threads/${enc(threadId)}`, { title }),
+    api.patch<{ ok: boolean; title?: string }>(`/api/threads/${enc(threadId)}`, { title }),
   remove: (threadId: string) =>
     api.delete<{ ok: boolean }>(`/api/threads/${enc(threadId)}`),
   interrupt: (threadId: string) =>
