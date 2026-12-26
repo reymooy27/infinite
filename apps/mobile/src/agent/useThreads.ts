@@ -301,6 +301,23 @@ export function useThreads(projectId: string | null) {
     return () => sub.remove();
   }, [projectId, refresh, subscribeEvents]);
 
+  const rename = useCallback(async (threadId: string, title: string) => {
+    const trimmed = title.trim().slice(0, 120);
+    if (!trimmed) return false;
+    const prev = threads;
+    setThreads((list) =>
+      list.map((t) => (t.id === threadId ? { ...t, title: trimmed } : t)),
+    );
+    try {
+      await threadsApi.rename(threadId, trimmed);
+      return true;
+    } catch (err) {
+      setThreads(prev);
+      setError(err instanceof Error ? err.message : "Failed to rename session");
+      return false;
+    }
+  }, [threads]);
+
   const create = useCallback(
     async (harnessId: HarnessId, modelLabel?: string | null) => {
       if (!projectId) return null;
@@ -539,6 +556,7 @@ export function useThreads(projectId: string | null) {
     stop,
     clear,
     remove,
+    rename,
     replyPermission,
     replyQuestion,
     dismissQuestion: () => setQuestion(null),

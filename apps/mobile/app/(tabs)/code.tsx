@@ -33,14 +33,19 @@ export default function CodeScreen() {
   const project = useAppStore(
     (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
   );
+  const activeTask = useAppStore(
+    (s) => s.tasks.find((t) => t.id === s.activeTaskId) ?? null,
+  );
+  const scopeId = activeTask?.id ?? projectId;
+  const directory = activeTask?.directory ?? project?.directory ?? null;
   const connections = useAppStore((s) => s.connections);
   const connectionId = useMemo(
     () => selectProjectConnectionId(project, connections),
     [project, connections],
   );
   const ctx = useMemo(
-    () => ({ connectionId, directory: project?.directory ?? null }),
-    [connectionId, project?.directory],
+    () => ({ connectionId, directory }),
+    [connectionId, directory],
   );
 
   const {
@@ -56,7 +61,7 @@ export default function CodeScreen() {
     createEntry,
     renameEntry,
     removeEntry,
-  } = useFileTree(projectId, connectionId);
+  } = useFileTree(scopeId, connectionId);
 
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<FileEntry[]>([]);
@@ -88,7 +93,7 @@ export default function CodeScreen() {
 
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 2 || !projectId) {
+    if (q.length < 2 || !scopeId) {
       setSearchResults([]);
       setSearching(false);
       return;
@@ -97,7 +102,7 @@ export default function CodeScreen() {
     setSearching(true);
     const timer = setTimeout(() => {
       filesApi
-        .search(projectId, q, connectionId)
+        .search(scopeId, q, connectionId)
         .then((res) => {
           if (live) setSearchResults(res.entries);
         })
@@ -112,7 +117,7 @@ export default function CodeScreen() {
       live = false;
       clearTimeout(timer);
     };
-  }, [query, projectId, connectionId]);
+  }, [query, scopeId, connectionId]);
 
   const rows = useMemo(
     () =>
@@ -123,22 +128,22 @@ export default function CodeScreen() {
   );
 
   useEffect(() => {
-    if (!projectId) {
+    if (!scopeId) {
       restoredRef.current = null;
       setHydrated(true);
       return;
     }
-    if (restoredRef.current === projectId) return;
-    restoredRef.current = projectId;
+    if (restoredRef.current === scopeId) return;
+    restoredRef.current = scopeId;
     setHydrated(false);
     let live = true;
-    void loadCodeSession(projectId).then(async (s) => {
+    void loadCodeSession(scopeId).then(async (s) => {
       if (!live) return;
       if (s.expanded.length > 0) setExpandedPaths(s.expanded);
       if (s.openPath) {
         try {
           const res = await filesApi.read(
-            projectId,
+            scopeId,
             s.openPath,
             connectionIdRef.current,
           );
@@ -155,12 +160,12 @@ export default function CodeScreen() {
     return () => {
       live = false;
     };
-  }, [projectId, setExpandedPaths]);
+  }, [scopeId, setExpandedPaths]);
 
   useEffect(() => {
-    if (!projectId || !hydrated) return;
+    if (!scopeId || !hydrated) return;
     const timer = setTimeout(() => {
-      void saveCodeSession(projectId, {
+      void saveCodeSession(scopeId, {
         openPath: openFile?.path ?? null,
         buffer:
           openFile && openFile.value !== openFile.original ? openFile.value : null,
@@ -168,37 +173,37 @@ export default function CodeScreen() {
       });
     }, 400);
     return () => clearTimeout(timer);
-  }, [projectId, hydrated, openFile, expanded]);
+  }, [scopeId, hydrated, openFile, expanded]);
 
   const openPath = useCallback(
     async (path: string) => {
-      if (!projectId) return;
+      if (!scopeId) return;
       try {
-        const res = await filesApi.read(projectId, path, connectionId);
+        const res = await filesApi.read(scopeId, path, connectionId);
         setOpenFile({ path, original: res.content, value: res.content });
         setDiff({ visible: false, loading: false, text: "", error: null });
       } catch (e) {
         Alert.alert("Open failed", e instanceof Error ? e.message : String(e));
       }
     },
-    [projectId, connectionId],
+    [scopeId, connectionId],
   );
 
   const save = useCallback(async () => {
-    if (!projectId || !openFile) return;
+    if (!scopeId || !openFile) return;
     setSaving(true);
     try {
-      await filesApi.write(projectId, openFile.path, openFile.value, connectionId);
+      await filesApi.write(scopeId, openFile.path, openFile.value, connectionId);
       setOpenFile((f) => (f ? { ...f, original: f.value } : f));
     } catch (e) {
       Alert.alert("Save failed", e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
     }
-  }, [projectId, openFile, connectionId]);
+  }, [scopeId, openFile, connectionId]);
 
   const toggleDiff = useCallback(async () => {
-    if (!openFile || !projectId) return;
+    if (!openFile || !scopeId) return;
     if (diff.visible) {
       setDiff((d) => ({ ...d, visible: false }));
       return;
@@ -206,11 +211,11 @@ export default function CodeScreen() {
     setDiff({ visible: true, loading: true, text: "", error: null });
     try {
       if (openFile.value !== openFile.original) {
-        await filesApi.write(projectId, openFile.path, openFile.value, connectionId);
+        await filesApi.write(scopeId, openFile.path, openFile.value, connectionId);
         setOpenFile((f) => (f ? { ...f, original: f.value } : f));
       }
       const res = await gitApi.diff(
-        projectId,
+        scopeId,
         { file: openFile.path, staged: false },
         ctx,
       );
@@ -223,7 +228,7 @@ export default function CodeScreen() {
         error: e instanceof Error ? e.message : "Failed to load diff",
       });
     }
-  }, [openFile, projectId, connectionId, ctx, diff.visible]);
+  }, [openFile, scopeId, connectionId, ctx, diff.visible]);
 
   const onRowPress = useCallback(
     (row: FileRow) => {
@@ -279,7 +284,7 @@ export default function CodeScreen() {
     [prompt, createEntry, renameEntry],
   );
 
-  if (!projectId) {
+  if (!scopeId) {
     return (
       <Screen title="Code" subtitle="No project">
         <Text style={styles.notice}>Select a project first.</Text>
@@ -287,7 +292,7 @@ export default function CodeScreen() {
     );
   }
 
-  if (!project?.directory) {
+  if (!directory) {
     return (
       <Screen title="Code" subtitle={project?.name ?? "—"}>
         <Text style={styles.notice}>

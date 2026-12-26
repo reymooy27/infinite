@@ -19,6 +19,7 @@ interface SessionSheetProps {
   onSelect: (id: string) => void;
   onNew: () => void;
   onDelete: (id: string) => void;
+  onRename?: (id: string, title: string) => void;
 }
 
 export const SessionSheet = memo(function SessionSheet({
@@ -34,9 +35,11 @@ export const SessionSheet = memo(function SessionSheet({
   onSelect,
   onNew,
   onDelete,
+  onRename,
 }: SessionSheetProps) {
   const listRef = useRef<any>(null);
   const [query, setQuery] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -104,6 +107,41 @@ export const SessionSheet = memo(function SessionSheet({
           />
         </View>
 
+        {renaming ? (
+          <View style={styles.renameBar}>
+            <TextInput
+              value={renaming.title}
+              onChangeText={(title) => setRenaming({ ...renaming, title })}
+              autoFocus
+              maxLength={120}
+              placeholder="Session title"
+              placeholderTextColor={theme.fgDim}
+              style={styles.searchInput}
+              onSubmitEditing={() => {
+                if (!onRename) return;
+                const next = renaming.title.trim();
+                if (next) onRename(renaming.id, next);
+                setRenaming(null);
+              }}
+            />
+            <Pressable
+              onPress={() => {
+                if (!onRename) return;
+                const next = renaming.title.trim();
+                if (next) onRename(renaming.id, next);
+                setRenaming(null);
+              }}
+              hitSlop={8}
+              accessibilityLabel="Save session title"
+            >
+              <Ionicons name="checkmark" size={17} color={theme.ok} />
+            </Pressable>
+            <Pressable onPress={() => setRenaming(null)} hitSlop={8} accessibilityLabel="Cancel rename">
+              <Ionicons name="close" size={17} color={theme.fgDim} />
+            </Pressable>
+          </View>
+        ) : null}
+
         <ScrollView
           ref={listRef}
           style={styles.list}
@@ -148,6 +186,16 @@ export const SessionSheet = memo(function SessionSheet({
                       </Text>
                     </View>
                   </Pressable>
+                  {onRename ? (
+                    <Pressable
+                      onPress={() => setRenaming({ id: s.id, title: s.title ?? "" })}
+                      hitSlop={10}
+                      style={styles.delete}
+                      accessibilityLabel={`Rename ${s.title || "session"}`}
+                    >
+                      <Ionicons name="pencil-outline" size={15} color={theme.fgDim} />
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     onPress={() => onDelete(s.id)}
                     hitSlop={10}
@@ -171,7 +219,8 @@ export const SessionSheet = memo(function SessionSheet({
   a.loading === b.loading &&
   a.hits === b.hits &&
   a.searching === b.searching &&
-  Boolean(a.onSearch) === Boolean(b.onSearch)
+  Boolean(a.onSearch) === Boolean(b.onSearch) &&
+  Boolean(a.onRename) === Boolean(b.onRename)
 );
 
 const styles = StyleSheet.create({
@@ -201,6 +250,17 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   searchInput: { flex: 1, color: theme.fg, paddingVertical: 8, fontSize: 14 },
+  renameBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 10,
+    borderRadius: theme.radius,
+    backgroundColor: theme.bg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.accent,
+    marginBottom: 8,
+  },
   list: { flex: 1 },
   listBody: { paddingBottom: 24, gap: 4 },
   empty: { paddingVertical: 32, alignItems: "center" },
