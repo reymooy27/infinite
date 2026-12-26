@@ -46,6 +46,19 @@ export interface UpdateProjectInput {
   connectionId?: number | null;
 }
 
+// A task is an isolated git worktree/branch of a project.
+export interface Task {
+  id: string;
+  projectId: string;
+  name: string;
+  branch: string;
+  baseBranch: string;
+  directory: string;
+  port?: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 // ── Files (server/routes/files.ts) ─────────────────────────────────────────
 
 export interface FileEntry {

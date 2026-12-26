@@ -1,12 +1,13 @@
-import type { CreateProjectInput, Project, SSHConnection } from "@infinite/shared";
+import type { CreateProjectInput, Project, SSHConnection, Task } from "@infinite/shared";
 import { create } from "zustand";
-import { connectionsApi, projectsApi } from "../api/endpoints";
+import { connectionsApi, projectsApi, tasksApi } from "../api/endpoints";
 import { getApiBase } from "../config";
 import { getPref, setPref } from "../lib/prefs";
 
 const ACTIVE_PROJECT_KEY = "active-project";
 const RECENT_PROJECTS_KEY = "recent-projects";
 const ACTIVE_CONNECTION_KEY = "mobile-active-connection";
+const ACTIVE_TASK_KEY = "active-task";
 
 function apiHostname(): string | null {
   try {
@@ -40,6 +41,8 @@ interface AppState {
   connections: SSHConnection[];
   projects: Project[];
   activeProjectId: string | null;
+  tasks: Task[];
+  activeTaskId: string | null;
   activeConnectionId: number | null;
   recentProjectIds: string[];
   requestedSessionId: string | null;
@@ -53,6 +56,10 @@ interface AppState {
     input: CreateProjectInput,
   ) => Promise<Project | null>;
   setActiveProject: (id: string) => void;
+  fetchTasks: (projectId: string) => Promise<void>;
+  setActiveTask: (taskId: string | null) => void;
+  createTask: (projectId: string, name: string) => Promise<Task | null>;
+  deleteTask: (projectId: string, taskId: string, force?: boolean) => Promise<string | null>;
   setActiveConnection: (id: number) => void;
   requestSession: (id: string) => void;
   clearRequestedSession: () => void;
@@ -65,6 +72,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   connections: [],
   projects: [],
   activeProjectId: null,
+  tasks: [],
+  activeTaskId: null,
   activeConnectionId: null,
   recentProjectIds: [],
   requestedSessionId: null,
@@ -110,9 +119,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         projects,
         activeProjectId: fallback,
+        tasks: [],
+        activeTaskId: null,
         recentProjectIds,
         loading: false,
       });
+      if (fallback) void get().fetchTasks(fallback);
     } catch (e) {
       set({ error: e instanceof Error ? e.message : String(e), loading: false });
     }
@@ -130,9 +142,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       set((state) => ({
         projects: [...state.projects, project],
         activeProjectId: project.id,
+        tasks: [],
+        activeTaskId: null,
         recentProjectIds,
         loading: false,
       }));
+      void get().fetchTasks(project.id);
       return project;
     } catch (e) {
       set({ error: e instanceof Error ? e.message : String(e), loading: false });
@@ -142,9 +157,63 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setActiveProject: (id) => {
     const recentProjectIds = withRecent(get().recentProjectIds, id);
-    set({ activeProjectId: id, recentProjectIds });
+    set({ activeProjectId: id, tasks: [], activeTaskId: null, recentProjectIds });
     void setPref(ACTIVE_PROJECT_KEY, id);
+    void setPref(ACTIVE_TASK_KEY, null);
     void setPref(RECENT_PROJECTS_KEY, recentProjectIds);
+    void get().fetchTasks(id);
+  },
+
+  fetchTasks: async (projectId) => {
+    try {
+      const tasks = await tasksApi.list(projectId);
+      if (get().activeProjectId !== projectId) return;
+      const [saved, current] = await Promise.all([
+        getPref<string | null>(ACTIVE_TASK_KEY, null),
+        Promise.resolve(get().activeTaskId),
+      ]);
+      const activeTaskId = tasks.some((t) => t.id === current)
+        ? current
+        : saved && tasks.some((t) => t.id === saved)
+          ? saved
+          : null;
+      set({ tasks, activeTaskId });
+    } catch {
+      // tasks are optional; the project root remains usable without them
+    }
+  },
+
+  setActiveTask: (taskId) => {
+    set({ activeTaskId: taskId });
+    void setPref(ACTIVE_TASK_KEY, taskId);
+  },
+
+  createTask: async (projectId, name) => {
+    try {
+      const task = await tasksApi.create(projectId, { name });
+      if (get().activeProjectId === projectId) {
+        set((state) => ({ tasks: [task, ...state.tasks] }));
+      }
+      return task;
+    } catch (e) {
+      set({ error: e instanceof Error ? e.message : String(e) });
+      return null;
+    }
+  },
+
+  deleteTask: async (projectId, taskId, force = false) => {
+    try {
+      await tasksApi.remove(projectId, taskId, force);
+      const active = get().activeTaskId === taskId ? null : get().activeTaskId;
+      set((state) => ({
+        tasks: state.tasks.filter((t) => t.id !== taskId),
+        activeTaskId: active,
+      }));
+      if (active === null) void setPref(ACTIVE_TASK_KEY, null);
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : "Failed to delete task";
+    }
   },
   setActiveConnection: (id) => {
     set({ activeConnectionId: id });
@@ -160,4 +229,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 export function selectActiveProject(): Project | null {
   const { projects, activeProjectId } = useAppStore.getState();
   return projects.find((p) => p.id === activeProjectId) ?? null;
+}
+
+export function selectActiveTask(): Task | null {
+  const { tasks, activeTaskId } = useAppStore.getState();
+  return tasks.find((t) => t.id === activeTaskId) ?? null;
+}
+
+export function selectActiveScopeId(): string | null {
+  const { activeTaskId, activeProjectId } = useAppStore.getState();
+  return activeTaskId ?? activeProjectId;
 }
