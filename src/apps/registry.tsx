@@ -1005,7 +1005,26 @@ export const SSHPane = ({
             : Math.floor(touchScrollRemainder);
 
         if (lines !== 0) {
-          term.scrollLines(lines);
+          if (term.buffer.active.type === "alternate") {
+            // Alternate screen (tmux without smcup@, vim, less, agent TUIs)
+            // has no local scrollback, so scrollLines() is a no-op. Feed a
+            // wheel event to xterm like a desktop mouse wheel so it forwards
+            // wheel/arrow keys to the running app (tmux copy-mode, mouse
+            // protocol, etc.). deltaY < 0 = scroll up.
+            const target = getScreen() ?? term.element;
+            target?.dispatchEvent(
+              new WheelEvent("wheel", {
+                bubbles: true,
+                cancelable: true,
+                deltaY: lines,
+                deltaMode: WheelEvent.DOM_DELTA_LINE,
+                clientX: touch.clientX,
+                clientY: touch.clientY,
+              }),
+            );
+          } else {
+            term.scrollLines(lines);
+          }
           touchScrollRemainder -= lines;
         }
         lastPos = { x: touch.clientX, y: touch.clientY };
