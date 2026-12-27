@@ -21,6 +21,7 @@ import type {
   HarnessId,
   Project,
   SSHConnection,
+  Task,
   SysStats,
   VpnProfileEntry,
   VpnResult,
@@ -75,6 +76,17 @@ export const projectsApi = {
     api.patch<{ ok: boolean }>(`/api/projects/${enc(id)}`, input),
   remove: (id: string) =>
     api.delete<{ ok: boolean }>(`/api/projects/${enc(id)}`),
+};
+
+export const tasksApi = {
+  list: (projectId: string) =>
+    api.get<Task[]>(`/api/projects/${enc(projectId)}/tasks`),
+  create: (projectId: string, input: { name: string; baseBranch?: string }) =>
+    api.post<Task>(`/api/projects/${enc(projectId)}/tasks`, input),
+  remove: (projectId: string, taskId: string, force = false) =>
+    api.delete<{ ok: boolean }>(
+      `/api/projects/${enc(projectId)}/tasks/${enc(taskId)}${force ? "?force=1" : ""}`,
+    ),
 };
 
 export type RouterUsagePeriod = "today" | "24h" | "7d" | "30d" | "60d";
@@ -506,9 +518,12 @@ export const harnessApi = {
 };
 
 export const threadsApi = {
-  list: (projectId: string, limit?: number) =>
+  list: (projectId: string, limit?: number, includeTasks = false) =>
     api.get<AgentThread[]>(
-      `/api/projects/${enc(projectId)}/threads${limit ? `?limit=${limit}` : ""}`,
+      `/api/projects/${enc(projectId)}/threads${query({
+        limit,
+        includeTasks: includeTasks ? 1 : undefined,
+      })}`,
     ),
   create: (
     projectId: string,
@@ -516,6 +531,11 @@ export const threadsApi = {
   ) => api.post<AgentThread>(`/api/projects/${enc(projectId)}/threads`, input),
   get: (threadId: string) =>
     api.get<AgentThread>(`/api/threads/${enc(threadId)}`),
+  rename: (threadId: string, title: string) =>
+    api.patch<{ ok: boolean; title: string }>(
+      `/api/threads/${enc(threadId)}`,
+      { title },
+    ),
   messages: (threadId: string) =>
     api.get<OcMessageEntry[]>(`/api/threads/${enc(threadId)}/messages`),
   eventsUrl: (threadId: string) => `${getApiBase()}/api/threads/${enc(threadId)}/events`,

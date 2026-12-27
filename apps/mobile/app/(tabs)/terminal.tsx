@@ -26,6 +26,11 @@ export default function TerminalScreen() {
   const project = useAppStore(
     (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
   );
+  const activeTask = useAppStore(
+    (s) => s.tasks.find((t) => t.id === s.activeTaskId) ?? null,
+  );
+  const scopeId = activeTask?.id ?? project?.id;
+  const directory = activeTask?.directory ?? project?.directory ?? undefined;
   const connections = useAppStore((s) => s.connections);
   const activeConnectionId = useAppStore((s) => s.activeConnectionId);
   const projectConnectionId = selectProjectConnectionId(project, connections);
@@ -183,8 +188,8 @@ export default function TerminalScreen() {
                 }}
                 connectionId={connection.id}
                 tabId={tab.id}
-                directory={project?.directory ?? undefined}
-                projectId={project?.id}
+                directory={directory}
+                projectId={scopeId}
                 useTmux={autoTmux}
               />
             </View>

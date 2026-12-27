@@ -4,7 +4,7 @@ import type {
   GitPullRequestList,
   GitStatusPayload,
 } from "@infinite/shared";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { Text } from "@/components/Text";
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
@@ -60,13 +60,17 @@ export default function GitScreen() {
   const project = useAppStore(
     (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
   );
+  const activeTask = useAppStore(
+    (s) => s.tasks.find((t) => t.id === s.activeTaskId) ?? null,
+  );
+  const scopeId = activeTask?.id ?? projectId;
   const connections = useAppStore((s) => s.connections);
 
   const connectionId = useMemo(
     () => selectProjectConnectionId(project, connections),
     [project, connections],
   );
-  const directory = project?.directory ?? null;
+  const directory = activeTask?.directory ?? project?.directory ?? null;
   const ctx = useMemo(() => ({ connectionId, directory }), [connectionId, directory]);
 
   const [data, setData] = useState<GitStatusPayload | null>(null);
@@ -106,42 +110,57 @@ export default function GitScreen() {
 
   const loadStatus = useCallback(
     async (silent = false) => {
-      if (!projectId) return;
+      if (!scopeId) return;
       if (!silent) setLoading(true);
       setError(null);
       try {
-        setData(await gitApi.status(projectId, ctx));
+        setData(await gitApi.status(scopeId, ctx));
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       } finally {
         if (!silent) setLoading(false);
       }
     },
-    [projectId, ctx],
+    [scopeId, ctx],
   );
 
-  const loadPullRequests = useCallback(async () => {
-    if (!projectId) return;
-    setPrLoading(true);
-    try {
-      setPrData(await gitApi.pullRequests(projectId, {}, ctx));
-    } catch (e) {
-      setPrData({
-        available: false,
-        reason: e instanceof Error ? e.message : "Failed to load pull requests",
-        pullRequests: [],
-      });
-    } finally {
-      setPrLoading(false);
-    }
-  }, [projectId, ctx]);
+  const loadPullRequests = useCallback(
+    async (silent = false) => {
+      if (!scopeId) return;
+      if (!silent) setPrLoading(true);
+      try {
+        setPrData(await gitApi.pullRequests(scopeId, {}, ctx));
+      } catch (e) {
+        if (!silent) {
+          setPrData({
+            available: false,
+            reason: e instanceof Error ? e.message : "Failed to load pull requests",
+            pullRequests: [],
+          });
+        }
+      } finally {
+        if (!silent) setPrLoading(false);
+      }
+    },
+    [scopeId, ctx],
+  );
 
   useFocusEffect(
     useCallback(() => {
       void loadStatus();
       void loadPullRequests();
+      const timer = setInterval(() => {
+        void loadStatus(true);
+      }, 5000);
+      return () => clearInterval(timer);
     }, [loadStatus, loadPullRequests]),
   );
+
+  useEffect(() => {
+    if (!prOpen) return;
+    const timer = setInterval(() => void loadPullRequests(true), 5000);
+    return () => clearInterval(timer);
+  }, [prOpen, loadPullRequests]);
 
   const mergePr = useCallback(
     (number: number) => {
@@ -153,11 +172,11 @@ export default function GitScreen() {
           {
             text: "Merge",
             onPress: async () => {
-              if (!projectId) return;
+              if (!scopeId) return;
               setPrBusy(number);
               setFeedback(null);
               try {
-                const res = await gitApi.mergePr(projectId, { number, ...ctx });
+                const res = await gitApi.mergePr(scopeId, { number, ...ctx });
                 if (!res.ok) {
                   throw new Error(res.stderr || res.stdout || "Merge failed");
                 }
@@ -177,18 +196,18 @@ export default function GitScreen() {
         ],
       );
     },
-    [projectId, ctx, loadPullRequests, loadStatus],
+    [scopeId, ctx, loadPullRequests, loadStatus],
   );
 
   const executeAction = useCallback(
     async (payload: ActionPayload) => {
-      if (!projectId) return;
+      if (!scopeId) return;
       setBusyAction(payload.action);
       setBusyPaths(new Set(payload.paths ?? []));
       setFeedback(null);
       setError("");
       try {
-        const body = await gitApi.action(projectId, {
+        const body = await gitApi.action(scopeId, {
           action: payload.action,
           paths: payload.paths,
           branch: payload.branch,
@@ -221,7 +240,7 @@ export default function GitScreen() {
         setBusyPaths(new Set());
       }
     },
-    [projectId, ctx],
+    [scopeId, ctx],
   );
 
   const requestAction = useCallback(
@@ -295,11 +314,11 @@ export default function GitScreen() {
 
   const fetchDiff = useCallback(
     async (path: string, staged: boolean) => {
-      if (!projectId) return;
+      if (!scopeId) return;
       setDiffLoading(true);
       setSelectedFilePath(path);
       try {
-        const res = await gitApi.diff(projectId, { file: path, staged }, ctx);
+        const res = await gitApi.diff(scopeId, { file: path, staged }, ctx);
         setSelectedFileDiff(res.diff || "No changes");
       } catch (e) {
         setSelectedFileDiff(e instanceof Error ? e.message : "Failed to load diff");
@@ -307,12 +326,12 @@ export default function GitScreen() {
         setDiffLoading(false);
       }
     },
-    [projectId, ctx],
+    [scopeId, ctx],
   );
 
   const openCommitDetails = useCallback(
     async (hash: string) => {
-      if (!projectId) return;
+      if (!scopeId) return;
       setCommitModalOpen(true);
       setSelectedCommitHash(hash);
       setCommitDetails(null);
@@ -321,14 +340,14 @@ export default function GitScreen() {
       setCommitFileDiff(null);
       setCommitDetailsLoading(true);
       try {
-        setCommitDetails(await gitApi.commitDetails(projectId, hash, ctx));
+        setCommitDetails(await gitApi.commitDetails(scopeId, hash, ctx));
       } catch (e) {
         setCommitDetailsError(e instanceof Error ? e.message : "Failed to load commit");
       } finally {
         setCommitDetailsLoading(false);
       }
     },
-    [projectId, ctx],
+    [scopeId, ctx],
   );
 
   const selectCommitFile = useCallback(
@@ -338,13 +357,13 @@ export default function GitScreen() {
         setCommitFileDiff(null);
         return;
       }
-      if (!projectId || !selectedCommitHash) return;
+      if (!scopeId || !selectedCommitHash) return;
       setCommitFilePath(path);
       setCommitFileDiff(null);
       setCommitFileDiffLoading(true);
       try {
         const res = await gitApi.diff(
-          projectId,
+          scopeId,
           { file: path, staged: false, hash: selectedCommitHash },
           ctx,
         );
@@ -355,7 +374,7 @@ export default function GitScreen() {
         setCommitFileDiffLoading(false);
       }
     },
-    [projectId, selectedCommitHash, commitFilePath, ctx],
+    [scopeId, selectedCommitHash, commitFilePath, ctx],
   );
 
   const handleCommit = useCallback(
@@ -368,10 +387,10 @@ export default function GitScreen() {
   );
 
   const handleGenerate = useCallback(async (): Promise<string | null> => {
-    if (!projectId) return null;
+    if (!scopeId) return null;
     setCommitGenerating(true);
     try {
-      const res = await gitApi.generateCommitMessage(projectId, ctx);
+      const res = await gitApi.generateCommitMessage(scopeId, ctx);
       return res.message;
     } catch (e) {
       setFeedback({
@@ -382,7 +401,7 @@ export default function GitScreen() {
     } finally {
       setCommitGenerating(false);
     }
-  }, [projectId, ctx]);
+  }, [scopeId, ctx]);
 
   const tree = useMemo(
     () => (data ? buildGitTree(data.changes) : { folders: [], files: [] }),

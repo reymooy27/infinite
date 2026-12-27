@@ -45,6 +45,7 @@ import { useThreads } from "@/agent/useThreads";
 import { Screen } from "@/components/Screen";
 import { Sheet } from "@/components/Sheet";
 import { ProjectAvatar } from "@/components/ProjectAvatar";
+import { TaskSwitcher } from "@/components/TaskSwitcher";
 import { Spinner } from "@/components/Spinner";
 import { selectProjectConnectionId, useAppStore } from "@/stores/useAppStore";
 import { threadsApi } from "@/api/endpoints";
@@ -109,6 +110,11 @@ export default function AgentScreen() {
   const project = useAppStore(
     (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
   );
+  const activeTask = useAppStore(
+    (s) => s.tasks.find((t) => t.id === s.activeTaskId) ?? null,
+  );
+  const scopeId = activeTask?.id ?? activeProjectId;
+  const directory = activeTask?.directory ?? project?.directory ?? null;
   const connections = useAppStore((s) => s.connections);
   const fetchProjects = useAppStore((s) => s.fetchProjects);
   const requestedSessionId = useAppStore((s) => s.requestedSessionId);
@@ -145,11 +151,11 @@ export default function AgentScreen() {
     void setPref("agent-harness", harness);
   }, [harness]);
 
-  const agent = useAgent(activeProjectId);
+  const agent = useAgent(scopeId);
   const isProxy = HARNESS_PROTOCOLS[harness] === "proxy";
   const caps = HARNESS_CAPABILITIES[harness];
   const [harnessModel, setHarnessModelState] = useState<HarnessModel | null>(null);
-  const threadsState = useThreads(activeProjectId);
+  const threadsState = useThreads(scopeId);
 
   const openThreadEntry = (thread: AgentThread) => {
     if (HARNESS_PROTOCOLS[thread.harnessId] === "proxy" && thread.providerSessionId) {
@@ -414,12 +420,12 @@ export default function AgentScreen() {
     (raw: string) => {
       let p = raw.trim();
       if (p.startsWith("file://")) p = decodeURIComponent(p.slice("file://".length));
-      const root = project?.directory?.replace(/\/+$/, "") ?? "";
+      const root = directory?.replace(/\/+$/, "") ?? "";
       if (root && p.startsWith(`${root}/`)) p = p.slice(root.length + 1);
       p = p.replace(/^\.\//, "");
       if (p) setFilePath(p);
     },
-    [project?.directory],
+    [directory],
   );
 
   const renderMessage = useCallback(
@@ -560,6 +566,17 @@ export default function AgentScreen() {
     threadsState.clear();
   };
 
+  const renameThread = async (id: string, title: string) => {
+    const thread = threadsState.threads.find(
+      (t) => t.id === id || t.providerSessionId === id,
+    );
+    if (!thread) {
+      flash("Rename unavailable for this session");
+      return;
+    }
+    if (await threadsState.rename(id, title)) flash("Session renamed");
+  };
+
   const deleteThread = async (id: string) => {
     const t = threadsState.threads.find((x) => x.id === id);
     if (!t) {
@@ -599,6 +616,7 @@ export default function AgentScreen() {
 
   const headerRight = (
     <View style={styles.headerActions}>
+      <TaskSwitcher />
       {isProxy ? (
         <Pressable
           onPress={() => setDiffOpen(true)}
@@ -828,7 +846,7 @@ export default function AgentScreen() {
           onSend={handleSend}
           onStop={handleStop}
           findFiles={isProxy ? agent.findFiles : noFindFiles}
-          directory={project?.directory ?? null}
+          directory={directory}
           commands={agent.commands}
           snack={snack}
           attachments={attachments}
@@ -877,6 +895,7 @@ export default function AgentScreen() {
           void newThread();
         }}
         onDelete={(id) => void deleteThread(id)}
+        onRename={(id, title) => void renameThread(id, title)}
       />
 
       <Sheet
@@ -1017,7 +1036,7 @@ export default function AgentScreen() {
       <FilePreviewSheet
         visible={filePath !== null}
         onClose={() => setFilePath(null)}
-        projectId={activeProjectId}
+        projectId={scopeId}
         connectionId={connectionId}
         path={filePath}
       />

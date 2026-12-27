@@ -214,6 +214,7 @@ function SessionsSection({
   const connections = useAppStore((s) => s.connections);
   const activeAgentKey = useAppStore((s) => s.activeAgentKey);
   const setActiveProject = useAppStore((s) => s.setActiveProject);
+  const setActiveTask = useAppStore((s) => s.setActiveTask);
   const requestThread = useAppStore((s) => s.requestThread);
   const router = useRouter();
   const busySince = useBusySince();
@@ -239,7 +240,7 @@ function SessionsSection({
       await Promise.all(
         projects.map(async (project) => {
           try {
-            const list = await threadsApi.list(project.id, threadLimit);
+            const list = await threadsApi.list(project.id, threadLimit, true);
             if (Array.isArray(list)) {
               nextThreads[project.id] = list;
               threadCache.set(project.id, list);
@@ -336,10 +337,11 @@ function SessionsSection({
   const visible = normalized ? filtered : filtered.slice(0, visibleCount);
   const hasMore = !normalized && filtered.length >= visibleCount;
 
-  const openThread = (projectId: string, threadId: string) => {
+  const openThread = (projectId: string, threadId: string, taskId?: string | null) => {
     if (projectId !== useAppStore.getState().activeProjectId) {
       setActiveProject(projectId);
     }
+    setActiveTask(taskId ?? null);
     requestThread(threadId);
     onClose();
     router.navigate("/" as Href);
@@ -363,7 +365,7 @@ function SessionsSection({
             return (
               <Pressable
                 key={`${project.id}:${thread.id}`}
-                onPress={() => openThread(project.id, thread.id)}
+                onPress={() => openThread(project.id, thread.id, thread.taskId)}
                 accessibilityRole="button"
                 accessibilityLabel={thread.title || "Session"}
                 accessibilityState={{ selected: active }}
