@@ -13,6 +13,7 @@ import {
   Loader2,
   MessageSquarePlus,
   Minimize2,
+  Pencil,
   Plus,
   Shield,
   Square,
@@ -400,6 +401,8 @@ export default function AgentChat({
   const [showPicker, setShowPicker] = useState(false);
   const [showSessionPicker, setShowSessionPicker] = useState(false);
   const [sessionQuery, setSessionQuery] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [cmdIdx, setCmdIdx] = useState(0);
@@ -1877,6 +1880,24 @@ export default function AgentChat({
     }
   };
 
+  const commitRename = async (thread: AgentThread, raw: string) => {
+    setRenamingId(null);
+    const title = raw.replace(/\s+/g, " ").trim();
+    if (!title || title === thread.title) return;
+    try {
+      const res = await threadsApi.rename(thread.id, title);
+      const nextTitle = res.title ?? title;
+      setThreads((prev) => prev.map((t) => (t.id === thread.id ? { ...t, title: nextTitle } : t)));
+      if (thread.providerSessionId && HARNESS_PROTOCOLS[thread.harnessId] === "proxy") {
+        setSessions((prev) =>
+          prev.map((s) => (s.id === thread.providerSessionId ? { ...s, title: nextTitle } : s)),
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to rename session");
+    }
+  };
+
   const send = async (overrideText?: string) => {
     const text = (overrideText ?? input).trim();
     if ((!text && files.length === 0) || !projectId) return;
@@ -2330,34 +2351,72 @@ export default function AgentChat({
         threadActive(t) ? "bg-neutral-800/80" : "hover:bg-neutral-800/60"
       }`}
     >
-      <button
-        onClick={() => void openThread(t)}
-        className="block min-w-0 flex-1 px-3 py-1.5 text-left cursor-pointer"
-      >
-        <div className="flex items-center gap-1.5">
-          {HARNESS_PROTOCOLS[t.harnessId] === "proxy" && t.providerSessionId && attention[t.providerSessionId] === "question" ? (
-            <HelpCircle size={11} aria-label="Menunggu jawaban" className="shrink-0 text-amber-400" />
-          ) : HARNESS_PROTOCOLS[t.harnessId] === "proxy" && t.providerSessionId && attention[t.providerSessionId] === "permission" ? (
-            <Shield size={11} aria-label="Menunggu izin" className="shrink-0 text-amber-400" />
-          ) : threadBusy(t) ? (
-            <Loader2 size={11} aria-label="Running" className="shrink-0 animate-spin text-indigo-300" />
-          ) : null}
-          <span className="truncate text-xs text-neutral-100">{t.title || "Untitled"}</span>
+      {renamingId === t.id ? (
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 px-3 py-1.5">
+          <input
+            autoFocus
+            value={renameDraft}
+            onChange={(e) => setRenameDraft(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            maxLength={120}
+            placeholder="Session name"
+            className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-xs text-neutral-100 outline-none placeholder:text-neutral-600"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.currentTarget.blur();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                e.currentTarget.value = t.title || "";
+                e.currentTarget.blur();
+              }
+            }}
+            onBlur={(e) => void commitRename(t, e.currentTarget.value)}
+          />
         </div>
-        <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-neutral-500">
-          <span className="rounded bg-neutral-800 px-1 py-px uppercase tracking-wide text-neutral-400">
-            {HARNESS_LABELS[t.harnessId]}
-          </span>
-          <span>{relTime(Date.parse(t.updatedAt))}</span>
-        </div>
-      </button>
-      <button
-        onClick={() => void deleteThreadRow(t.id)}
-        className="mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-700 hover:text-rose-300 group-hover:opacity-100 cursor-pointer"
-        title="Delete session"
-      >
-        <Trash2 size={12} />
-      </button>
+      ) : (
+        <>
+          <button
+            onClick={() => void openThread(t)}
+            className="block min-w-0 flex-1 px-3 py-1.5 text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-1.5">
+              {HARNESS_PROTOCOLS[t.harnessId] === "proxy" && t.providerSessionId && attention[t.providerSessionId] === "question" ? (
+                <HelpCircle size={11} aria-label="Menunggu jawaban" className="shrink-0 text-amber-400" />
+              ) : HARNESS_PROTOCOLS[t.harnessId] === "proxy" && t.providerSessionId && attention[t.providerSessionId] === "permission" ? (
+                <Shield size={11} aria-label="Menunggu izin" className="shrink-0 text-amber-400" />
+              ) : threadBusy(t) ? (
+                <Loader2 size={11} aria-label="Running" className="shrink-0 animate-spin text-indigo-300" />
+              ) : null}
+              <span className="truncate text-xs text-neutral-100">{t.title || "Untitled"}</span>
+            </div>
+            <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-neutral-500">
+              <span className="rounded bg-neutral-800 px-1 py-px uppercase tracking-wide text-neutral-400">
+                {HARNESS_LABELS[t.harnessId]}
+              </span>
+              <span>{relTime(Date.parse(t.updatedAt))}</span>
+            </div>
+          </button>
+          <button
+            onClick={() => {
+              setRenamingId(t.id);
+              setRenameDraft(t.title || "");
+            }}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-700 hover:text-neutral-200 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 cursor-pointer"
+            title="Rename session"
+          >
+            <Pencil size={12} />
+          </button>
+          <button
+            onClick={() => void deleteThreadRow(t.id)}
+            className="mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-700 hover:text-rose-300 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 cursor-pointer"
+            title="Delete session"
+          >
+            <Trash2 size={12} />
+          </button>
+        </>
+      )}
     </div>
   );
 
@@ -2969,6 +3028,10 @@ export default function AgentChat({
             void newThread();
           }}
           onDelete={(id) => void deleteThreadRow(id)}
+          onRename={(id, title) => {
+            const thread = threads.find((t) => t.id === id);
+            if (thread) return commitRename(thread, title);
+          }}
           onClose={() => setShowSessionPicker(false)}
         />
       )}

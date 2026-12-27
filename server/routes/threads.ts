@@ -41,7 +41,9 @@ import {
   listCheckpoints,
   listThreads,
   loadThreadMessages,
+  normalizeSessionTitle,
   partsFromHarness,
+  renameThread,
   setProviderSession,
   updateThread,
   type ThreadDto,
@@ -133,9 +135,19 @@ router.patch("/threads/:id", async (req: Request, res: Response) => {
     res.status(404).json({ error: "Thread not found" });
     return;
   }
-  const title = typeof req.body?.title === "string" ? req.body.title.trim() : undefined;
-  await updateThread(thread.id, title ? { title } : {});
-  res.json({ ok: true });
+  const title = normalizeSessionTitle(req.body?.title);
+  if (!title) {
+    res.status(400).json({ error: "title is required" });
+    return;
+  }
+  try {
+    const renamed = await renameThread(thread, title);
+    res.json({ ok: true, title: renamed.title });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to rename session";
+    logger.error("[Threads] rename error", { threadId: thread.id, error: message });
+    res.status(502).json({ error: message });
+  }
 });
 
 router.delete("/threads/:id", async (req: Request, res: Response) => {
