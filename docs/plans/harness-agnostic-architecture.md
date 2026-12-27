@@ -1,6 +1,6 @@
 # Harness-agnostic agent API — plan
 
-Status: in progress — task scoping (#112), server harness registry + `GET /api/harnesses` (#114), and frontend route migration to `/api/harness/opencode/...` (#116) landed. Legacy `/api/opencode` alias stays until installed mobile APKs are rebuilt; then remove it. Deferred: `HarnessServerDriver` (wait for a second persistent harness) and event unification (wait for a third harness).
+Status: in progress — task scoping (#112), server harness registry + `GET /api/harnesses` (#114), frontend route migration to `/api/harness/opencode/...` (#116), and three additional thread harnesses (`agy`/Antigravity, `omp`/Oh My Pi, `dsh`/DeepSeek Harness via the generic NDJSON CLI adapter) landed. Legacy `/api/opencode` alias stays until installed mobile APKs are rebuilt; then remove it. Deferred: `HarnessServerDriver` (wait for a second persistent harness) and event unification (wait for a third harness).
 Date: 2026-12-22
 
 ## Problem
