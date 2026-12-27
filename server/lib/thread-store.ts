@@ -3,7 +3,7 @@ import { prisma } from "./prisma.js";
 import { listSessions, loadTranscript } from "./opencodeDb.js";
 import { listDiskHarnessSessions, loadDiskTranscript } from "./harness-sessions.js";
 import { resolveScope } from "./scope.js";
-import { getHarness, type HarnessId, type ProxyHarnessId } from "./harness-registry.js";
+import { HARNESS_IDS, getHarness, type HarnessId, type ProxyHarnessId } from "./harness-registry.js";
 import { PROXY_SESSION_RENAME } from "./harness-rename.js";
 type HarnessMessagePart =
   | { kind: "text"; text: string }
@@ -398,7 +398,7 @@ export async function recoverStaleThreads(
   });
   const empty = await prisma.agentThread.deleteMany({
     where: {
-      harnessId: { in: ["claude", "codex"] },
+      harnessId: { in: HARNESS_IDS.filter((id) => id !== "opencode") },
       providerSessionId: null,
       createdAt: { lt: before },
       events: { none: {} },
@@ -464,7 +464,10 @@ export async function loadThreadMessages(thread: ThreadDto): Promise<ThreadMessa
   }
   // Imported claude/codex sessions have no local events; replay the CLI's own
   // on-disk transcript so the sidebar shows the conversation without re-running.
-  if (thread.harnessId !== "opencode" && thread.providerSessionId) {
+  if (
+    thread.providerSessionId &&
+    (thread.harnessId === "claude" || thread.harnessId === "codex")
+  ) {
     const directory = await scopeDirectory(thread.taskId ?? thread.projectId);
     if (directory) {
       const disk = loadDiskTranscript(thread.harnessId, thread.providerSessionId, directory);

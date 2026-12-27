@@ -1,4 +1,4 @@
-export type HarnessId = "opencode" | "claude" | "codex";
+export type HarnessId = "opencode" | "claude" | "codex" | "agy" | "omp" | "dsh";
 export type ThreadHarnessId = Exclude<HarnessId, "opencode">;
 export type AgentKind = HarnessId;
 export type HarnessProtocol = "proxy" | "thread";
@@ -20,6 +20,7 @@ export interface HarnessCapabilities {
 interface HarnessBase {
   label: string;
   capabilities: HarnessCapabilities;
+  installHint: string;
 }
 
 export type HarnessEntry =
@@ -33,6 +34,8 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessEntry> = {
     id: "opencode",
     label: "OpenCode",
     protocol: "proxy",
+    installHint:
+      'opencode CLI not found on the backend host — install it with "curl -fsSL https://opencode.ai/install | bash"',
     capabilities: {
       persistentSessions: true,
       resume: true,
@@ -50,6 +53,8 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessEntry> = {
     label: "Claude Code",
     protocol: "thread",
     bin: "claude",
+    installHint:
+      'claude CLI not found on the backend host — install Claude Code and run "claude /login"',
     capabilities: {
       persistentSessions: true,
       resume: true,
@@ -67,10 +72,69 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessEntry> = {
     label: "Codex",
     protocol: "thread",
     bin: "codex",
+    installHint:
+      'codex CLI not found on the backend host — install it with "npm install -g @openai/codex" and run "codex login"',
     capabilities: {
       persistentSessions: false,
       resume: true,
       planMode: true,
+      permissions: false,
+      questions: false,
+      compact: false,
+      attachments: true,
+      liveModels: false,
+      interrupt: true,
+    },
+  },
+  agy: {
+    id: "agy",
+    label: "Antigravity",
+    protocol: "thread",
+    bin: "agy",
+    installHint:
+      'agy CLI not found on the backend host — install it with "curl -fsSL https://antigravity.google/cli/install.sh | bash" and sign in once with "agy"',
+    capabilities: {
+      persistentSessions: true,
+      resume: true,
+      planMode: true,
+      permissions: false,
+      questions: false,
+      compact: false,
+      attachments: true,
+      liveModels: false,
+      interrupt: true,
+    },
+  },
+  omp: {
+    id: "omp",
+    label: "Oh My Pi",
+    protocol: "thread",
+    bin: "omp",
+    installHint:
+      'omp CLI not found on the backend host — install it with "curl -fsSL https://omp.sh/install | sh" and sign in with "omp login"',
+    capabilities: {
+      persistentSessions: true,
+      resume: true,
+      planMode: false,
+      permissions: false,
+      questions: false,
+      compact: false,
+      attachments: true,
+      liveModels: false,
+      interrupt: true,
+    },
+  },
+  dsh: {
+    id: "dsh",
+    label: "DeepSeek Harness",
+    protocol: "thread",
+    bin: "dsh",
+    installHint:
+      'dsh CLI not found on the backend host — install it with "npm install -g @deepseek-ai/dsh" and export DEEPSEEK_API_KEY',
+    capabilities: {
+      persistentSessions: true,
+      resume: true,
+      planMode: false,
       permissions: false,
       questions: false,
       compact: false,

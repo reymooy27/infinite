@@ -32,6 +32,7 @@ import {
   getPrevSSHTerminalTarget,
   getVisibleSSHWindows,
 } from "@/lib/sshWindowNavigation";
+import { HARNESS_IDS, type HarnessId } from "@infinite/shared";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useTerminalSessionStore } from "@/stores/useTerminalSessionStore";
 import { useWindowStore } from "@/stores/useWindowStore";
@@ -107,12 +108,12 @@ export default function FocusModeLayout({
   const [initialFilePath, setInitialFilePath] = useState<string | null>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [workspacePanel, setWorkspacePanel] = useState<WorkspacePanel>("agent");
-  const [agentHarness, setAgentHarnessState] = useState<"opencode" | "claude" | "codex">(() => {
+  const [agentHarness, setAgentHarnessState] = useState<HarnessId>(() => {
     const saved = getPref<string>("agent-harness", "opencode");
-    if (saved === "opencode" || saved === "claude" || saved === "codex") return saved;
+    if ((HARNESS_IDS as readonly string[]).includes(saved)) return saved as HarnessId;
     return "opencode";
   });
-  const setAgentHarness = useCallback((next: "opencode" | "claude" | "codex") => {
+  const setAgentHarness = useCallback((next: HarnessId) => {
     setAgentHarnessState(next);
     setPref("agent-harness", next);
   }, []);
