@@ -6,7 +6,7 @@ import {
   isHarnessId,
 } from "./harness-registry.js";
 
-assert.deepEqual(HARNESS_IDS, ["opencode", "claude", "codex"]);
+assert.deepEqual(HARNESS_IDS, ["opencode", "claude", "codex", "agy", "omp", "dsh"]);
 for (const id of HARNESS_IDS) {
   const entry = getHarness(id);
   assert.ok(entry, `registry entry for ${id}`);

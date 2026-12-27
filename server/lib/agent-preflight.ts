@@ -45,11 +45,8 @@ export function agentPreflight(
 
 /** Friendly ENOENT text for a missing agent binary. */
 export function missingBinaryMessage(agent: AgentKind): string {
-  if (agent === "opencode") {
-    return 'opencode CLI not found on the backend host — install it with "curl -fsSL https://opencode.ai/install | bash"';
-  }
-  if (agent === "claude") {
-    return 'claude CLI not found on the backend host — install Claude Code and run "claude /login"';
-  }
-  return 'codex CLI not found on the backend host — install it with "npm install -g @openai/codex" and run "codex login"';
+  return (
+    getHarness(agent)?.installHint ??
+    `${agent} CLI not found on the backend host`
+  );
 }

@@ -3,21 +3,34 @@
 // A harness is the runtime that turns a model into an agent (OpenCode serve,
 // Claude Code, Codex). See t3 Code's control-plane model.
 
-export type HarnessId = "opencode" | "claude" | "codex";
+export type HarnessId = "opencode" | "claude" | "codex" | "agy" | "omp" | "dsh";
 export type HarnessProtocol = "proxy" | "thread";
 
-export const HARNESS_IDS: readonly HarnessId[] = ["opencode", "claude", "codex"];
+export const HARNESS_IDS: readonly HarnessId[] = [
+  "opencode",
+  "claude",
+  "codex",
+  "agy",
+  "omp",
+  "dsh",
+];
 
 export const HARNESS_PROTOCOLS: Record<HarnessId, HarnessProtocol> = {
   opencode: "proxy",
   claude: "thread",
   codex: "thread",
+  agy: "thread",
+  omp: "thread",
+  dsh: "thread",
 };
 
 export const HARNESS_LABELS: Record<HarnessId, string> = {
   opencode: "OpenCode",
   claude: "Claude",
   codex: "Codex",
+  agy: "Antigravity",
+  omp: "Oh My Pi",
+  dsh: "DeepSeek Harness",
 };
 
 // One selectable model, tagged with the harness that serves it. Fields mirror
@@ -116,6 +129,13 @@ export const HARNESS_STATIC_MODELS: Record<HarnessId, HarnessModel[]> = {
     staticModel("codex", "gpt-5", "GPT-5"),
     staticModel("codex", "o3", "o3"),
   ],
+  agy: [
+    staticModel("agy", "default", "Default", true),
+    staticModel("agy", "gemini-helium-high", "Gemini Helium (High)"),
+    staticModel("agy", "gemini-4-hydrogen-high", "Gemini Hydrogen (High)"),
+  ],
+  omp: [staticModel("omp", "default", "Default", true)],
+  dsh: [staticModel("dsh", "default", "Default", true)],
 };
 
 export interface AgentThread {
@@ -170,6 +190,39 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     persistentSessions: false,
     resume: true,
     planMode: true,
+    permissions: false,
+    questions: false,
+    compact: false,
+    attachments: true,
+    liveModels: false,
+    interrupt: true,
+  },
+  agy: {
+    persistentSessions: true,
+    resume: true,
+    planMode: true,
+    permissions: false,
+    questions: false,
+    compact: false,
+    attachments: true,
+    liveModels: false,
+    interrupt: true,
+  },
+  omp: {
+    persistentSessions: true,
+    resume: true,
+    planMode: false,
+    permissions: false,
+    questions: false,
+    compact: false,
+    attachments: true,
+    liveModels: false,
+    interrupt: true,
+  },
+  dsh: {
+    persistentSessions: true,
+    resume: true,
+    planMode: false,
     permissions: false,
     questions: false,
     compact: false,

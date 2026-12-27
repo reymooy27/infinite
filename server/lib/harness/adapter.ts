@@ -1,6 +1,6 @@
 import type { HarnessEvent } from "../../routes/claude.js";
 
-export type RunHarness = "claude" | "codex";
+export type RunHarness = "claude" | "codex" | "agy" | "omp" | "dsh";
 
 export type RunMode = "plan" | "build";
 

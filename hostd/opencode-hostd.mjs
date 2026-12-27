@@ -89,6 +89,9 @@ function resolveBin() {
 const HARNESS_BINS = {
   claude: "CLAUDE_BIN",
   codex: "CODEX_BIN",
+  agy: "AGY_BIN",
+  omp: "OMP_BIN",
+  dsh: "DSH_BIN",
   "claude-agent-acp": "CLAUDE_ACP_BIN",
   "codex-acp": "CODEX_ACP_BIN",
 };

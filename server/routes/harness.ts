@@ -5,7 +5,9 @@ import opencodeHistoryRouter from "./opencode-history.js";
 import claudeRouter from "./claude.js";
 import codexRouter from "./codex.js";
 
-const harnessRouters: Record<HarnessId, Router[]> = {
+// Thread harnesses beyond claude/codex run through /api/threads/*, so they need
+// no harness-scoped router here.
+const harnessRouters: Partial<Record<HarnessId, Router[]>> = {
   opencode: [opencodeHistoryRouter, opencodeRouter],
   claude: [claudeRouter],
   codex: [codexRouter],
@@ -14,7 +16,7 @@ const harnessRouters: Record<HarnessId, Router[]> = {
 const router = Router();
 
 for (const harnessId of HARNESS_IDS) {
-  for (const sub of harnessRouters[harnessId]) router.use(`/${harnessId}`, sub);
+  for (const sub of harnessRouters[harnessId] ?? []) router.use(`/${harnessId}`, sub);
 }
 
 router.get("/", (_req, res) => {
