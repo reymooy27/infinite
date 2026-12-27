@@ -37,7 +37,7 @@ export function QuickBar({
     <div
       onTouchStart={(e) => e.stopPropagation()}
       onTouchEnd={(e) => e.stopPropagation()}
-      className="flex items-center gap-1 px-2 py-1.5 bg-neutral-900 border border-neutral-700 rounded-lg overflow-x-auto scrollbar-hide"
+      className="flex items-center gap-1 px-2 py-1.5 bg-neutral-900 border border-neutral-700 rounded-lg overflow-x-auto scrollbar-hide touch-pan-x overscroll-x-contain"
     >
       {slots.map((s, i) => (
         <button key={`${s.label}-${i}`} onClick={() => press(s)} className={btn}>{s.label}</button>

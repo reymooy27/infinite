@@ -1662,7 +1662,7 @@ export const SSHPane = ({
       {status === "connected" && !isMobile && (
         <div className="absolute bottom-2 left-2 right-2 z-40 flex flex-col gap-1.5">
           {showTerminalShortcuts && (
-            <div className="flex items-center gap-1 px-2 py-1.5 bg-neutral-900 border border-neutral-700 rounded-lg overflow-x-auto scrollbar-hide">
+            <div className="flex items-center gap-1 px-2 py-1.5 bg-neutral-900 border border-neutral-700 rounded-lg overflow-x-auto scrollbar-hide touch-pan-x overscroll-x-contain">
             {quickBarSlots.map((s, i) => (
               <button
                 key={`${s.label}-${i}`}
@@ -1834,7 +1834,7 @@ const SSHTerminal = ({
       className="w-full h-full flex flex-col"
       style={{ backgroundColor: terminalBg }}
     >
-      <div className="flex items-center h-9 bg-neutral-950 border-b border-neutral-800 shrink-0 overflow-x-auto scrollbar-none">
+      <div className="flex items-center h-9 bg-neutral-950 border-b border-neutral-800 shrink-0 overflow-x-auto scrollbar-none touch-pan-x overscroll-x-contain">
         {tabs.map((tab) => (
           <button
             key={tab.id}

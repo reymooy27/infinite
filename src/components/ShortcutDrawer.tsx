@@ -102,7 +102,7 @@ export function ShortcutDrawer({
     >
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-neutral-800">
-        <div className="flex gap-1 overflow-x-auto">
+        <div className="flex gap-1 overflow-x-auto touch-pan-x overscroll-x-contain">
           {TABS.map((t) => (
             <button
               key={t}
