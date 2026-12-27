@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.31.0](https://github.com/reymooy27/infinite/compare/infinite-v1.30.0...infinite-v1.31.0) (2026-12-27)
+
+
+### Features
+
+* **harness:** add Antigravity, Oh My Pi, DeepSeek ([#131](https://github.com/reymooy27/infinite/issues/131)) ([8dc7b34](https://github.com/reymooy27/infinite/commit/8dc7b3486efc48870366382931ec07df1b3fd3ab))
+* **mobile:** add tasks and session parity ([6c4dadf](https://github.com/reymooy27/infinite/commit/6c4dadfa9890fd027ff20632b40835b45144e20e))
+* **mobile:** add tasks and session parity ([09b1914](https://github.com/reymooy27/infinite/commit/09b19149bbffa3ae103ef4cebf0c7d1f82cac803))
+* **sessions:** rename sessions across harnesses ([309720f](https://github.com/reymooy27/infinite/commit/309720f776a4837d111f3b2941f99b2c7226cb17))
+* **sessions:** rename sessions across harnesses ([cc98a3c](https://github.com/reymooy27/infinite/commit/cc98a3cfe67f2a61d103f113f8771b87e4100c53))
+
+
+### Bug Fixes
+
+* **mobile:** restore terminal scroll and bar swipes ([#133](https://github.com/reymooy27/infinite/issues/133)) ([e4536c9](https://github.com/reymooy27/infinite/commit/e4536c991ff2b99894b573d9dc59608794587529))
+* **terminal:** scroll alt-screen on mobile swipe ([#132](https://github.com/reymooy27/infinite/issues/132)) ([6a006c4](https://github.com/reymooy27/infinite/commit/6a006c4131ccd3770d4c3c23459acc8bbbb4e375))
+
 ## [1.30.0](https://github.com/reymooy27/infinite/compare/infinite-v1.29.0...infinite-v1.30.0) (2026-12-24)
 
 
