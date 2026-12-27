@@ -1005,7 +1005,26 @@ export const SSHPane = ({
             : Math.floor(touchScrollRemainder);
 
         if (lines !== 0) {
-          term.scrollLines(lines);
+          if (term.buffer.active.type === "alternate") {
+            // Alternate screen (tmux without smcup@, vim, less, agent TUIs)
+            // has no local scrollback, so scrollLines() is a no-op. Feed a
+            // wheel event to xterm like a desktop mouse wheel so it forwards
+            // wheel/arrow keys to the running app (tmux copy-mode, mouse
+            // protocol, etc.). deltaY < 0 = scroll up.
+            const target = getScreen() ?? term.element;
+            target?.dispatchEvent(
+              new WheelEvent("wheel", {
+                bubbles: true,
+                cancelable: true,
+                deltaY: lines,
+                deltaMode: WheelEvent.DOM_DELTA_LINE,
+                clientX: touch.clientX,
+                clientY: touch.clientY,
+              }),
+            );
+          } else {
+            term.scrollLines(lines);
+          }
           touchScrollRemainder -= lines;
         }
         lastPos = { x: touch.clientX, y: touch.clientY };
@@ -1643,7 +1662,7 @@ export const SSHPane = ({
       {status === "connected" && !isMobile && (
         <div className="absolute bottom-2 left-2 right-2 z-40 flex flex-col gap-1.5">
           {showTerminalShortcuts && (
-            <div className="flex items-center gap-1 px-2 py-1.5 bg-neutral-900 border border-neutral-700 rounded-lg overflow-x-auto scrollbar-hide">
+            <div className="flex items-center gap-1 px-2 py-1.5 bg-neutral-900 border border-neutral-700 rounded-lg overflow-x-auto scrollbar-hide touch-pan-x overscroll-x-contain">
             {quickBarSlots.map((s, i) => (
               <button
                 key={`${s.label}-${i}`}
@@ -1815,7 +1834,7 @@ const SSHTerminal = ({
       className="w-full h-full flex flex-col"
       style={{ backgroundColor: terminalBg }}
     >
-      <div className="flex items-center h-9 bg-neutral-950 border-b border-neutral-800 shrink-0 overflow-x-auto scrollbar-none">
+      <div className="flex items-center h-9 bg-neutral-950 border-b border-neutral-800 shrink-0 overflow-x-auto scrollbar-none touch-pan-x overscroll-x-contain">
         {tabs.map((tab) => (
           <button
             key={tab.id}

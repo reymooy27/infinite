@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useRef, useState } from "react";
+import { useFocusEffect, useNavigation } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Text } from "@/components/Text";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Screen } from "@/components/Screen";
@@ -23,6 +24,18 @@ const storageKey = (connectionId: number) =>
   `infinite.terminalTabs.${connectionId}`;
 
 export default function TerminalScreen() {
+  const navigation = useNavigation();
+  // The drawer's full-width swipe gesture steals vertical swipes from the
+  // native terminal view on Android. Disable it while the terminal is focused
+  // so touch scrolling reaches libghostty; the header menu button still opens
+  // the sidebar.
+  useFocusEffect(
+    useCallback(() => {
+      const drawer = navigation.getParent();
+      drawer?.setOptions({ swipeEnabled: false });
+      return () => drawer?.setOptions({ swipeEnabled: true });
+    }, [navigation]),
+  );
   const project = useAppStore(
     (s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null,
   );
