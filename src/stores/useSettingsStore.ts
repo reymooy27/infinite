@@ -119,7 +119,7 @@ export const useSettingsStore = create<SettingsState>()(
       version: 2,
       migrate: (persisted) => {
         const state = persisted as Partial<SettingsState> | undefined;
-        if (!state) return state as SettingsState;
+        if (!state) return persisted as SettingsState;
         const savedSlots = (
           state as {
             quickBarSlots?: Array<QuickBarSlot & { isTmux?: boolean }>;
