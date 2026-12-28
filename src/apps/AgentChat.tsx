@@ -443,6 +443,8 @@ export default function AgentChat({
   const pendingSendRef = useRef(false);
   const pendingBaseRef = useRef<Set<string>>(new Set());
   const sendRef = useRef<((text?: string) => void) | null>(null);
+  const activeBusyRef = useRef(false);
+  const harnessBusyRef = useRef(false);
   const draftModelRef = useRef<OcModel | null>(null);
   draftModelRef.current = draftModel;
   const harnessSeqRef = useRef(0);
@@ -490,6 +492,8 @@ export default function AgentChat({
   const activeBusy = isProxy
     ? sending || pending !== null || (activeSessionId !== null && !!sessionBusy[activeSessionId])
     : harnessBusy;
+  activeBusyRef.current = activeBusy;
+  harnessBusyRef.current = harnessBusy;
   const threadReady = isProxy ? !!activeSessionId || pending !== null : true;
   const shownMessages = pending ? [...messages, pending] : messages;
 
@@ -1114,6 +1118,30 @@ export default function AgentChat({
     setQuestion(null);
   }, [fixedScopeId]);
 
+  // Cross-panel prompt injection (Problems panel diagnostic context, the Checks
+  // panel's "Fix errors" button, editor selection or a content-search match).
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ text?: string; scopeId?: string; send?: boolean }>).detail;
+      const text = detail?.text;
+      if (!text) return;
+      if (detail?.scopeId && detail.scopeId !== fixedScopeId) return;
+      setInput(text);
+      setDismissed(false);
+      requestAnimationFrame(() => {
+        const ta = taRef.current;
+        if (!ta) return;
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      });
+      if (detail?.send && !activeBusyRef.current && !harnessBusyRef.current) {
+        setTimeout(() => sendRef.current?.(text), 0);
+      }
+    };
+    window.addEventListener("infinite-agent-prompt", handler);
+    return () => window.removeEventListener("infinite-agent-prompt", handler);
+  }, [fixedScopeId]);
+
   const autoSelectedRef = useRef(false);
   useEffect(() => {
     if (!autoStart || autoSelectedRef.current) return;
@@ -1342,6 +1370,21 @@ export default function AgentChat({
       clearInterval(t);
     };
   }, [projectId, running, setAttentionFor, isProxy]);
+
+  // Project memory panel can append markdown context into the composer.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      if (typeof detail !== "string" || !detail.trim()) return;
+      const context = detail.trim();
+      setInput((prev) =>
+        prev.trim() ? `${prev.trimEnd()}\n\n${context}` : context,
+      );
+      requestAnimationFrame(() => taRef.current?.focus());
+    };
+    window.addEventListener("infinite-agent-context", handler);
+    return () => window.removeEventListener("infinite-agent-context", handler);
+  }, []);
 
   // Cleanup on unmount: abort in-flight fetches, drop pending debounce.
   useEffect(() => {

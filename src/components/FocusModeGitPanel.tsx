@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import HunkDiffView, { type DiffFile } from "./HunkDiffView";
 import {
   AlertCircle,
   ChevronDown,
@@ -541,9 +542,18 @@ export default function FocusModeGitPanel({
   const [prLoading, setPrLoading] = useState(false);
   const [prData, setPrData] = useState<GitPullRequestList | null>(null);
   const [prBusy, setPrBusy] = useState<number | null>(null);
-  const [selectedFileDiff, setSelectedFileDiff] = useState<string | null>(null);
+  const [selectedReview, setSelectedReview] = useState<{
+    path: string;
+    staged: boolean;
+    untracked: boolean;
+    diff: string;
+    file: DiffFile | null;
+    error?: string;
+  } | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
+  const [selectedChange, setSelectedChange] = useState<GitChange | null>(null);
+  const [selectedFileStaged, setSelectedFileStaged] = useState(false);
   const [selectedCommitHash, setSelectedCommitHash] = useState<string | null>(
     null,
   );
@@ -624,11 +634,13 @@ export default function FocusModeGitPanel({
   );
 
   const fetchDiff = useCallback(
-    async (filePath: string, staged: boolean) => {
+    async (filePath: string, staged: boolean, change?: GitChange | null) => {
       if (!projectId) return;
 
       setDiffLoading(true);
       setSelectedFilePath(filePath);
+      setSelectedFileStaged(staged);
+      setSelectedChange(change ?? null);
 
       try {
         const params = new URLSearchParams({
@@ -644,7 +656,8 @@ export default function FocusModeGitPanel({
         }
 
         const res = await fetch(
-          `/api/projects/${projectId}/git/diff?${params}`,
+          `/api/projects/${projectId}/git/review?${params}`,
+          { cache: "no-store" },
         );
         const body = await res.json();
 
@@ -652,16 +665,106 @@ export default function FocusModeGitPanel({
           throw new Error(body.error || "Failed to load diff");
         }
 
-        setSelectedFileDiff(body.diff || "No changes");
+        setSelectedReview({
+          path: body.path ?? filePath,
+          staged: Boolean(body.staged),
+          untracked: Boolean(body.untracked),
+          diff: body.diff ?? "",
+          file: body.file ?? null,
+        });
       } catch (err) {
-        setSelectedFileDiff(
-          err instanceof Error ? err.message : "Failed to load diff",
-        );
+        setSelectedReview({
+          path: filePath,
+          staged,
+          untracked: false,
+          diff: "",
+          file: null,
+          error: err instanceof Error ? err.message : "Failed to load diff",
+        });
       } finally {
         setDiffLoading(false);
       }
     },
     [projectId, directory, connectionId],
+  );
+
+  const revertHunks = useCallback(
+    async (hunkIds: string[]) => {
+      if (!projectId || !selectedReview) return;
+      setFeedback(null);
+      setError("");
+      try {
+        const body = await api.post<{
+          ok?: boolean;
+          error?: string;
+          stdout?: string;
+          stderr?: string;
+          nextStatus?: GitStatusPayload;
+          review?: {
+            path: string;
+            staged: boolean;
+            untracked: boolean;
+            diff: string;
+            file: DiffFile | null;
+          } | null;
+        }>(`/api/projects/${projectId}/git/revert-hunks`, {
+          file: selectedReview.path,
+          hunkIds,
+          staged: selectedReview.staged,
+          connectionId,
+          directory,
+        });
+
+        if (!body.ok || !body.nextStatus) {
+          throw new Error(
+            body.error || body.stderr || body.stdout || "Failed to revert hunk",
+          );
+        }
+
+        setData(body.nextStatus);
+        statusCache.set(
+          `${projectId}:${connectionId ?? ""}:${directory ?? ""}`,
+          { data: body.nextStatus, at: Date.now() },
+        );
+
+        const freshChange =
+          body.nextStatus.changes.find(
+            (change: GitChange) => change.path === selectedReview.path,
+          ) ?? null;
+        setSelectedChange(freshChange);
+
+        if (body.review) {
+          setSelectedReview({
+            path: body.review.path,
+            staged: body.review.staged,
+            untracked: body.review.untracked,
+            diff: body.review.diff ?? "",
+            file: body.review.file ?? null,
+          });
+          if (
+            selectedReview.staged &&
+            !body.review.file &&
+            freshChange?.unstaged
+          ) {
+            await fetchDiff(selectedReview.path, false, freshChange);
+          }
+        } else {
+          setSelectedReview(null);
+          setSelectedFilePath(null);
+        }
+
+        setFeedback({
+          kind: "success",
+          text: hunkIds.length === 1 ? "Hunk reverted" : "Hunks reverted",
+        });
+      } catch (err) {
+        setFeedback({
+          kind: "error",
+          text: err instanceof Error ? err.message : "Failed to revert hunk",
+        });
+      }
+    },
+    [projectId, selectedReview, connectionId, directory, fetchDiff],
   );
 
   const fetchCommitDiff = useCallback(
@@ -1411,11 +1514,16 @@ export default function FocusModeGitPanel({
         key={row.id}
         onClick={() => {
           setSelectedRowId(row.id);
-          if (selectedFilePath === row.change.path && selectedFileDiff) {
-            setSelectedFileDiff(null);
+          if (selectedFilePath === row.change.path && selectedReview) {
+            setSelectedReview(null);
             setSelectedFilePath(null);
+            setSelectedChange(null);
           } else {
-            void fetchDiff(row.change.path, row.change.staged);
+            void fetchDiff(
+              row.change.path,
+              row.change.staged,
+              row.change,
+            );
           }
         }}
         className={`group flex w-full items-start gap-1.5 rounded-md px-2 py-1 text-left text-[11px] transition-colors cursor-pointer ${
@@ -2001,13 +2109,60 @@ export default function FocusModeGitPanel({
                 </div>
               )}
 
-              {selectedFileDiff && (
+              {(selectedReview || diffLoading) && (
                 <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/80">
                   <div className="flex items-center justify-between border-b border-neutral-800 px-3 py-1.5 text-[10px] uppercase tracking-[0.16em] text-neutral-500">
                     <span className="truncate flex-1 mr-2">
                       {selectedFilePath}
                     </span>
                     <div className="flex items-center gap-1">
+                      {selectedChange?.staged &&
+                        selectedChange?.unstaged &&
+                        selectedFilePath && (
+                          <div className="mr-1 inline-flex shrink-0 overflow-hidden rounded border border-neutral-700 text-[9px] normal-case tracking-normal">
+                            <button
+                              onClick={() => {
+                                if (!selectedFileStaged && selectedFilePath) {
+                                  void fetchDiff(
+                                    selectedFilePath,
+                                    true,
+                                    selectedChange,
+                                  );
+                                }
+                              }}
+                              className={`px-1.5 py-0.5 transition-colors ${
+                                selectedFileStaged
+                                  ? "bg-neutral-700 text-white"
+                                  : "text-neutral-400 hover:text-white"
+                              }`}
+                            >
+                              Staged
+                            </button>
+                            <button
+                              onClick={() => {
+                                if (selectedFileStaged && selectedFilePath) {
+                                  void fetchDiff(
+                                    selectedFilePath,
+                                    false,
+                                    selectedChange,
+                                  );
+                                }
+                              }}
+                              className={`px-1.5 py-0.5 transition-colors ${
+                                !selectedFileStaged
+                                  ? "bg-neutral-700 text-white"
+                                  : "text-neutral-400 hover:text-white"
+                              }`}
+                            >
+                              Unstaged
+                            </button>
+                          </div>
+                        )}
+                      {selectedReview?.untracked && (
+                        <span className="mr-1 shrink-0 rounded border border-amber-500/20 bg-amber-500/10 px-1.5 py-0.5 text-[9px] normal-case tracking-normal text-amber-200">
+                          Untracked
+                        </span>
+                      )}
                       {onOpenFile && selectedFilePath && (
                         <button
                           onClick={() => onOpenFile(selectedFilePath)}
@@ -2019,8 +2174,9 @@ export default function FocusModeGitPanel({
                       )}
                       <button
                         onClick={() => {
-                          setSelectedFileDiff(null);
+                          setSelectedReview(null);
                           setSelectedFilePath(null);
+                          setSelectedChange(null);
                         }}
                         className="rounded p-1 hover:bg-neutral-800"
                       >
@@ -2034,9 +2190,20 @@ export default function FocusModeGitPanel({
                         <LoaderCircle size={14} className="animate-spin mr-2" />
                         <span className="text-xs">Loading diff...</span>
                       </div>
-                    ) : (
-                      <DiffPre diff={selectedFileDiff} />
-                    )}
+                    ) : selectedReview?.error ? (
+                      <div className="py-4 text-center text-[11px] text-rose-300">
+                        {selectedReview.error}
+                      </div>
+                    ) : selectedReview ? (
+                      <HunkDiffView
+                        key={`${selectedReview.path}:${selectedReview.staged ? "staged" : "unstaged"}`}
+                        file={selectedReview.file}
+                        rawDiff={selectedReview.diff}
+                        staged={selectedReview.staged}
+                        untracked={selectedReview.untracked}
+                        onRevertHunks={revertHunks}
+                      />
+                    ) : null}
                   </div>
                 </div>
               )}
