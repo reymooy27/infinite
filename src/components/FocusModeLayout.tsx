@@ -8,11 +8,13 @@ import {
   GitBranch,
   FileCode2,
   Sparkles,
+  Users,
 } from "lucide-react";
 import { SSHPane } from "@/apps/registry";
 import AgentChat from "@/apps/AgentChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
 import FileExplorer from "@/components/FileExplorer";
+import ParallelAgentsPanel from "@/components/ParallelAgentsPanel";
 import SplitHandle from "@/components/SplitHandle";
 import ProjectSwitcher from "@/components/ProjectSwitcher";
 import ProjectTabs from "@/components/ProjectTabs";
@@ -47,6 +49,7 @@ const WORKSPACE_PANELS = [
   { id: "terminal", label: "Terminal", icon: Terminal },
   { id: "git", label: "Git", icon: GitBranch },
   { id: "code", label: "Code", icon: FileCode2 },
+  { id: "parallel", label: "Parallel", icon: Users },
 ] as const;
 
 type WorkspacePanel = (typeof WORKSPACE_PANELS)[number]["id"];
@@ -361,6 +364,11 @@ export default function FocusModeLayout({
     KeyE: () => {
       if (!activeProjectId) return;
       setWorkspacePanel((prev) => (prev === "code" ? "agent" : "code"));
+      setTabPanelOpen(false);
+    },
+    KeyL: () => {
+      if (!activeProjectId) return;
+      setWorkspacePanel((prev) => (prev === "parallel" ? "agent" : "parallel"));
       setTabPanelOpen(false);
     },
     KeyB: toggleDockerPanel, // docker
@@ -805,6 +813,15 @@ export default function FocusModeLayout({
                     (window as any).__focusExplorerOpenFile?.(path);
                   }, 50);
                 }}
+                onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "parallel" && (
+              <ParallelAgentsPanel
+                key={`parallel:${activeScopeId}`}
+                projectId={activeScopeId}
+                directory={activeScopeDirectory}
                 onClose={() => setWorkspacePanel("agent")}
               />
             )}
