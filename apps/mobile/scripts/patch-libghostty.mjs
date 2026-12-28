@@ -98,6 +98,15 @@ patch("android/src/main/java/expo/modules/libghostty/ExpoLibghosttyView.kt", [
       "    accessoryBar.visibility = if (showAccessoryBar && imeVisible) VISIBLE else GONE",
   },
   {
+    // When the host hides the native bar it handles keyboard avoidance in JS,
+    // so the native view must not also pad itself up for the IME (double push).
+    marker: "val overlap = if (showAccessoryBar && imeVisible)",
+    from:
+      "    val overlap = if (imeVisible) (imeBottom - gapBelow).coerceAtLeast(0) else 0",
+    to:
+      "    val overlap = if (showAccessoryBar && imeVisible) (imeBottom - gapBelow).coerceAtLeast(0) else 0",
+  },
+  {
     marker: "fun setShowAccessoryBar(show: Boolean)",
     from:
       "  /** Base font size in dp; applied live (the grid reflows in place). */\n",

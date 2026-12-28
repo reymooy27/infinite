@@ -45,4 +45,10 @@ for (const platformFile of [
   );
 }
 
+assert.match(
+  patchScript,
+  /showAccessoryBar && imeVisible/,
+  "native IME padding is skipped when the host handles keyboard avoidance",
+);
+
 console.log("quickBar.check: ok");
