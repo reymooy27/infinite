@@ -14,6 +14,7 @@ import {
   GitBranch,
   FileCode2,
   Sparkles,
+  Workflow,
   ShieldCheck,
   Users,
   Settings2,
@@ -32,6 +33,14 @@ import PreviewPanel from "@/components/PreviewPanel";
 import ProblemsPanel from "@/components/ProblemsPanel";
 import ChecksPanel from "@/components/ChecksPanel";
 import FileExplorer from "@/components/FileExplorer";
+import AutomationPanel from "@/components/AutomationPanel";
+import { runAutomationAction } from "@/lib/automationRuntime";
+import {
+  automationPrefKey,
+  dueAutomations,
+  markAutomationRun,
+  normalizeAutomations,
+} from "@/lib/automationPlugins";
 import ParallelAgentsPanel from "@/components/ParallelAgentsPanel";
 import NotificationCenterPanel from "@/components/NotificationCenterPanel";
 import { unreadNotificationCount } from "@/lib/notifications";
@@ -83,6 +92,7 @@ const WORKSPACE_PANELS = [
   { id: "problems", label: "Problems", icon: CircleAlert },
   { id: "checks", label: "Checks", icon: ListChecks },
   { id: "code", label: "Code", icon: FileCode2 },
+  { id: "automation", label: "Automations", icon: Workflow },
   { id: "audit", label: "Audit", icon: ShieldCheck },
   { id: "parallel", label: "Parallel", icon: Users },
   { id: "inbox", label: "Inbox", icon: Bell },
@@ -222,6 +232,65 @@ export default function FocusModeLayout({
   const inspectorOpen = workspacePanel !== "agent";
   const terminalPaneOpen =
     workspacePanel === "terminal" && Boolean(activeWindowId);
+
+  const runCommandInTerminal = useCallback(
+    (command: string, reveal = true): boolean => {
+      if (!activeWindowId || !activeTabId) return false;
+      window.dispatchEvent(
+        new CustomEvent(`app-run-command-${activeWindowId}`, {
+          detail: { command, tabId: activeTabId },
+        }),
+      );
+      if (reveal) {
+        setWorkspacePanel("terminal");
+        setTabPanelOpen(false);
+      }
+      return true;
+    },
+    [activeWindowId, activeTabId],
+  );
+
+  // Run interval automations while the app is open for the active scope.
+  useEffect(() => {
+    if (!activeScopeId || !activeScopeDirectory) return;
+    const key = automationPrefKey(activeScopeId);
+    const tick = () => {
+      const now = Date.now();
+      const stored = normalizeAutomations(getPref<unknown>(key, []), now);
+      const due = dueAutomations(stored, now);
+      if (due.length === 0) return;
+      let next = stored;
+      for (const automation of due) {
+        if (
+          automation.action === "command" &&
+          (!activeWindowId || !activeTabId)
+        ) {
+          continue;
+        }
+        void runAutomationAction(automation.action, automation.payload, {
+          runInTerminal: (command) => runCommandInTerminal(command, false),
+        });
+        next = markAutomationRun(next, automation.id, now);
+      }
+      if (next !== stored) {
+        setPref(key, next);
+        window.dispatchEvent(
+          new CustomEvent("infinite-automations-changed", {
+            detail: { scopeId: activeScopeId },
+          }),
+        );
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 20000);
+    return () => clearInterval(timer);
+  }, [
+    activeScopeId,
+    activeScopeDirectory,
+    activeWindowId,
+    activeTabId,
+    runCommandInTerminal,
+  ]);
 
   useEffect(() => {
     if (activeWindowId && activeWindowId !== focusModeWindowId) {
@@ -429,6 +498,13 @@ export default function FocusModeLayout({
     KeyE: () => {
       if (!activeProjectId) return;
       setWorkspacePanel((prev) => (prev === "code" ? "agent" : "code"));
+      setTabPanelOpen(false);
+    },
+    KeyU: () => {
+      if (!activeProjectId) return;
+      setWorkspacePanel((prev) =>
+        prev === "automation" ? "agent" : "automation",
+      );
       setTabPanelOpen(false);
     },
     KeyA: () => {
@@ -893,6 +969,15 @@ export default function FocusModeLayout({
                     (window as any).__focusExplorerOpenFile?.(path);
                   }, 50);
                 }}
+                onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "automation" && (
+              <AutomationPanel
+                key={`automation:${activeScopeId}`}
+                scopeId={activeScopeId}
+                runInTerminal={runCommandInTerminal}
                 onClose={() => setWorkspacePanel("agent")}
               />
             )}

@@ -1371,6 +1371,7 @@ export default function AgentChat({
     };
   }, [projectId, running, setAttentionFor, isProxy]);
 
+  // Automation panel / plugins can append a prompt into the composer.
   // Project memory panel can append markdown context into the composer.
   useEffect(() => {
     const handler = (event: Event) => {
@@ -1380,10 +1381,15 @@ export default function AgentChat({
       setInput((prev) =>
         prev.trim() ? `${prev.trimEnd()}\n\n${context}` : context,
       );
+      setDismissed(false);
       requestAnimationFrame(() => taRef.current?.focus());
     };
     window.addEventListener("infinite-agent-context", handler);
-    return () => window.removeEventListener("infinite-agent-context", handler);
+    window.addEventListener("infinite-automation-prompt", handler);
+    return () => {
+      window.removeEventListener("infinite-agent-context", handler);
+      window.removeEventListener("infinite-automation-prompt", handler);
+    };
   }, []);
 
   // Cleanup on unmount: abort in-flight fetches, drop pending debounce.
