@@ -8,10 +8,12 @@ import {
   GitBranch,
   FileCode2,
   Sparkles,
+  ShieldCheck,
 } from "lucide-react";
 import { SSHPane } from "@/apps/registry";
 import AgentChat from "@/apps/AgentChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
+import AuditPanel from "@/components/AuditPanel";
 import FileExplorer from "@/components/FileExplorer";
 import SplitHandle from "@/components/SplitHandle";
 import ProjectSwitcher from "@/components/ProjectSwitcher";
@@ -47,6 +49,7 @@ const WORKSPACE_PANELS = [
   { id: "terminal", label: "Terminal", icon: Terminal },
   { id: "git", label: "Git", icon: GitBranch },
   { id: "code", label: "Code", icon: FileCode2 },
+  { id: "audit", label: "Audit", icon: ShieldCheck },
 ] as const;
 
 type WorkspacePanel = (typeof WORKSPACE_PANELS)[number]["id"];
@@ -361,6 +364,11 @@ export default function FocusModeLayout({
     KeyE: () => {
       if (!activeProjectId) return;
       setWorkspacePanel((prev) => (prev === "code" ? "agent" : "code"));
+      setTabPanelOpen(false);
+    },
+    KeyA: () => {
+      if (!activeProjectId) return;
+      setWorkspacePanel((prev) => (prev === "audit" ? "agent" : "audit"));
       setTabPanelOpen(false);
     },
     KeyB: toggleDockerPanel, // docker
@@ -807,6 +815,10 @@ export default function FocusModeLayout({
                 }}
                 onClose={() => setWorkspacePanel("agent")}
               />
+            )}
+
+            {workspacePanel === "audit" && (
+              <AuditPanel onClose={() => setWorkspacePanel("agent")} />
             )}
 
             {workspacePanel === "code" && (

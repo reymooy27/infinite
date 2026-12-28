@@ -61,6 +61,9 @@ import harnessRouter from "./routes/harness.js";
 import { HARNESS_IDS, HARNESS_REGISTRY } from "./lib/harness-registry.js";
 import threadsRouter from "./routes/threads.js";
 import prefsRouter from "./routes/prefs.js";
+import auditRouter, { loadPersistedAccessRole } from "./routes/audit.js";
+import { checkAccess, getCurrentRole } from "./lib/access-control.js";
+import { recordAuditEntry } from "./lib/audit-log.js";
 import { handleVoiceSocket } from "./lib/voice-stream.js";
 import { shutdownWhisperServer } from "./lib/whisper.js";
 
@@ -136,6 +139,39 @@ app.use((req, res, next) => {
   next();
 });
 
+// Local role-based access control + mutation audit trail.
+// Role switching under /api/audit stays reachable so a local install cannot
+// lock itself out; audit path mutations are not themselves audited.
+app.use("/api", (req, res, next) => {
+  const pathname = (req.originalUrl || req.url).split("?")[0] || "/";
+  const method = req.method.toUpperCase();
+  const isAuditPath =
+    pathname === "/api/audit" || pathname.startsWith("/api/audit/");
+  const isMutation = method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
+  if (isMutation && !isAuditPath) {
+    const started = Date.now();
+    res.on("finish", () => {
+      void recordAuditEntry({
+        method,
+        path: pathname,
+        status: res.statusCode,
+        durationMs: Date.now() - started,
+        actor: getCurrentRole(),
+      });
+    });
+  }
+  const access = checkAccess(getCurrentRole(), method, pathname);
+  if (!access.allowed) {
+    res.status(403).json({
+      error: access.reason || "Forbidden",
+      role: access.role,
+      capability: access.capability,
+    });
+    return;
+  }
+  next();
+});
+
 // Domain routes
 app.use("/api/connections", connectionsRouter);
 app.use("/api/projects", projectsRouter);
@@ -162,6 +198,7 @@ app.get("/api/harnesses", (_req, res) => {
   });
 });
 app.use("/api/prefs", prefsRouter);
+app.use("/api/audit", auditRouter);
 app.use("/api", threadsRouter);
 
 // ---------------- Docker Manager API ----------------
@@ -869,6 +906,7 @@ server.listen(PORT, () => {
     port: PORT,
     env: process.env.NODE_ENV || "development",
   });
+  void loadPersistedAccessRole();
   void recoverStaleThreads(bootTime)
     .then(({ stale, empty }) => {
       if (stale > 0 || empty > 0) {
