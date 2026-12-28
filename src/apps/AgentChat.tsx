@@ -443,6 +443,8 @@ export default function AgentChat({
   const pendingSendRef = useRef(false);
   const pendingBaseRef = useRef<Set<string>>(new Set());
   const sendRef = useRef<((text?: string) => void) | null>(null);
+  const activeBusyRef = useRef(false);
+  const harnessBusyRef = useRef(false);
   const draftModelRef = useRef<OcModel | null>(null);
   draftModelRef.current = draftModel;
   const harnessSeqRef = useRef(0);
@@ -490,6 +492,8 @@ export default function AgentChat({
   const activeBusy = isProxy
     ? sending || pending !== null || (activeSessionId !== null && !!sessionBusy[activeSessionId])
     : harnessBusy;
+  activeBusyRef.current = activeBusy;
+  harnessBusyRef.current = harnessBusy;
   const threadReady = isProxy ? !!activeSessionId || pending !== null : true;
   const shownMessages = pending ? [...messages, pending] : messages;
 
@@ -1112,6 +1116,31 @@ export default function AgentChat({
     setSessionBusy({});
     setPermissionQueue([]);
     setQuestion(null);
+  }, [fixedScopeId]);
+
+  // Cross-panel prompt injection (Problems panel diagnostic context, etc.).
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ text?: string; scopeId?: string; send?: boolean }>
+      ).detail;
+      const text = detail?.text;
+      if (!text) return;
+      if (detail?.scopeId && detail.scopeId !== fixedScopeId) return;
+      setInput(text);
+      setDismissed(false);
+      requestAnimationFrame(() => {
+        const ta = taRef.current;
+        if (!ta) return;
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      });
+      if (detail?.send && !activeBusyRef.current && !harnessBusyRef.current) {
+        setTimeout(() => sendRef.current?.(text), 0);
+      }
+    };
+    window.addEventListener("infinite-agent-prompt", handler);
+    return () => window.removeEventListener("infinite-agent-prompt", handler);
   }, [fixedScopeId]);
 
   const autoSelectedRef = useRef(false);

@@ -51,6 +51,7 @@ import connectionsRouter from "./routes/connections.js";
 import projectsRouter from "./routes/projects.js";
 import routerUsageRouter from "./routes/router-usage.js";
 import filesRouter from "./routes/files.js";
+import diagnosticsRouter from "./routes/diagnostics.js";
 import pushRouter from "./routes/push.js";
 import translatorRouter from "./routes/translator.js";
 import voiceRouter from "./routes/voice.js";
@@ -140,6 +141,7 @@ app.use((req, res, next) => {
 app.use("/api/connections", connectionsRouter);
 app.use("/api/projects", projectsRouter);
 app.use("/api/projects", filesRouter);
+app.use("/api/projects", diagnosticsRouter);
 app.use("/api/projects", tasksRouter);
 app.use("/api/router-usage", routerUsageRouter);
 app.use("/api/push", pushRouter);

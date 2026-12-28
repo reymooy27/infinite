@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
 import { Copy, Eye, Pencil, WrapText } from "lucide-react";
+import type { DiagnosticItem } from "@/lib/diagnostics";
 
 interface CodeEditorProps {
   path: string;
@@ -12,6 +13,8 @@ interface CodeEditorProps {
   readOnly?: boolean;
   height?: string;
   startEditing?: boolean;
+  diagnostics?: DiagnosticItem[];
+  revealPosition?: { line: number; column?: number; nonce?: number } | null;
 }
 
 const LANGUAGE_MAP: Record<string, string> = {
@@ -99,12 +102,17 @@ export default function CodeEditor({
   readOnly = false,
   height = "100%",
   startEditing = false,
+  diagnostics,
+  revealPosition,
 }: CodeEditorProps) {
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<any>(null);
   // Monaco addCommand closures freeze at mount — call through a ref to stay current.
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
+  const diagnosticsRef = useRef<DiagnosticItem[]>([]);
+  diagnosticsRef.current = diagnostics ?? [];
+  const applyMarkersRef = useRef<() => void>(() => {});
   const [mounted, setMounted] = useState(false);
   const [kbInset, setKbInset] = useState(0);
   const language = useMemo(() => getLanguage(path), [path]);
@@ -212,6 +220,8 @@ export default function CodeEditor({
         setWrap((w) => !w);
       });
 
+      editor.onDidChangeModel(() => applyMarkersRef.current());
+
       // Trigger suggest on typing
       editor.updateOptions({
         quickSuggestions: { other: "on", comments: "off", strings: "off" },
@@ -231,6 +241,73 @@ export default function CodeEditor({
     },
     [onSave],
   );
+
+  // Push diagnostics for this file into Monaco's markers layer.
+  useEffect(() => {
+    if (!mounted) return;
+    const apply = () => {
+      const ed = editorRef.current;
+      const monaco = monacoRef.current;
+      const model = ed?.getModel();
+      if (!ed || !monaco || !model) return;
+      const markers = diagnosticsRef.current.map((item) => {
+        const startLineNumber = Math.max(1, item.line);
+        const startColumn = Math.max(1, item.column);
+        const endLineNumber = Math.max(startLineNumber, item.endLine ?? startLineNumber);
+        const minimumEndColumn =
+          endLineNumber === startLineNumber ? startColumn + 1 : 1;
+        const endColumn = Math.max(
+          minimumEndColumn,
+          item.endColumn ?? minimumEndColumn,
+        );
+        const severity =
+          item.severity === "error"
+            ? monaco.MarkerSeverity.Error
+            : item.severity === "warning"
+              ? monaco.MarkerSeverity.Warning
+              : item.severity === "info"
+                ? monaco.MarkerSeverity.Info
+                : monaco.MarkerSeverity.Hint;
+        return {
+          startLineNumber,
+          startColumn,
+          endLineNumber,
+          endColumn,
+          severity,
+          message: `${item.source}${item.code ? ` ${item.code}` : ""}: ${item.message}`,
+        };
+      });
+      monaco.editor.setModelMarkers(model, "infinite-diagnostics", markers);
+    };
+    applyMarkersRef.current = apply;
+    apply();
+    return () => {
+      const ed = editorRef.current;
+      const monaco = monacoRef.current;
+      const model = ed?.getModel();
+      if (monaco && model && !model.isDisposed()) {
+        monaco.editor.setModelMarkers(model, "infinite-diagnostics", []);
+      }
+    };
+  }, [mounted, path, diagnostics]);
+
+  // Reveal a requested line/column (Problems panel, content search, ...).
+  useEffect(() => {
+    if (!mounted || !revealPosition) return;
+    const ed = editorRef.current;
+    if (!ed) return;
+    const model = ed.getModel();
+    if (!model) return;
+    const line = Math.max(1, Math.min(revealPosition.line, model.getLineCount()));
+    const column = Math.max(
+      1,
+      Math.min(revealPosition.column ?? 1, model.getLineMaxColumn(line)),
+    );
+    ed.revealLineInCenter(line);
+    ed.setPosition({ lineNumber: line, column });
+    const frame = requestAnimationFrame(() => ed.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [mounted, revealPosition, path]);
 
   // Long-press to select word on mobile
   useEffect(() => {

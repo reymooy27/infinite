@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ChevronRight,
@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import CodeEditor from "./CodeEditor";
 import DiffViewer from "./DiffViewer";
+import { useDiagnosticsStore } from "@/stores/useDiagnosticsStore";
 
 // --- Types ---
 
@@ -72,6 +73,13 @@ interface FileExplorerProps {
   connectionId?: number;
   directory?: string;
   initialPath?: string | null;
+  initialPosition?: {
+    path: string;
+    line: number;
+    column?: number;
+    nonce: number;
+  } | null;
+  onInitialPositionConsumed?: () => void;
   onClose: () => void;
   /** When true, omits the aside positioning/background — for use inside an external wrapper. */
   embedded?: boolean;
@@ -326,6 +334,8 @@ export default function FileExplorer({
   projectId,
   connectionId,
   initialPath,
+  initialPosition,
+  onInitialPositionConsumed,
   onClose,
   embedded = false,
 }: FileExplorerProps) {
@@ -367,6 +377,21 @@ export default function FileExplorer({
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [diffMode, setDiffMode] = useState(false);
   const [headContent, setHeadContent] = useState<string | null>(null);
+  const [revealTarget, setRevealTarget] = useState<{
+    line: number;
+    column: number;
+    nonce: number;
+  } | null>(null);
+  const scopeDiagnostics = useDiagnosticsStore((s) =>
+    projectId ? s.byScope[projectId] : undefined,
+  );
+  const loadDiagnostics = useDiagnosticsStore((s) => s.load);
+  const openFileDiagnostics = useMemo(() => {
+    const result = projectId ? scopeDiagnostics?.result : null;
+    const path = openFile?.path;
+    if (!result || !path) return [];
+    return result.diagnostics.filter((item) => item.path === path);
+  }, [projectId, scopeDiagnostics?.result, openFile?.path]);
   const [diffLoading, setDiffLoading] = useState(false);
   const [startEditing, setStartEditing] = useState(false);
   // Recently-opened file paths (most-recent first) for the mobile quick-switch
@@ -448,8 +473,17 @@ export default function FileExplorer({
   );
 
   const fetchFile = useCallback(
-    async (path: string) => {
+    async (path: string, reveal?: { line: number; column?: number } | null) => {
       if (!projectId) return;
+      setRevealTarget(
+        reveal
+          ? {
+              line: reveal.line,
+              column: reveal.column ?? 1,
+              nonce: Date.now(),
+            }
+          : null,
+      );
       setOpenFile({ path, content: "", loading: true, error: "" });
       setEditContent(null);
       setDiffMode(false);
@@ -519,6 +553,7 @@ export default function FileExplorer({
         error: "",
       });
       setSaveFeedback("Saved");
+      void loadDiagnostics(projectId, { connectionId, refresh: true });
     } catch (err) {
       setSaveFeedback(
         err instanceof Error ? err.message : "Save failed",
@@ -526,7 +561,7 @@ export default function FileExplorer({
     } finally {
       setSaving(false);
     }
-  }, [projectId, connectionId, openFile, editContent]);
+  }, [projectId, connectionId, openFile, editContent, loadDiagnostics]);
 
   const closeFile = useCallback(() => {
     if (
@@ -540,6 +575,7 @@ export default function FileExplorer({
     setEditContent(null);
     setDiffMode(false);
     setHeadContent(null);
+    setRevealTarget(null);
     setTreeCollapsed(false);
   }, [openFile, editContent]);
 
@@ -754,6 +790,22 @@ export default function FileExplorer({
     setDiffMode(true);
   }, [open, projectId, initialPath, fetchFile]);
 
+  // Open a specific file/line (e.g. from the Problems panel).
+  useEffect(() => {
+    if (!open || !projectId || !initialPosition) return;
+    void fetchFile(initialPosition.path, {
+      line: initialPosition.line,
+      column: initialPosition.column,
+    });
+    onInitialPositionConsumed?.();
+  }, [open, projectId, initialPosition, fetchFile, onInitialPositionConsumed]);
+
+  // Keep editor markers in sync with the current open file's diagnostics.
+  useEffect(() => {
+    if (!open || !projectId || !openFile?.path) return;
+    void loadDiagnostics(projectId, { connectionId });
+  }, [open, projectId, connectionId, openFile?.path, loadDiagnostics]);
+
   // Debounce filter → search
   useEffect(() => {
     clearTimeout(filterTimerRef.current);
@@ -961,9 +1013,14 @@ export default function FileExplorer({
     if (!open) return;
     (window as any).__focusExplorerOpenFile = (
       path: string,
-      opts?: { edit?: boolean },
+      opts?: { edit?: boolean; line?: number; column?: number },
     ) => {
-      void fetchFile(path);
+      void fetchFile(
+        path,
+        typeof opts?.line === "number"
+          ? { line: opts.line, column: opts.column }
+          : null,
+      );
       if (opts?.edit) setStartEditing(true);
     };
     return () => {
@@ -1390,6 +1447,8 @@ export default function FileExplorer({
                     onChange={(val) => setEditContent(val)}
                     onSave={saveFile}
                     startEditing={startEditing}
+                    diagnostics={openFileDiagnostics}
+                    revealPosition={revealTarget}
                   />
                 </div>
               )}
