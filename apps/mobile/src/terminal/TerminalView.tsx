@@ -135,6 +135,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
           <GhosttyTerminal
             ref={termRef}
             style={styles.term}
+            showAccessoryBar={false}
             fontSize={terminalFontSize}
             theme={{
               background: terminalBg,

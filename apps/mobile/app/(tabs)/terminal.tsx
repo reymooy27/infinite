@@ -3,7 +3,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useNavigation } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Text } from "@/components/Text";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import { Screen } from "@/components/Screen";
 import { selectProjectConnectionId, useAppStore } from "@/stores/useAppStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
@@ -70,6 +76,7 @@ export default function TerminalScreen() {
   const [activeId, setActiveId] = useState(FIRST_TAB.id);
   const [hydrated, setHydrated] = useState(false);
   const paneRefs = useRef<Record<string, TerminalViewHandle | null>>({});
+  const [headerHeight, setHeaderHeight] = useState(0);
 
   useEffect(() => {
     if (connectionId == null) return;
@@ -139,8 +146,16 @@ export default function TerminalScreen() {
   };
 
   return (
-    <Screen title="Terminal" subtitle={connection.name}>
-      <View style={styles.root}>
+    <Screen
+      title="Terminal"
+      subtitle={connection.name}
+      onHeaderHeight={setHeaderHeight}
+    >
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior="padding"
+        keyboardVerticalOffset={headerHeight}
+      >
         <View style={styles.tabBar}>
           <ScrollView
             horizontal
@@ -235,7 +250,7 @@ export default function TerminalScreen() {
             ))}
           </ScrollView>
         ) : null}
-      </View>
+      </KeyboardAvoidingView>
     </Screen>
   );
 }
