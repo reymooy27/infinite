@@ -134,7 +134,16 @@ export const HARNESS_STATIC_MODELS: Record<HarnessId, HarnessModel[]> = {
     staticModel("agy", "gemini-helium-high", "Gemini Helium (High)"),
     staticModel("agy", "gemini-4-hydrogen-high", "Gemini Hydrogen (High)"),
   ],
-  omp: [staticModel("omp", "default", "Default", true)],
+  omp: [
+    staticModel("omp", "default", "Default", true),
+    // FreePi (api.freepi.ai/v1) models — add the provider on the host first:
+    //   node ~/.omp/freepi-sync.mjs   (writes providers.freepi in ~/.omp/agent/models.yml)
+    staticModel("omp", "freepi/deepseek-v4.1-flash", "FreePi · DeepSeek V4.1 Flash"),
+    staticModel("omp", "freepi/deepseek-v4-pro", "FreePi · DeepSeek V4 Pro"),
+    staticModel("omp", "freepi/glm-5.3-flash", "FreePi · GLM 5.3 Flash"),
+    staticModel("omp", "freepi/kimi-k3.1-pro", "FreePi · Kimi K3.1 Pro"),
+    staticModel("omp", "freepi/claude-sonnet-5.6", "FreePi · Claude Sonnet 5.6"),
+  ],
   dsh: [staticModel("dsh", "default", "Default", true)],
 };
 
