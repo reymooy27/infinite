@@ -4,7 +4,6 @@ import { Drawer } from "expo-router/drawer";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef } from "react";
-import { useWindowDimensions } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ensureNotifications } from "@/agent/notify";
@@ -19,7 +18,6 @@ import { theme } from "@/theme";
 
 export default function RootLayout() {
   const router = useRouter();
-  const { width } = useWindowDimensions();
   const lastResponse = Notifications.useLastNotificationResponse();
   const handledRef = useRef<string | null>(null);
   useGlobalNotifications();
@@ -74,7 +72,11 @@ export default function RootLayout() {
             headerLeftContainerStyle: { paddingStart: theme.pad },
             sceneStyle: { backgroundColor: theme.bg },
             drawerType: "front",
-            swipeEdgeWidth: width,
+            // Only a narrow strip at the screen edge opens the drawer. Making
+            // this the full window width (it was) turned every horizontal drag
+            // anywhere into a drawer pan, so horizontal lists (harness tabs,
+            // chips, terminal key bar, tabs) could never scroll.
+            swipeEdgeWidth: 40,
           }}
         >
           <Drawer.Screen name="(tabs)" options={{ headerShown: false }} />

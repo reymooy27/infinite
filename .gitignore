@@ -53,3 +53,6 @@ translator.check.mjs
 # MemKernel per-project config (local only)
 opencode.json
 .codex/
+
+# Agent relay scratch (contract / state per task)
+.relay/
