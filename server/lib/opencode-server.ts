@@ -1,8 +1,10 @@
 import { spawn, type ChildProcess } from "child_process";
+import crypto from "crypto";
 import net from "net";
 import { logger } from "./logger.js";
 import { HOSTD_URL, HOSTD_HOST, HOSTD_UNREACHABLE, hostdCall } from "./hostd.js";
 import { agentPreflight, missingBinaryMessage } from "./agent-preflight.js";
+import { basicAuthHeader } from "./opencode-v2.js";
 import { resolveScope } from "./scope.js";
 import { scopeEnv, withTaskEnv } from "./task-env.js";
 
@@ -36,10 +38,12 @@ export interface OpencodeResult {
 }
 
 const remotePorts = new Map<string, number>();
+const remotePasswords = new Map<string, string>();
 
 interface Managed {
   proc: ChildProcess;
   port: number;
+  password: string;
   idleSince: number | null;
 }
 
@@ -83,6 +87,7 @@ async function findFreePort(): Promise<number | null> {
 async function waitUntilReady(
   proc: ChildProcess,
   port: number,
+  password: string,
   timeoutMs: number,
   isDead: () => boolean,
 ): Promise<boolean> {
@@ -90,7 +95,10 @@ async function waitUntilReady(
   for (;;) {
     if (proc.exitCode !== null || isDead()) return false;
     try {
-      const res = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1200) });
+      const res = await fetch(`http://127.0.0.1:${port}/api/info`, {
+        headers: { authorization: basicAuthHeader(password) },
+        signal: AbortSignal.timeout(1200),
+      });
       void res.body?.cancel();
       if (res.ok) return true;
     } catch {}
@@ -133,17 +141,20 @@ function idleDecision(
     : { action: "idle", idleSince };
 }
 
-async function anySessionBusy(port: number): Promise<boolean | null> {
+async function anySessionBusy(port: number, password: string): Promise<boolean | null> {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/session/status`, {
+    const res = await fetch(`http://127.0.0.1:${port}/api/session/active`, {
+      headers: { authorization: basicAuthHeader(password) },
       signal: AbortSignal.timeout(2000),
     });
     if (!res.ok) {
       void res.body?.cancel();
       return null;
     }
-    const json = (await res.json()) as Record<string, { type?: string } | undefined>;
-    return Object.values(json).some((s) => Boolean(s?.type && s.type !== "idle"));
+    const json = (await res.json()) as { data?: Record<string, unknown> | unknown[] };
+    const data = json?.data;
+    if (Array.isArray(data)) return data.length > 0;
+    return Boolean(data && typeof data === "object" && Object.keys(data).length > 0);
   } catch {
     return null;
   }
@@ -157,7 +168,7 @@ async function reapIdle() {
     }
     if (IDLE_TIMEOUT_MS <= 0) continue;
     const now = Date.now();
-    const d = idleDecision(entry.idleSince, now, await anySessionBusy(entry.port), IDLE_TIMEOUT_MS);
+    const d = idleDecision(entry.idleSince, now, await anySessionBusy(entry.port, entry.password), IDLE_TIMEOUT_MS);
     if (managed.get(id) !== entry) continue;
     entry.idleSince = d.idleSince;
     if (d.action === "release") {
@@ -190,6 +201,11 @@ export async function startOpencode(project: OpencodeScope): Promise<OpencodeRes
         });
         if (r.status === 200 && typeof r.json.port === "number") {
           remotePorts.set(project.id, r.json.port);
+          if (typeof r.json.password === "string" && r.json.password) {
+            remotePasswords.set(project.id, r.json.password);
+          } else {
+            remotePasswords.delete(project.id);
+          }
           logger.info("[OpenCode] started via host daemon", { projectId: project.id, port: r.json.port });
           return { running: true, port: r.json.port };
         }
@@ -207,10 +223,11 @@ export async function startOpencode(project: OpencodeScope): Promise<OpencodeRes
 
     const port = await findFreePort();
     if (!port) return { running: false, status: 502, error: "No free port in 4791-4891" };
+    const password = crypto.randomBytes(24).toString("hex");
 
     const proc = spawn("opencode", ["serve", "--port", String(port), "--hostname", "127.0.0.1"], {
       cwd: project.directory,
-      env: withTaskEnv(process.env, env),
+      env: { ...withTaskEnv(process.env, env), OPENCODE_SERVER_PASSWORD: password },
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -231,7 +248,13 @@ export async function startOpencode(project: OpencodeScope): Promise<OpencodeRes
 
     const job = { proc, cancelled: false };
     starting.set(project.id, job);
-    const ready = await waitUntilReady(proc, port, READY_TIMEOUT_MS, () => spawnError !== null || job.cancelled);
+    const ready = await waitUntilReady(
+      proc,
+      port,
+      password,
+      READY_TIMEOUT_MS,
+      () => spawnError !== null || job.cancelled,
+    );
     if (starting.get(project.id) === job) starting.delete(project.id);
     if (job.cancelled) {
       stopOne(proc);
@@ -248,7 +271,7 @@ export async function startOpencode(project: OpencodeScope): Promise<OpencodeRes
       return { running: false, status: 502, error: detail };
     }
 
-    managed.set(project.id, { proc, port, idleSince: Date.now() });
+    managed.set(project.id, { proc, port, password, idleSince: Date.now() });
     logger.info("[OpenCode] started", { projectId: project.id, port, pid: proc.pid });
     return { running: true, port };
   } catch (err) {
@@ -261,6 +284,7 @@ export async function startOpencode(project: OpencodeScope): Promise<OpencodeRes
 export async function stopOpencode(id: string): Promise<void> {
   if (HOSTD_URL) {
     remotePorts.delete(id);
+    remotePasswords.delete(id);
     try {
       const scope = await resolveScope(id);
       if (scope?.directory) await hostdCall("/stop", { method: "POST", body: { dir: scope.directory } });
@@ -297,8 +321,15 @@ export async function statusOpencode(id: string): Promise<OpencodeResult> {
       }
       const running = Boolean(r.json.running);
       const port = typeof r.json.port === "number" ? r.json.port : null;
-      if (running && port) remotePorts.set(id, port);
-      else remotePorts.delete(id);
+      if (running && port) {
+        remotePorts.set(id, port);
+        if (typeof r.json.password === "string" && r.json.password) {
+          remotePasswords.set(id, r.json.password);
+        }
+      } else {
+        remotePorts.delete(id);
+        remotePasswords.delete(id);
+      }
       return { running, port };
     } catch {
       return { running: false, port: null, status: 502, error: HOSTD_UNREACHABLE };
@@ -318,6 +349,13 @@ export function currentOpencodePort(id: string): number | null {
   return port ?? null;
 }
 
+export function currentOpencodePassword(id: string): string | null {
+  const entry = managed.get(id);
+  if (entry && entry.proc.exitCode !== null) managed.delete(id);
+  if (entry && entry.proc.exitCode === null) return entry.password;
+  return remotePasswords.get(id) ?? null;
+}
+
 export async function ensureOpencodePort(id: string): Promise<number> {
   const existing = currentOpencodePort(id);
   if (existing) return existing;
@@ -334,13 +372,23 @@ export async function ensureOpencodePort(id: string): Promise<number> {
   return result.port;
 }
 
-export async function patchOpencodeSession(port: number, sessionId: string, title: string): Promise<void> {
-  const res = await fetch(`http://${OPENCODE_PROXY_HOST}:${port}/session/${encodeURIComponent(sessionId)}`, {
-    method: "PATCH",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ title }),
-    signal: AbortSignal.timeout(10_000),
-  });
+export async function patchOpencodeSession(
+  port: number,
+  sessionId: string,
+  title: string,
+  password?: string | null,
+): Promise<void> {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (password) headers.authorization = basicAuthHeader(password);
+  const res = await fetch(
+    `http://${OPENCODE_PROXY_HOST}:${port}/api/session/${encodeURIComponent(sessionId)}`,
+    {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ title }),
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
     throw new Error(`opencode rename failed (${res.status})${detail ? `: ${detail.slice(0, 200)}` : ""}`);
@@ -350,5 +398,5 @@ export async function patchOpencodeSession(port: number, sessionId: string, titl
 
 export async function renameOpencodeSession(id: string, sessionId: string, title: string): Promise<void> {
   const port = await ensureOpencodePort(id);
-  await patchOpencodeSession(port, sessionId, title);
+  await patchOpencodeSession(port, sessionId, title, currentOpencodePassword(id));
 }

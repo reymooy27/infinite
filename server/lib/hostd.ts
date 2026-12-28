@@ -51,7 +51,9 @@ const DAEMON_TIMEOUT_MS = 90_000;
 
 export interface HostdReply {
   status: number;
-  json: { running?: boolean; port?: number | null; error?: string };
+  // `password` is the per-serve opencode API password. Server-side only — never
+  // forward it to browser/mobile clients.
+  json: { running?: boolean; port?: number | null; password?: string; error?: string };
 }
 
 // Env keys the backend may pass to host-spawned processes. The daemon re-checks
