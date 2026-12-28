@@ -116,7 +116,12 @@ export const ModelSheet = memo(function ModelSheet({
           </Pressable>
         </View>
 
-        <View style={styles.harnessBar}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.harnessScroll}
+          contentContainerStyle={styles.harnessBar}
+        >
           {HARNESS_IDS.map((h) => (
             <Pressable
               key={h}
@@ -138,7 +143,7 @@ export const ModelSheet = memo(function ModelSheet({
               </Text>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
 
         <View style={styles.search}>
           <Ionicons name="search" size={14} color={theme.fgDim} />
@@ -273,6 +278,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: 10, paddingBottom: 10 },
   title: { color: theme.fg, fontSize: 16, fontWeight: "700", flex: 1 },
   close: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+  harnessScroll: { flexGrow: 0, flexShrink: 0 },
   harnessBar: { flexDirection: "row", gap: 4, paddingBottom: 10 },
   harnessTab: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
   harnessTabActive: { backgroundColor: theme.bg },
