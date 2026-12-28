@@ -26,6 +26,10 @@ import {
 } from "@/lib/terminalLaunch";
 import { getBrowserId } from "@/lib/browserId";
 import { getPref, setPref } from "@/lib/prefs";
+import {
+  WORKSPACE_PANEL_EVENT,
+  isWorkspacePanelId,
+} from "@/lib/commandPalette";
 import { markSwipe } from "@/lib/swipeGuard";
 import {
   getNextSSHTerminalTarget,
@@ -145,6 +149,18 @@ export default function FocusModeLayout({
     return () => {
       delete (window as any).__openWorkspaceFile;
     };
+  }, []);
+
+  // Command palette (and other global callers) can switch workspace panels.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const panel = (event as CustomEvent<{ panel?: unknown }>).detail?.panel;
+      if (!isWorkspacePanelId(panel)) return;
+      setWorkspacePanel(panel);
+      setTabPanelOpen(false);
+    };
+    window.addEventListener(WORKSPACE_PANEL_EVENT, handler);
+    return () => window.removeEventListener(WORKSPACE_PANEL_EVENT, handler);
   }, []);
 
   const sshWindows = getVisibleSSHWindows(windows);
