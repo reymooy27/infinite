@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.34.0](https://github.com/reymooy27/infinite/compare/infinite-v1.33.0...infinite-v1.34.0) (2026-12-28)
+
+
+### Features
+
+* **omp:** add FreePi models to picker ([4db7919](https://github.com/reymooy27/infinite/commit/4db791960a14fe0c72c27e0abb3b4d08bfb105fa))
+
+
+### Bug Fixes
+
+* **editor:** drop duplicated reveal state in FileExplorer ([72ffb87](https://github.com/reymooy27/infinite/commit/72ffb8748281c5d13e7de13f6e2b04af45a51f7e))
+* **editor:** repair duplicated reveal state in FileExplorer ([f50f271](https://github.com/reymooy27/infinite/commit/f50f2714be1f1c27367287c205c481fade9b9b9a))
+
 ## [1.33.0](https://github.com/reymooy27/infinite/compare/infinite-v1.32.0...infinite-v1.33.0) (2026-12-28)
 
 
