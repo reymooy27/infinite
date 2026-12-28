@@ -6,6 +6,15 @@ import {
   normalizeRouterUsageBaseUrl,
   type RouterUsagePeriod,
 } from "@/lib/routerUsage";
+import {
+  budgetProgressClass,
+  budgetToneClass,
+  clampBudgetPercent,
+  collectBudgetAlerts,
+  evaluateBudget,
+  formatBudgetUsd,
+  normalizeBudgetLimit,
+} from "@/lib/budget";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 
 type UsageGroupEntry = {
@@ -210,12 +219,120 @@ function MetricCard({
   );
 }
 
+function BudgetRow({
+  label,
+  hint,
+  draft,
+  evaluation,
+  loading,
+  onDraftChange,
+  onCommit,
+  onClear,
+}: {
+  label: string;
+  hint: string;
+  draft: string;
+  evaluation: ReturnType<typeof evaluateBudget>;
+  loading: boolean;
+  onDraftChange: (value: string) => void;
+  onCommit: () => void;
+  onClear: () => void;
+}) {
+  const percent = clampBudgetPercent(evaluation.percent);
+  return (
+    <div className="rounded-lg border border-neutral-800 bg-neutral-950/60 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-[12px] font-medium text-neutral-100">
+            {label}
+          </div>
+          <div className="text-[10px] text-neutral-500">{hint}</div>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] text-neutral-500">$</span>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            inputMode="decimal"
+            value={draft}
+            placeholder="No limit"
+            aria-label={`${label} limit in USD`}
+            onChange={(e) => onDraftChange(e.target.value)}
+            onBlur={onCommit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.currentTarget.blur();
+              }
+            }}
+            className="w-24 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-neutral-100 outline-none placeholder:text-neutral-600 focus:border-neutral-500"
+          />
+          {(draft || evaluation.configured) && (
+            <button
+              type="button"
+              onClick={onClear}
+              title={`Clear ${label.toLowerCase()} budget`}
+              className="rounded-md border border-neutral-700 px-2 py-1 text-[10px] text-neutral-400 transition-colors hover:border-neutral-600 hover:text-neutral-100"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="mt-2.5">
+        <div className="flex items-center justify-between text-[11px]">
+          <span className={evaluation.status === "unconfigured" ? "text-neutral-500" : "text-neutral-300"}>
+            {loading ? "Loading spend…" : `${formatBudgetUsd(evaluation.spend)} spent`}
+            {evaluation.configured && !loading && (
+              <span className="text-neutral-500">
+                {" "}of {formatBudgetUsd(evaluation.limit)}
+              </span>
+            )}
+          </span>
+          <span
+            className={
+              evaluation.status === "exceeded"
+                ? "text-rose-300"
+                : evaluation.status === "warning"
+                  ? "text-amber-300"
+                  : evaluation.status === "ok"
+                    ? "text-emerald-300"
+                    : "text-neutral-500"
+            }
+          >
+            {evaluation.configured
+              ? evaluation.status === "exceeded"
+                ? `${formatBudgetUsd(Math.abs(evaluation.remaining))} over`
+                : `${formatBudgetUsd(evaluation.remaining)} left`
+              : "No budget"}
+          </span>
+        </div>
+        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-neutral-800">
+          <div
+            className={`h-full rounded-full transition-all ${budgetProgressClass(evaluation.status)}`}
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+        {evaluation.configured && (
+          <div className="mt-1.5 text-[10px] text-neutral-500">
+            {Math.round(evaluation.percent)}% used · {evaluation.label}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function UsagePanel() {
   const storedBaseUrl = useSettingsStore((s) => s.routerUsageBaseUrl);
   const baseUrl = useMemo(
     () => normalizeRouterUsageBaseUrl(storedBaseUrl),
     [storedBaseUrl],
   );
+  const dailyBudgetLimit = useSettingsStore((s) => s.dailyBudgetLimit);
+  const monthlyBudgetLimit = useSettingsStore((s) => s.monthlyBudgetLimit);
+  const setDailyBudgetLimit = useSettingsStore((s) => s.setDailyBudgetLimit);
+  const setMonthlyBudgetLimit = useSettingsStore((s) => s.setMonthlyBudgetLimit);
 
   const [period, setPeriod] = useState<RouterUsagePeriod>("today");
   const [tableView, setTableView] = useState<TableView>("model");
@@ -227,6 +344,94 @@ export default function UsagePanel() {
   const [errorLoading, setErrorLoading] = useState(false);
   const [errorLogsError, setErrorLogsError] = useState("");
   const [showErrorLogs, setShowErrorLogs] = useState(false);
+  const [budgetSpend, setBudgetSpend] = useState({ daily: 0, monthly: 0 });
+  const [budgetLoading, setBudgetLoading] = useState(true);
+  const [budgetRefreshKey, setBudgetRefreshKey] = useState(0);
+  const [dailyDraft, setDailyDraft] = useState(() =>
+    dailyBudgetLimit !== null ? String(dailyBudgetLimit) : "",
+  );
+  const [monthlyDraft, setMonthlyDraft] = useState(() =>
+    monthlyBudgetLimit !== null ? String(monthlyBudgetLimit) : "",
+  );
+
+  useEffect(() => {
+    setDailyDraft(
+      dailyBudgetLimit !== null ? String(dailyBudgetLimit) : "",
+    );
+  }, [dailyBudgetLimit]);
+  useEffect(() => {
+    setMonthlyDraft(
+      monthlyBudgetLimit !== null ? String(monthlyBudgetLimit) : "",
+    );
+  }, [monthlyBudgetLimit]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function fetchPeriodCost(targetPeriod: RouterUsagePeriod) {
+      const query = new URLSearchParams({
+        period: targetPeriod,
+        baseUrl,
+      });
+      const res = await fetch(`/api/router-usage/stats?${query.toString()}`, {
+        cache: "no-store",
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body.error || "Failed to load usage stats");
+      }
+      return typeof body.totalCost === "number" && Number.isFinite(body.totalCost)
+        ? body.totalCost
+        : 0;
+    }
+
+    async function run() {
+      setBudgetLoading(true);
+      try {
+        const [daily, monthly] = await Promise.all([
+          fetchPeriodCost("today"),
+          fetchPeriodCost("30d"),
+        ]);
+        if (cancelled) return;
+        setBudgetSpend({ daily, monthly });
+      } catch {
+        // Budget card keeps the previous snapshot; the main panel surfaces
+        // connection errors from the selected period fetch.
+      } finally {
+        if (!cancelled) setBudgetLoading(false);
+      }
+    }
+
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [baseUrl, budgetRefreshKey]);
+
+  const dailyBudget = useMemo(
+    () => evaluateBudget(budgetSpend.daily, dailyBudgetLimit),
+    [budgetSpend.daily, dailyBudgetLimit],
+  );
+  const monthlyBudget = useMemo(
+    () => evaluateBudget(budgetSpend.monthly, monthlyBudgetLimit),
+    [budgetSpend.monthly, monthlyBudgetLimit],
+  );
+  const budgetAlerts = useMemo(
+    () => collectBudgetAlerts({ daily: dailyBudget, monthly: monthlyBudget }),
+    [dailyBudget, monthlyBudget],
+  );
+
+  function commitDailyBudget() {
+    const normalized = normalizeBudgetLimit(dailyDraft);
+    setDailyBudgetLimit(normalized);
+    setDailyDraft(normalized !== null ? String(normalized) : "");
+  }
+
+  function commitMonthlyBudget() {
+    const normalized = normalizeBudgetLimit(monthlyDraft);
+    setMonthlyBudgetLimit(normalized);
+    setMonthlyDraft(normalized !== null ? String(normalized) : "");
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -315,6 +520,7 @@ export default function UsagePanel() {
       }
 
       setStats(statsBody);
+      setBudgetRefreshKey((key) => key + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to reach 9router");
     } finally {
@@ -356,6 +562,20 @@ export default function UsagePanel() {
 
   return (
     <div className="flex flex-col gap-2.5 p-2.5">
+      {budgetAlerts.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          {budgetAlerts.map((alert) => (
+            <div
+              key={alert.scope}
+              role="alert"
+              className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] ${budgetToneClass(alert.status)}`}
+            >
+              <span className="mt-0.5 shrink-0">{alert.status === "exceeded" ? "!" : "▲"}</span>
+              <span>{alert.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 p-3">
         <div className="flex flex-col gap-3 sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
@@ -537,6 +757,47 @@ export default function UsagePanel() {
           value={fmtCost(stats?.totalCost)}
           hint="From 9router"
         />
+      </div>
+
+      <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[13px] font-medium text-neutral-100">
+              Cost budgets
+            </h3>
+            <p className="mt-1 text-[11px] text-neutral-400">
+              Daily compares with today's spend; monthly compares with the last 30 days.
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <BudgetRow
+            label="Daily budget"
+            hint="Resets each day (today's usage)"
+            draft={dailyDraft}
+            evaluation={dailyBudget}
+            loading={budgetLoading}
+            onDraftChange={setDailyDraft}
+            onCommit={commitDailyBudget}
+            onClear={() => {
+              setDailyDraft("");
+              setDailyBudgetLimit(null);
+            }}
+          />
+          <BudgetRow
+            label="Monthly budget"
+            hint="Rolling 30-day usage"
+            draft={monthlyDraft}
+            evaluation={monthlyBudget}
+            loading={budgetLoading}
+            onDraftChange={setMonthlyDraft}
+            onCommit={commitMonthlyBudget}
+            onClear={() => {
+              setMonthlyDraft("");
+              setMonthlyBudgetLimit(null);
+            }}
+          />
+        </div>
       </div>
 
       <div className="rounded-lg border border-neutral-700 bg-neutral-800/70 p-3">
