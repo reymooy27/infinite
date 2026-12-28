@@ -5,6 +5,7 @@
 // typecheck). If they fail, append a message and request one continuation so the
 // agent fixes the code instead of finishing on red.
 import { spawnSync } from "node:child_process";
+import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const CHECKS: Array<[string, string[]]> = [
@@ -64,12 +65,64 @@ export function hasChanges(cwd: string, runner: Runner = defaultRunner): boolean
     .some((p) => !p.startsWith(".relay/") && !p.startsWith(".freepi/"));
 }
 
+/** Test file convention in this repo (see AGENTS.md). */
+const TEST_FILE = /(^|\/)(tests?|__tests__)\/|\.(test|spec|check)\./;
+/** .env, .env.local, server/.env — secrets, never readable. */
+const ENV_FILE = /(^|\/)\.env(\.|$)/;
+const PROTECTED_BRANCHES = ["main", "master"];
+
+/** Path relative to the project, forward slashes. */
+export function relPath(input: string, cwd: string): string {
+  return path.relative(cwd, path.resolve(cwd, input)).split(path.sep).join("/");
+}
+
+/** True if `rel` is committed on main or master. */
+export function existsOnBase(rel: string, cwd: string, runner: Runner = defaultRunner): boolean {
+  return PROTECTED_BRANCHES.some((b) => runner("git", ["cat-file", "-e", `${b}:${rel}`], cwd).status === 0);
+}
+
+/** True when a bash command would push to main/master (explicitly, or by being on it). */
+export function pushesToProtected(command: string, cwd: string, runner: Runner = defaultRunner): boolean {
+  if (!/\bgit\s+push\b/.test(command)) return false;
+  if (/\bgit\s+push\b[^&|;]*\s(main|master)\b/.test(command)) return true;
+  // No explicit branch: resolve the current one.
+  const rest = command.replace(/^[\s\S]*\bgit\s+push\b/, "").trim();
+  const hasRefspec = rest.split(/[\s&|;]/).some((t) => t && !t.startsWith("-") && t !== "origin" && t !== "upstream");
+  if (hasRefspec) return false;
+  const head = runner("git", ["rev-parse", "--abbrev-ref", "HEAD"], cwd);
+  return PROTECTED_BRANCHES.includes(head.output.trim());
+}
+
 export default function verifyLoop(pi: ExtensionAPI) {
   let continuations = 0;
 
   pi.on("before_agent_start", async (event) => {
     // A fresh user prompt starts a new episode: reset the retry budget.
     if (event.messageType === "user") continuations = 0;
+  });
+
+  // Guardrails: deny secrets, deny protected-branch pushes, block edits to
+  // tests that already exist on the base branch.
+  pi.on("tool_call", async (event, ctx) => {
+    const name = event.toolName;
+    if (name === "read" || name === "grep" || name === "edit" || name === "write") {
+      const input = event.input as { path?: string };
+      if (typeof input.path === "string") {
+        const rel = relPath(input.path, ctx.cwd);
+        if (ENV_FILE.test(rel)) {
+          return { block: true, reason: `Blocked: ${rel} holds secrets and must not be read or written.` };
+        }
+        if ((name === "edit" || name === "write") && TEST_FILE.test(rel) && existsOnBase(rel, ctx.cwd)) {
+          return { block: true, reason: `Blocked: ${rel} is an existing test. Add a new test file instead.` };
+        }
+      }
+    }
+    if (name === "bash") {
+      const command = (event.input as { command?: string }).command ?? "";
+      if (pushesToProtected(command, ctx.cwd)) {
+        return { block: true, reason: "Blocked: pushing to main/master is not allowed. Open a PR from your feature branch." };
+      }
+    }
   });
 
   pi.on("agent_before_settle", async (event, ctx) => {
