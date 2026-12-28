@@ -49,8 +49,15 @@ import { logger } from "./lib/logger.js";
 import { recoverStaleThreads } from "./lib/thread-store.js";
 import connectionsRouter from "./routes/connections.js";
 import projectsRouter from "./routes/projects.js";
+import diffRouter from "./routes/diff.js";
 import routerUsageRouter from "./routes/router-usage.js";
 import filesRouter from "./routes/files.js";
+import agentConfigRouter from "./routes/agent-config.js";
+import taskDashboardRouter from "./routes/task-dashboard.js";
+import previewRouter from "./routes/preview.js";
+import { localPreviewManager } from "./lib/preview-servers.js";
+import diagnosticsRouter from "./routes/diagnostics.js";
+import searchRouter from "./routes/search.js";
 import pushRouter from "./routes/push.js";
 import translatorRouter from "./routes/translator.js";
 import voiceRouter from "./routes/voice.js";
@@ -60,7 +67,11 @@ import tasksRouter from "./routes/tasks.js";
 import harnessRouter from "./routes/harness.js";
 import { HARNESS_IDS, HARNESS_REGISTRY } from "./lib/harness-registry.js";
 import threadsRouter from "./routes/threads.js";
+import runsRouter from "./routes/runs.js";
 import prefsRouter from "./routes/prefs.js";
+import auditRouter, { loadPersistedAccessRole } from "./routes/audit.js";
+import { checkAccess, getCurrentRole } from "./lib/access-control.js";
+import { recordAuditEntry } from "./lib/audit-log.js";
 import { handleVoiceSocket } from "./lib/voice-stream.js";
 import { shutdownWhisperServer } from "./lib/whisper.js";
 
@@ -136,11 +147,50 @@ app.use((req, res, next) => {
   next();
 });
 
+// Local role-based access control + mutation audit trail.
+// Role switching under /api/audit stays reachable so a local install cannot
+// lock itself out; audit path mutations are not themselves audited.
+app.use("/api", (req, res, next) => {
+  const pathname = (req.originalUrl || req.url).split("?")[0] || "/";
+  const method = req.method.toUpperCase();
+  const isAuditPath =
+    pathname === "/api/audit" || pathname.startsWith("/api/audit/");
+  const isMutation = method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
+  if (isMutation && !isAuditPath) {
+    const started = Date.now();
+    res.on("finish", () => {
+      void recordAuditEntry({
+        method,
+        path: pathname,
+        status: res.statusCode,
+        durationMs: Date.now() - started,
+        actor: getCurrentRole(),
+      });
+    });
+  }
+  const access = checkAccess(getCurrentRole(), method, pathname);
+  if (!access.allowed) {
+    res.status(403).json({
+      error: access.reason || "Forbidden",
+      role: access.role,
+      capability: access.capability,
+    });
+    return;
+  }
+  next();
+});
+
 // Domain routes
 app.use("/api/connections", connectionsRouter);
+app.use("/api/projects", diffRouter);
 app.use("/api/projects", projectsRouter);
 app.use("/api/projects", filesRouter);
+app.use("/api/projects", agentConfigRouter);
+app.use("/api/projects", previewRouter);
+app.use("/api/projects", diagnosticsRouter);
+app.use("/api/projects", searchRouter);
 app.use("/api/projects", tasksRouter);
+app.use("/api/projects", taskDashboardRouter);
 app.use("/api/router-usage", routerUsageRouter);
 app.use("/api/push", pushRouter);
 app.use("/api/translator", translatorRouter);
@@ -162,6 +212,8 @@ app.get("/api/harnesses", (_req, res) => {
   });
 });
 app.use("/api/prefs", prefsRouter);
+app.use("/api/audit", auditRouter);
+app.use("/api", runsRouter);
 app.use("/api", threadsRouter);
 
 // ---------------- Docker Manager API ----------------
@@ -869,6 +921,7 @@ server.listen(PORT, () => {
     port: PORT,
     env: process.env.NODE_ENV || "development",
   });
+  void loadPersistedAccessRole();
   void recoverStaleThreads(bootTime)
     .then(({ stale, empty }) => {
       if (stale > 0 || empty > 0) {
@@ -885,6 +938,7 @@ server.listen(PORT, () => {
 // Graceful shutdown
 function shutdown(signal: string) {
   logger.info(`${signal} received, shutting down...`);
+  localPreviewManager.stopAll();
   shutdownWhisperServer();
   wss.clients.forEach((ws) => ws.close(1001, "Server shutting down"));
   server.close(() => {

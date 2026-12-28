@@ -1,5 +1,11 @@
 // @ts-nocheck
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   RefreshCw,
   Plus,
@@ -9,10 +15,23 @@ import {
   FileCode2,
   Sparkles,
   Workflow,
+  ShieldCheck,
+  Users,
+  Settings2,
+  ListChecks,
+  Globe,
+  CircleAlert,
+  Bell,
 } from "lucide-react";
 import { SSHPane } from "@/apps/registry";
 import AgentChat from "@/apps/AgentChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
+import AuditPanel from "@/components/AuditPanel";
+import AgentConfigPanel from "@/components/AgentConfigPanel";
+import TaskDashboardPanel from "@/components/TaskDashboardPanel";
+import PreviewPanel from "@/components/PreviewPanel";
+import ProblemsPanel from "@/components/ProblemsPanel";
+import ChecksPanel from "@/components/ChecksPanel";
 import FileExplorer from "@/components/FileExplorer";
 import AutomationPanel from "@/components/AutomationPanel";
 import { runAutomationAction } from "@/lib/automationRuntime";
@@ -22,6 +41,13 @@ import {
   markAutomationRun,
   normalizeAutomations,
 } from "@/lib/automationPlugins";
+import ParallelAgentsPanel from "@/components/ParallelAgentsPanel";
+import NotificationCenterPanel from "@/components/NotificationCenterPanel";
+import { unreadNotificationCount } from "@/lib/notifications";
+import {
+  getNotificationsSnapshot,
+  subscribeNotifications,
+} from "@/lib/notificationStore";
 import SplitHandle from "@/components/SplitHandle";
 import ProjectSwitcher from "@/components/ProjectSwitcher";
 import ProjectTabs from "@/components/ProjectTabs";
@@ -35,7 +61,12 @@ import {
 } from "@/lib/terminalLaunch";
 import { getBrowserId } from "@/lib/browserId";
 import { getPref, setPref } from "@/lib/prefs";
+import {
+  WORKSPACE_PANEL_EVENT,
+  isWorkspacePanelId,
+} from "@/lib/commandPalette";
 import { markSwipe } from "@/lib/swipeGuard";
+import { dispatchAgentPrompt } from "@/lib/agent-context";
 import {
   getNextSSHTerminalTarget,
   getPrevSSHTerminalTarget,
@@ -55,8 +86,16 @@ const WORKSPACE_PANELS = [
   { id: "agent", label: "Agent", icon: Sparkles },
   { id: "terminal", label: "Terminal", icon: Terminal },
   { id: "git", label: "Git", icon: GitBranch },
+  { id: "config", label: "Config", icon: Settings2 },
+  { id: "tasks", label: "Tasks", icon: ListChecks },
+  { id: "preview", label: "Preview", icon: Globe },
+  { id: "problems", label: "Problems", icon: CircleAlert },
+  { id: "checks", label: "Checks", icon: ListChecks },
   { id: "code", label: "Code", icon: FileCode2 },
   { id: "automation", label: "Automations", icon: Workflow },
+  { id: "audit", label: "Audit", icon: ShieldCheck },
+  { id: "parallel", label: "Parallel", icon: Users },
+  { id: "inbox", label: "Inbox", icon: Bell },
 ] as const;
 
 type WorkspacePanel = (typeof WORKSPACE_PANELS)[number]["id"];
@@ -97,6 +136,10 @@ export default function FocusModeLayout({
     const project = s.projects.find((entry) => entry.id === s.activeProjectId);
     return project?.directory?.trim() ?? "";
   });
+  const activeProjectName = useProjectStore((s) => {
+    const project = s.projects.find((entry) => entry.id === s.activeProjectId);
+    return project?.name;
+  });
   // When a task is active, workspace panels (agent, git, files) operate on the
   // task worktree; the project root stays the fallback.
   const activeScopeId = activeTask?.id ?? activeProjectId;
@@ -109,6 +152,7 @@ export default function FocusModeLayout({
     if (!s.previousProjectId) return null;
     return s.projects.find((p) => p.id === s.previousProjectId)?.name ?? null;
   });
+  const switchTask = useProjectStore((s) => s.switchTask);
   const focusWindow = useWindowStore((s) => s.focusWindow);
   const closeWindow = useWindowStore((s) => s.closeWindow);
   const openApp = useWindowStore((s) => s.openApp);
@@ -116,8 +160,20 @@ export default function FocusModeLayout({
   const [paneRefreshKey, setPaneRefreshKey] = useState(0);
   const [tabPanelOpen, setTabPanelOpen] = useState(false);
   const [initialFilePath, setInitialFilePath] = useState<string | null>(null);
+  const [initialFilePosition, setInitialFilePosition] = useState<{
+    path: string;
+    line: number;
+    column?: number;
+    nonce: number;
+  } | null>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [workspacePanel, setWorkspacePanel] = useState<WorkspacePanel>("agent");
+  const notifications = useSyncExternalStore(
+    subscribeNotifications,
+    getNotificationsSnapshot,
+    getNotificationsSnapshot,
+  );
+  const unreadCount = unreadNotificationCount(notifications);
   const [agentHarness, setAgentHarnessState] = useState<HarnessId>(() => {
     const saved = getPref<string>("agent-harness", "opencode");
     if ((HARNESS_IDS as readonly string[]).includes(saved)) return saved as HarnessId;
@@ -155,6 +211,18 @@ export default function FocusModeLayout({
     return () => {
       delete (window as any).__openWorkspaceFile;
     };
+  }, []);
+
+  // Command palette (and other global callers) can switch workspace panels.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const panel = (event as CustomEvent<{ panel?: unknown }>).detail?.panel;
+      if (!isWorkspacePanelId(panel)) return;
+      setWorkspacePanel(panel);
+      setTabPanelOpen(false);
+    };
+    window.addEventListener(WORKSPACE_PANEL_EVENT, handler);
+    return () => window.removeEventListener(WORKSPACE_PANEL_EVENT, handler);
   }, []);
 
   const sshWindows = getVisibleSSHWindows(windows);
@@ -439,8 +507,22 @@ export default function FocusModeLayout({
       );
       setTabPanelOpen(false);
     },
+    KeyA: () => {
+      if (!activeProjectId) return;
+      setWorkspacePanel((prev) => (prev === "audit" ? "agent" : "audit"));
+      setTabPanelOpen(false);
+    },
+    KeyL: () => {
+      if (!activeProjectId) return;
+      setWorkspacePanel((prev) => (prev === "parallel" ? "agent" : "parallel"));
+      setTabPanelOpen(false);
+    },
     KeyB: toggleDockerPanel, // docker
     KeyM: toggleSysMonPanel, // system monitor
+    KeyY: () => {
+      setWorkspacePanel((prev) => (prev === "inbox" ? "agent" : "inbox"));
+      setTabPanelOpen(false);
+    }, // notification inbox
     KeyO: () => {
       if (!activeProjectId) return;
       setWorkspacePanel("agent");
@@ -594,6 +676,11 @@ export default function FocusModeLayout({
                 >
                   <Icon size={13} />
                   <span className="hidden sm:inline">{panel.label}</span>
+                  {panel.id === "inbox" && unreadCount > 0 && (
+                    <span className="min-w-4 rounded-full bg-blue-600 px-1 text-[9px] font-semibold leading-4 text-white">
+                      {unreadCount > 99 ? "99+" : unreadCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -875,6 +962,7 @@ export default function FocusModeLayout({
                 connectionId={workspaceConnectionId}
                 directory={workspaceDirectory}
                 onOpenFile={(path) => {
+                  setInitialFilePosition(null);
                   setInitialFilePath(path);
                   setWorkspacePanel("code");
                   setTimeout(() => {
@@ -894,6 +982,107 @@ export default function FocusModeLayout({
               />
             )}
 
+            {workspacePanel === "audit" && (
+              <AuditPanel onClose={() => setWorkspacePanel("agent")} />
+            )}
+
+            {workspacePanel === "parallel" && (
+              <ParallelAgentsPanel
+                key={`parallel:${activeScopeId}`}
+                projectId={activeScopeId}
+                directory={activeScopeDirectory}
+                onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "config" && (
+              <AgentConfigPanel
+                key={`config:${activeScopeId}:${workspaceConnectionId ?? "local"}:${workspaceDirectory ?? ""}`}
+                open
+                embedded
+                scopeId={activeScopeId ?? activeProjectId ?? ""}
+                onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "tasks" && (
+              <TaskDashboardPanel
+                key={`tasks:${activeProjectId ?? ""}`}
+                open
+                embedded
+                projectId={activeProjectId}
+                activeTaskId={activeTask?.id ?? null}
+                onSelectTask={(taskId) => {
+                  void switchTask(taskId);
+                  setWorkspacePanel("agent");
+                }}
+                onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "preview" && (
+              <PreviewPanel
+                key={`preview:${activeScopeId}:${workspaceConnectionId ?? "local"}:${workspaceDirectory ?? ""}`}
+                open
+                embedded
+                scopeId={activeScopeId ?? activeProjectId ?? ""}
+                connectionId={workspaceConnectionId}
+                directory={workspaceDirectory}
+                onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "problems" && (
+              <ProblemsPanel
+                key={`problems:${activeScopeId}:${workspaceConnectionId ?? "local"}:${workspaceDirectory ?? ""}`}
+                open
+                embedded
+                projectId={activeScopeId}
+                connectionId={workspaceConnectionId}
+                onOpenFile={(path, line, column) => {
+                  setInitialFilePath(null);
+                  setInitialFilePosition({
+                    path,
+                    line,
+                    column,
+                    nonce: Date.now(),
+                  });
+                  setWorkspacePanel("code");
+                }}
+                onAskAgent={(prompt) => {
+                  window.dispatchEvent(
+                    new CustomEvent("infinite-agent-prompt", {
+                      detail: {
+                        text: prompt,
+                        scopeId: activeScopeId ?? undefined,
+                        send: false,
+                      },
+                    }),
+                  );
+                  setWorkspacePanel("agent");
+                }}
+                onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "checks" && (
+              <ChecksPanel
+                key={`checks:${activeScopeId}:${activeProjectConnectionId ?? "local"}`}
+                open
+                projectId={activeScopeId}
+                projectName={activeTask?.name ?? activeProjectName}
+                onClose={() => setWorkspacePanel("agent")}
+                onFixErrors={(prompt) => {
+                  setWorkspacePanel("agent");
+                  window.dispatchEvent(
+                    new CustomEvent("infinite-agent-prompt", {
+                      detail: { text: prompt, scopeId: activeScopeId, send: true },
+                    }),
+                  );
+                }}
+              />
+            )}
+
             {workspacePanel === "code" && (
               <FileExplorer
                 key={`code:${activeScopeId}:${workspaceConnectionId ?? "local"}:${workspaceDirectory ?? ""}`}
@@ -903,10 +1092,27 @@ export default function FocusModeLayout({
                 connectionId={workspaceConnectionId}
                 directory={workspaceDirectory}
                 initialPath={initialFilePath}
-                onClose={() => {
-                  setInitialFilePath(null);
+                initialPosition={initialFilePosition}
+                onInitialPositionConsumed={() => setInitialFilePosition(null)}
+                onAskAgent={({ text, send }) => {
+                  dispatchAgentPrompt({
+                    text,
+                    scopeId: activeScopeId ?? undefined,
+                    send,
+                  });
                   setWorkspacePanel("agent");
                 }}
+                onClose={() => {
+                  setInitialFilePath(null);
+                  setInitialFilePosition(null);
+                  setWorkspacePanel("agent");
+                }}
+              />
+            )}
+
+            {workspacePanel === "inbox" && (
+              <NotificationCenterPanel
+                onClose={() => setWorkspacePanel("agent")}
               />
             )}
           </section>
