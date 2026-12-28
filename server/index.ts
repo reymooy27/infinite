@@ -49,6 +49,7 @@ import { logger } from "./lib/logger.js";
 import { recoverStaleThreads } from "./lib/thread-store.js";
 import connectionsRouter from "./routes/connections.js";
 import projectsRouter from "./routes/projects.js";
+import diffRouter from "./routes/diff.js";
 import routerUsageRouter from "./routes/router-usage.js";
 import filesRouter from "./routes/files.js";
 import pushRouter from "./routes/push.js";
@@ -138,6 +139,7 @@ app.use((req, res, next) => {
 
 // Domain routes
 app.use("/api/connections", connectionsRouter);
+app.use("/api/projects", diffRouter);
 app.use("/api/projects", projectsRouter);
 app.use("/api/projects", filesRouter);
 app.use("/api/projects", tasksRouter);
