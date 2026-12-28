@@ -13,9 +13,11 @@ import {
 } from "react";
 import { Text } from "@/components/Text";
 import { Pressable, StyleSheet, View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { theme } from "@/theme";
 import { buildSshUrl, SshSocket, type SshStatus } from "@/ws/sshClient";
+import { createAltScreenState, scanAltScreen, scrollKeys } from "./altScreen";
 
 export interface TerminalViewProps {
   connectionId: number;
@@ -38,6 +40,9 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
     const [status, setStatus] = useState<SshStatus>("connecting");
     const [errorText, setErrorText] = useState<string | null>(null);
     const [connectKey, setConnectKey] = useState(0);
+    const [altScreen, setAltScreen] = useState(false);
+    const altScreenRef = useRef({ state: createAltScreenState(), active: false });
+    const scrollRef = useRef({ lastRows: 0 });
     const terminalFontSize = useSettingsStore((s) => s.terminalFontSize);
     const terminalBg = useSettingsStore((s) => s.terminalBg);
 
@@ -53,9 +58,51 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
       [connectionId, tabId, directory, projectId, useTmux],
     );
 
+    // Full-screen apps (tmux is the default here, vim, less) run on the
+    // alternate screen, which has no scrollback — libghostty's native scroll
+    // does nothing there. Mirror desktop "alternate scroll" by turning a
+    // vertical drag into cursor keys once the PTY output says we're in it.
+    const panGesture = useMemo(
+      () =>
+        Gesture.Pan()
+          .enabled(altScreen)
+          .minDistance(8)
+          .runOnJS(true)
+          .onBegin(() => {
+            scrollRef.current.lastRows = 0;
+          })
+          .onUpdate((e) => {
+            const cell = Math.max(12, terminalFontSize * 1.4);
+            const rows = Math.trunc(e.translationY / cell);
+            const delta = rows - scrollRef.current.lastRows;
+            if (delta !== 0) {
+              scrollRef.current.lastRows = rows;
+              const keys = scrollKeys(delta);
+              if (keys) socketRef.current?.write(keys);
+            }
+          })
+          .onFinalize(() => {
+            scrollRef.current.lastRows = 0;
+          }),
+      [altScreen, terminalFontSize],
+    );
+
     useEffect(() => {
       const socket = new SshSocket(url, {
-        onData: (base64) => void termRef.current?.write(base64),
+        onData: (base64) => {
+          void termRef.current?.write(base64);
+          const tracker = altScreenRef.current;
+          let active = tracker.active;
+          try {
+            active = scanAltScreen(tracker.state, atob(base64));
+          } catch {
+            // not decodable as latin1 — keep the previous state
+          }
+          if (active !== tracker.active) {
+            tracker.active = active;
+            setAltScreen(active);
+          }
+        },
         onStatus: (next) => {
           setStatus(next);
           if (next === "connecting") setErrorText(null);
@@ -84,20 +131,22 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
 
     return (
       <View style={[styles.root, { backgroundColor: terminalBg }]}>
-        <GhosttyTerminal
-          ref={termRef}
-          style={styles.term}
-          fontSize={terminalFontSize}
-          theme={{
-            background: terminalBg,
-            foreground: theme.fg,
-            cursorColor: theme.accent,
-          }}
-          onInput={(e) => socketRef.current?.write(e.nativeEvent.text)}
-          onResize={(e) =>
-            socketRef.current?.resize(e.nativeEvent.cols, e.nativeEvent.rows)
-          }
-        />
+        <GestureDetector gesture={panGesture}>
+          <GhosttyTerminal
+            ref={termRef}
+            style={styles.term}
+            fontSize={terminalFontSize}
+            theme={{
+              background: terminalBg,
+              foreground: theme.fg,
+              cursorColor: theme.accent,
+            }}
+            onInput={(e) => socketRef.current?.write(e.nativeEvent.text)}
+            onResize={(e) =>
+              socketRef.current?.resize(e.nativeEvent.cols, e.nativeEvent.rows)
+            }
+          />
+        </GestureDetector>
         {status !== "connected" ? (
           <View style={styles.overlay}>
             <Text style={styles.status}>

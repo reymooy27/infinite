@@ -7,17 +7,23 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const dirs = ["server/lib", "server/routes", "src"];
+const dirs = ["server/lib", "server/routes", "src", "apps/mobile/src"];
 const filter = process.argv.slice(2).filter((a) => !a.startsWith("-"))[0] ?? "";
 
 function collect(dir) {
   const abs = path.join(root, dir);
   if (!fs.existsSync(abs)) return [];
-  return fs
-    .readdirSync(abs, { withFileTypes: true })
-    .filter((e) => e.isFile() && /\.check\.(ts|mjs)$/.test(e.name))
-    .map((e) => path.join(dir, e.name))
-    .sort();
+  const out = [];
+  for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
+    const rel = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === "node_modules") continue;
+      out.push(...collect(rel));
+    } else if (/\.check\.(ts|mjs)$/.test(entry.name)) {
+      out.push(rel);
+    }
+  }
+  return out.sort();
 }
 
 const files = dirs.flatMap(collect).filter((f) => f.includes(filter));
