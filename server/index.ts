@@ -61,6 +61,7 @@ import tasksRouter from "./routes/tasks.js";
 import harnessRouter from "./routes/harness.js";
 import { HARNESS_IDS, HARNESS_REGISTRY } from "./lib/harness-registry.js";
 import threadsRouter from "./routes/threads.js";
+import runsRouter from "./routes/runs.js";
 import prefsRouter from "./routes/prefs.js";
 import { handleVoiceSocket } from "./lib/voice-stream.js";
 import { shutdownWhisperServer } from "./lib/whisper.js";
@@ -164,6 +165,7 @@ app.get("/api/harnesses", (_req, res) => {
   });
 });
 app.use("/api/prefs", prefsRouter);
+app.use("/api", runsRouter);
 app.use("/api", threadsRouter);
 
 // ---------------- Docker Manager API ----------------

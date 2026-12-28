@@ -14,11 +14,13 @@ import {
   GitBranch,
   FileCode2,
   Sparkles,
+  ListChecks,
   Bell,
 } from "lucide-react";
 import { SSHPane } from "@/apps/registry";
 import AgentChat from "@/apps/AgentChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
+import ChecksPanel from "@/components/ChecksPanel";
 import FileExplorer from "@/components/FileExplorer";
 import NotificationCenterPanel from "@/components/NotificationCenterPanel";
 import { unreadNotificationCount } from "@/lib/notifications";
@@ -63,6 +65,7 @@ const WORKSPACE_PANELS = [
   { id: "agent", label: "Agent", icon: Sparkles },
   { id: "terminal", label: "Terminal", icon: Terminal },
   { id: "git", label: "Git", icon: GitBranch },
+  { id: "checks", label: "Checks", icon: ListChecks },
   { id: "code", label: "Code", icon: FileCode2 },
   { id: "inbox", label: "Inbox", icon: Bell },
 ] as const;
@@ -104,6 +107,10 @@ export default function FocusModeLayout({
   const activeProjectDirectory = useProjectStore((s) => {
     const project = s.projects.find((entry) => entry.id === s.activeProjectId);
     return project?.directory?.trim() ?? "";
+  });
+  const activeProjectName = useProjectStore((s) => {
+    const project = s.projects.find((entry) => entry.id === s.activeProjectId);
+    return project?.name;
   });
   // When a task is active, workspace panels (agent, git, files) operate on the
   // task worktree; the project root stays the fallback.
@@ -851,6 +858,24 @@ export default function FocusModeLayout({
                   }, 50);
                 }}
                 onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "checks" && (
+              <ChecksPanel
+                key={`checks:${activeScopeId}:${activeProjectConnectionId ?? "local"}`}
+                open
+                projectId={activeScopeId}
+                projectName={activeTask?.name ?? activeProjectName}
+                onClose={() => setWorkspacePanel("agent")}
+                onFixErrors={(prompt) => {
+                  setWorkspacePanel("agent");
+                  window.dispatchEvent(
+                    new CustomEvent("infinite-agent-prompt", {
+                      detail: { text: prompt, scopeId: activeScopeId, send: true },
+                    }),
+                  );
+                }}
               />
             )}
 
