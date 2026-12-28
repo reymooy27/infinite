@@ -17,6 +17,8 @@ import { useActivityStore, anyTerminalBusy } from "@/stores/useActivityStore";
 import { useDockerStore } from "@/stores/useDockerStore";
 import { useSysMonStore } from "@/stores/useSysMonStore";
 import { useSSHStore } from "@/stores/useSSHStore";
+import { getPref, setPref } from "@/lib/prefs";
+import { orderProjectsForSidebar, pickProjectSessions } from "@/lib/sidebarProjects";
 import type { Project } from "@/types";
 
 interface ProjectSwitcherProps {
@@ -32,6 +34,9 @@ const SIDEBAR_SECTIONS = [
 ] as const;
 
 const OC_POLL_MS = 5000;
+const SIDEBAR_MODE_KEY = "sidebar-mode";
+
+type SidebarMode = "sessions" | "projects";
 
 interface SessionEntry {
   project: Project;
@@ -153,6 +158,12 @@ export default function ProjectSwitcher({
   const [ocBusy, setOcBusy] = useState<Record<string, Record<string, boolean>>>({});
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(20);
+  const [focusedIdx, setFocusedIdx] = useState(0);
+  const [mode, setMode] = useState<SidebarMode>(() =>
+    getPref<unknown>(SIDEBAR_MODE_KEY, "sessions") === "projects"
+      ? "projects"
+      : "sessions",
+  );
   const [now, setNow] = useState(() => Date.now());
   const busySince = useSyncExternalStore(
     subscribeBusySince,
@@ -275,7 +286,7 @@ export default function ProjectSwitcher({
     if (!isOpen || projects.length === 0) return;
 
     const controller = new AbortController();
-    const threadLimit = searchActive ? 200 : visibleCount;
+    const threadLimit = searchActive || mode === "projects" ? 200 : visibleCount;
     const fetchJson = async (path: string) => {
       const res = await fetch(`${API_BASE}${path}`, {
         signal: controller.signal,
@@ -342,7 +353,7 @@ export default function ProjectSwitcher({
       controller.abort();
       window.clearInterval(intervalId);
     };
-  }, [isOpen, projects, visibleCount, searchActive]);
+  }, [isOpen, projects, visibleCount, searchActive, mode]);
 
   useEffect(() => {
     if (!isOpen || projects.length === 0) return;
@@ -377,6 +388,17 @@ export default function ProjectSwitcher({
     return conn ? conn.name : `Connection #${connectionId}`;
   };
 
+  const isActiveEntry = (entry: SessionEntry) =>
+    !!activeSession &&
+    activeSession.projectId === entry.project.id &&
+    (activeSession.sessionId === entry.thread.id ||
+      (HARNESS_PROTOCOLS[entry.thread.harnessId] === "proxy" &&
+        entry.thread.providerSessionId === activeSession.sessionId));
+  const threadBusy = (projectId: string, thread: AgentThread) =>
+    thread.status === "running" ||
+    (HARNESS_PROTOCOLS[thread.harnessId] === "proxy" &&
+      !!thread.providerSessionId &&
+      !!ocBusy[projectId]?.[thread.providerSessionId]);
   const sessionEntries: SessionEntry[] = [];
   for (const project of projects) {
     const threads = threadsByProject[project.id];
@@ -389,18 +411,6 @@ export default function ProjectSwitcher({
       });
     }
   }
-  const activeTaskId = useProjectStore((s) => s.activeTaskId);
-  const isActiveEntry = (entry: SessionEntry) =>
-    !!activeSession &&
-    activeSession.projectId === entry.project.id &&
-    (activeSession.sessionId === entry.thread.id ||
-      (HARNESS_PROTOCOLS[entry.thread.harnessId] === "proxy" &&
-        entry.thread.providerSessionId === activeSession.sessionId));
-  const threadBusy = (projectId: string, thread: AgentThread) =>
-    thread.status === "running" ||
-    (HARNESS_PROTOCOLS[thread.harnessId] === "proxy" &&
-      !!thread.providerSessionId &&
-      !!ocBusy[projectId]?.[thread.providerSessionId]);
   sessionEntries.sort((a, b) => {
     const aActive = isActiveEntry(a);
     const bActive = isActiveEntry(b);
@@ -426,6 +436,33 @@ export default function ProjectSwitcher({
     : filteredEntries.slice(0, visibleCount);
   const hasMore = !normalizedSearch && filteredEntries.length >= visibleCount;
 
+  const orderedProjects = orderProjectsForSidebar(projects, activeProjectId);
+  const projectGroups = orderedProjects.map((project) => {
+    const threads = threadsByProject[project.id];
+    const shownThreads = pickProjectSessions(threads, (thread) =>
+      threadBusy(project.id, thread),
+    );
+    return { project, threads, shownThreads };
+  });
+  const filteredProjectGroups = normalizedSearch
+    ? projectGroups.flatMap((group) => {
+        const { project } = group;
+        const projectText =
+          `${project.name} ${project.directory ?? ""} ${machineName(project.connectionId)}`.toLowerCase();
+        if (projectText.includes(normalizedSearch)) return [group];
+        const matched = (group.threads ?? [])
+          .filter((thread) =>
+            `${thread.title ?? ""} ${HARNESS_LABELS[thread.harnessId]}`
+              .toLowerCase()
+              .includes(normalizedSearch),
+          )
+          .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+        return matched.length > 0 ? [{ ...group, shownThreads: matched }] : [];
+      })
+    : projectGroups;
+  const navCount =
+    mode === "sessions" ? filteredEntries.length : filteredProjectGroups.length;
+
   const handleOpenSession = useCallback(
     async (entry: SessionEntry) => {
       if (switching) return;
@@ -447,6 +484,24 @@ export default function ProjectSwitcher({
     [onOpenChange, switching],
   );
 
+  const handleOpenProject = useCallback(
+    async (project: Project) => {
+      if (switching) return;
+      if (project.id === useProjectStore.getState().activeProjectId) {
+        onOpenChange(false);
+        return;
+      }
+      setSwitching(project.id);
+      try {
+        await useProjectStore.getState().switchProject(project.id);
+      } finally {
+        setSwitching(null);
+        onOpenChange(false);
+      }
+    },
+    [onOpenChange, switching],
+  );
+
   const handleOpenSection = useCallback(
     (section: string) => {
       onOpenChange(false);
@@ -455,7 +510,11 @@ export default function ProjectSwitcher({
     [onOpenChange, onOpenSection],
   );
 
-  const [focusedIdx, setFocusedIdx] = useState(0);
+  const changeMode = useCallback((next: SidebarMode) => {
+    setMode(next);
+    setPref(SIDEBAR_MODE_KEY, next);
+    setFocusedIdx(0);
+  }, []);
 
   useEffect(() => {
     setFocusedIdx(0);
@@ -463,8 +522,11 @@ export default function ProjectSwitcher({
 
   const handleDropdownKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      const items = visibleEntries;
-      const totalItems = items.length + SIDEBAR_SECTIONS.length + 1;
+      const sessionItems = visibleEntries;
+      const projectItems = filteredProjectGroups;
+      const rowCount =
+        mode === "sessions" ? sessionItems.length : projectItems.length;
+      const totalItems = rowCount + SIDEBAR_SECTIONS.length + 1;
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setFocusedIdx((prev) => Math.min(prev + 1, totalItems - 1));
@@ -473,10 +535,11 @@ export default function ProjectSwitcher({
         setFocusedIdx((prev) => Math.max(prev - 1, 0));
       } else if (e.key === "Enter") {
         e.preventDefault();
-        const sectionIdx = items.length;
-        const usageIdx = items.length + SIDEBAR_SECTIONS.length;
-        if (focusedIdx < items.length) {
-          handleOpenSession(items[focusedIdx]);
+        const sectionIdx = rowCount;
+        const usageIdx = rowCount + SIDEBAR_SECTIONS.length;
+        if (focusedIdx < rowCount) {
+          if (mode === "sessions") handleOpenSession(sessionItems[focusedIdx]);
+          else handleOpenProject(projectItems[focusedIdx].project);
         } else if (focusedIdx < usageIdx) {
           handleOpenSection(SIDEBAR_SECTIONS[focusedIdx - sectionIdx].id);
         } else {
@@ -484,7 +547,15 @@ export default function ProjectSwitcher({
         }
       }
     },
-    [focusedIdx, handleOpenSession, handleOpenSection, visibleEntries],
+    [
+      focusedIdx,
+      handleOpenProject,
+      handleOpenSession,
+      handleOpenSection,
+      filteredProjectGroups,
+      mode,
+      visibleEntries,
+    ],
   );
 
   const handleButtonClick = () => {
@@ -558,6 +629,103 @@ export default function ProjectSwitcher({
     );
   };
 
+  const renderProjectCard = (
+    group: (typeof filteredProjectGroups)[number],
+    index: number,
+  ) => {
+    const { project, threads, shownThreads } = group;
+    const loading = threads === undefined;
+    const selected = project.id === activeProjectId;
+    const projectBusy = Object.keys(ocBusy[project.id] ?? {}).length > 0;
+    const machine = machineName(project.connectionId);
+    return (
+      <div key={project.id} className="px-2 pb-1.5">
+        <div
+          role="option"
+          aria-selected={selected || focusedIdx === index}
+          onClick={() => void handleOpenProject(project)}
+          className={`rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+            selected
+              ? "border-blue-600 bg-blue-950/30"
+              : focusedIdx === index
+                ? "border-neutral-600 bg-neutral-800"
+                : "border-neutral-800 hover:bg-neutral-800"
+          } ${switching === project.id ? "opacity-50" : ""}`}
+        >
+          <div className="flex items-center gap-2">
+            <ProjectIcon
+              projectId={project.id}
+              name={project.name}
+              className={`h-6 w-6 shrink-0 rounded-md object-cover ${selected ? "ring-1 ring-blue-500" : ""}`}
+            />
+            <div className="min-w-0 flex-1">
+              <div
+                className={`truncate text-[12px] ${selected ? "font-medium text-neutral-100" : "text-neutral-100"}`}
+              >
+                {switching === project.id ? "Switching…" : project.name}
+              </div>
+              {project.directory && (
+                <div className="truncate font-mono text-[10px] text-neutral-500">
+                  {project.directory}
+                </div>
+              )}
+            </div>
+            {projectBusy && <Spinner />}
+            {selected && (
+              <span className="shrink-0 text-[10px] text-blue-400">active</span>
+            )}
+          </div>
+
+          {loading ? (
+            <div className="mt-1.5 ml-8 flex items-center gap-1.5 text-[11px] text-neutral-500">
+              <Spinner className="text-neutral-500" /> Sessions…
+            </div>
+          ) : shownThreads.length > 0 ? (
+            <div className="mt-1.5 ml-8 flex flex-col gap-1">
+              {shownThreads.map((thread) => {
+                const running = threadBusy(project.id, thread);
+                const busyKey =
+                  HARNESS_PROTOCOLS[thread.harnessId] === "proxy" &&
+                  thread.providerSessionId
+                    ? thread.providerSessionId
+                    : thread.id;
+                const since =
+                  busySince[busyKey] ??
+                  (running ? Date.parse(thread.updatedAt) : undefined);
+                return (
+                  <button
+                    key={thread.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleOpenSession({ project, thread, machine });
+                    }}
+                    className="flex w-full items-center gap-1.5 rounded px-1 py-0.5 text-left transition-colors hover:bg-neutral-800/60 cursor-pointer"
+                    title={thread.title}
+                  >
+                    {running ? (
+                      <Spinner />
+                    ) : (
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-neutral-700" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-[11px] text-neutral-300">
+                      {thread.title || "Untitled"}
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap text-[10px] text-neutral-600">
+                      {running
+                        ? formatElapsed(now - (since ?? now))
+                        : formatSessionTime(Date.parse(thread.updatedAt))}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className={embedded ? "relative" : ""}>
       <button
@@ -604,10 +772,29 @@ export default function ProjectSwitcher({
           onKeyDown={handleDropdownKeyDown}
           className="fixed top-0 left-0 bottom-0 z-[10002] w-72 max-w-[85vw] bg-neutral-900 border-r border-neutral-700 shadow-2xl flex flex-col outline-none animate-[fadeSlideIn_0.12s_ease-out]"
         >
-          <div className="flex items-center justify-between px-3 py-2.5 border-b border-neutral-800 shrink-0">
-            <h2 className="text-[13px] font-semibold text-neutral-200">
-              Sessions
-            </h2>
+          <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-neutral-800 shrink-0">
+            <div
+              role="tablist"
+              aria-label="Sidebar view"
+              className="flex items-center gap-0.5 rounded-md border border-neutral-800 bg-neutral-950 p-0.5"
+            >
+              {(["sessions", "projects"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === tab}
+                  onClick={() => changeMode(tab)}
+                  className={`rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                    mode === tab
+                      ? "bg-neutral-800 text-neutral-100"
+                      : "text-neutral-500 hover:text-neutral-300"
+                  }`}
+                >
+                  {tab === "sessions" ? "Sessions" : "Projects"}
+                </button>
+              ))}
+            </div>
             <div className="flex items-center gap-2">
               {terminalBusy && (
                 <span className="flex items-center gap-1 text-[10px] text-amber-300">
@@ -656,7 +843,11 @@ export default function ProjectSwitcher({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search sessions…"
+                placeholder={
+                  mode === "projects"
+                    ? "Search projects…"
+                    : "Search sessions…"
+                }
                 className="w-full rounded-md border border-neutral-700 bg-neutral-950 py-1.5 pl-7 pr-7 text-[12px] text-neutral-100 placeholder-neutral-500 outline-none focus:border-blue-500"
               />
               {search && (
@@ -673,7 +864,23 @@ export default function ProjectSwitcher({
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto py-1">
-            {visibleEntries.length === 0 ? (
+            {mode === "projects" ? (
+              projects.length === 0 ? (
+                <div className="flex items-center justify-center gap-1.5 px-3 py-3 text-[12px] text-neutral-500">
+                  No projects yet
+                </div>
+              ) : filteredProjectGroups.length === 0 ? (
+                <div className="flex items-center justify-center gap-1.5 px-3 py-3 text-[12px] text-neutral-500">
+                  {normalizedSearch
+                    ? "No matching projects"
+                    : "No projects yet"}
+                </div>
+              ) : (
+                filteredProjectGroups.map((group, index) =>
+                  renderProjectCard(group, index),
+                )
+              )
+            ) : visibleEntries.length === 0 ? (
               <div className="flex items-center justify-center gap-1.5 px-3 py-3 text-[12px] text-neutral-500">
                 {projects.length === 0 ? (
                   "No projects yet"
@@ -711,7 +918,7 @@ export default function ProjectSwitcher({
 
           <div className="shrink-0 border-t border-neutral-800">
             {SIDEBAR_SECTIONS.map((section, sectionIndex) => {
-              const index = filteredEntries.length + sectionIndex;
+              const index = navCount + sectionIndex;
               return (
                 <button
                   key={section.id}
@@ -799,11 +1006,11 @@ export default function ProjectSwitcher({
               type="button"
               role="option"
               aria-selected={
-                focusedIdx === filteredEntries.length + SIDEBAR_SECTIONS.length
+                focusedIdx === navCount + SIDEBAR_SECTIONS.length
               }
               onClick={() => handleOpenSection("usage")}
               className={itemClassName(
-                filteredEntries.length + SIDEBAR_SECTIONS.length,
+                navCount + SIDEBAR_SECTIONS.length,
                 "block w-full border-t border-neutral-800 bg-neutral-950/70 px-3 py-2 text-left transition-colors cursor-pointer hover:bg-neutral-900",
               )}
             >
