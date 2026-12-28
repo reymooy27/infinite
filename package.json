@@ -11,7 +11,7 @@
     "start:server": "npm run build:server && node .server-build/index.js",
     "lint": "eslint .",
     "test": "node scripts/run-checks.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p server/tsconfig.build.json --noEmit && tsc -p packages/shared/tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p server/tsconfig.build.json --noEmit && tsc -p server/tsconfig.checks.json --noEmit && tsc -p packages/shared/tsconfig.json --noEmit",
     "setup:opencode": "node scripts/install-opencode-hostd.mjs",
     "setup:whisper": "node scripts/setup-whisper.mjs",
     "db:migrate": "prisma migrate dev --schema server/prisma/schema.prisma",

@@ -10,5 +10,8 @@
     "allowImportingTsExtensions": false
   },
   "include": ["**/*.ts", "**/*.cjs"],
-  "exclude": ["node_modules", "dist"]
+  // *.check.ts are test scripts (run by scripts/run-checks.mjs) and may import
+  // packages/shared sources outside this rootDir, so they are not emitted.
+  // They are typechecked by server/tsconfig.checks.json instead.
+  "exclude": ["node_modules", "dist", "**/*.check.ts"]
 }
