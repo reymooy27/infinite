@@ -22,8 +22,29 @@ import {
   X,
 } from "lucide-react";
 import CodeEditor from "./CodeEditor";
+import ContentSearchResults, {
+  type ContentSearchFile,
+  type ContentSearchMatch,
+} from "./ContentSearchResults";
 import DiffViewer from "./DiffViewer";
 import { useDiagnosticsStore } from "@/stores/useDiagnosticsStore";
+import {
+  dispatchAgentPrompt,
+  formatCodeSelectionPrompt,
+  formatSearchMatchPrompt,
+} from "@/lib/agent-context";
+import QuickOpenPalette from "./QuickOpenPalette";
+import {
+  closeEditorTab,
+  createLoadingTab,
+  isTabDirty,
+  nextTabPath,
+  normalizeEditorTabs,
+  openEditorTab,
+  removeEditorTabsUnder,
+  updateEditorTab,
+  type EditorTab,
+} from "@/lib/editorTabs";
 
 // --- Types ---
 
@@ -83,6 +104,8 @@ interface FileExplorerProps {
   onClose: () => void;
   /** When true, omits the aside positioning/background — for use inside an external wrapper. */
   embedded?: boolean;
+  /** Routes formatted agent context into the active chat panel. */
+  onAskAgent?: (detail: { text: string; send?: boolean }) => void;
 }
 
 // --- Helpers ---
@@ -338,6 +361,7 @@ export default function FileExplorer({
   onInitialPositionConsumed,
   onClose,
   embedded = false,
+  onAskAgent,
 }: FileExplorerProps) {
   // Tree state
   const [dirCache, setDirCache] = useState<Record<string, DirState>>(() => {
@@ -354,25 +378,67 @@ export default function FileExplorer({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<FileEntry[] | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [searchMode, setSearchMode] = useState<"files" | "content">("files");
+  const [contentQuery, setContentQuery] = useState("");
+  const [contentRegex, setContentRegex] = useState(false);
+  const [contentCaseSensitive, setContentCaseSensitive] = useState(false);
+  const [contentFiles, setContentFiles] = useState<ContentSearchFile[] | null>(
+    null,
+  );
+  const [contentTotalMatches, setContentTotalMatches] = useState(0);
+  const [contentTruncated, setContentTruncated] = useState(false);
+  const [contentLoading, setContentLoading] = useState(false);
+  const [contentError, setContentError] = useState("");
+  const [revealTarget, setRevealTarget] = useState<{
+    line: number;
+    column: number;
+    nonce: number;
+  } | null>(null);
   const [treeCollapsed, setTreeCollapsed] = useState(() => {
     if (typeof window === "undefined" || window.innerWidth >= 768) return false;
     const s = projectId ? loadState(projectId) : null;
-    return Boolean(s?.openFile);
+    return Boolean(s?.openFile || s?.tabs?.length);
   });
   const filterTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  // Editor state
-  const [openFile, setOpenFile] = useState<FileContent | null>(() => {
+  // Editor tabs state. `activePath` selects which tab is displayed; each tab
+  // carries its own saved content + in-progress edit buffer.
+  const [tabs, setTabs] = useState<EditorTab[]>(() => {
+    if (!projectId) return [];
+    const s = loadState(projectId);
+    const saved = normalizeEditorTabs(s?.tabs);
+    if (saved.length > 0) return saved;
+    if (s?.openFile?.path) {
+      return [
+        {
+          path: s.openFile.path,
+          content: typeof s.openFile.content === "string" ? s.openFile.content : "",
+          loading: Boolean(s.openFile.loading),
+          error: typeof s.openFile.error === "string" ? s.openFile.error : "",
+          editContent: typeof s.editContent === "string" ? s.editContent : null,
+        },
+      ];
+    }
+    return [];
+  });
+  const [activePath, setActivePath] = useState<string | null>(() => {
     if (!projectId) return null;
     const s = loadState(projectId);
-    return s?.openFile ?? null;
+    const savedTabs = normalizeEditorTabs(s?.tabs);
+    if (savedTabs.length > 0) {
+      return typeof s?.activePath === "string" &&
+        savedTabs.some((tab) => tab.path === s.activePath)
+        ? s.activePath
+        : (savedTabs[0]?.path ?? null);
+    }
+    return typeof s?.openFile?.path === "string" ? s.openFile.path : null;
   });
-  const [editContent, setEditContent] = useState<string | null>(() => {
-    if (!projectId) return null;
-    const s = loadState(projectId);
-    return s?.editContent ?? null;
-  });
+  const [quickOpenOpen, setQuickOpenOpen] = useState(false);
+  const tabsRef = useRef<EditorTab[]>(tabs);
+  tabsRef.current = tabs;
+  const openFile = tabs.find((tab) => tab.path === activePath) ?? null;
+  const editContent = openFile?.editContent ?? null;
   const [saving, setSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [diffMode, setDiffMode] = useState(false);
@@ -473,23 +539,55 @@ export default function FileExplorer({
   );
 
   const fetchFile = useCallback(
-    async (path: string, reveal?: { line: number; column?: number } | null) => {
+    async (
+      path: string,
+      opts?: {
+        reload?: boolean;
+        reveal?: { line: number; column?: number } | null;
+      },
+    ) => {
       if (!projectId) return;
+      const existing = tabsRef.current.find((tab) => tab.path === path);
+      const shouldLoad =
+        Boolean(opts?.reload) ||
+        !existing ||
+        existing.loading ||
+        Boolean(existing.error);
+
+      if (!existing) {
+        setTabs((prev) => openEditorTab(prev, path));
+      } else if (shouldLoad) {
+        setTabs((prev) =>
+          updateEditorTab(prev, path, { loading: true, error: "" }),
+        );
+      }
+      setActivePath(path);
       setRevealTarget(
-        reveal
+        opts?.reveal
           ? {
-              line: reveal.line,
-              column: reveal.column ?? 1,
+              line: opts.reveal.line,
+              column: opts.reveal.column ?? 1,
               nonce: Date.now(),
             }
           : null,
       );
-      setOpenFile({ path, content: "", loading: true, error: "" });
-      setEditContent(null);
+      setSaveFeedback(null);
       setDiffMode(false);
       setHeadContent(null);
       setStartEditing(false);
+      setRevealTarget(
+        opts?.reveal
+          ? {
+              line: opts.reveal.line,
+              column: opts.reveal.column ?? 1,
+              nonce: Date.now(),
+            }
+          : null,
+      );
+      setSaveFeedback(null);
       setRecentFiles((prev) => [path, ...prev.filter((p) => p !== path)].slice(0, 6));
+
+      if (!shouldLoad) return;
 
       try {
         const params = new URLSearchParams({ path });
@@ -502,28 +600,49 @@ export default function FileExplorer({
         if (!res.ok)
           throw new Error(body.error || "Failed to read file");
 
-        setOpenFile({
-          path,
-          content: body.content,
-          loading: false,
-          error: "",
-        });
-        setEditContent(body.content);
+        setTabs((prev) =>
+          updateEditorTab(prev, path, {
+            content: body.content,
+            loading: false,
+            error: "",
+            editContent: body.content,
+          }),
+        );
       } catch (err) {
-        setOpenFile({
-          path,
-          content: "",
-          loading: false,
-          error:
-            err instanceof Error ? err.message : "Failed to read file",
-        });
+        setTabs((prev) =>
+          updateEditorTab(prev, path, {
+            content: "",
+            loading: false,
+            error: err instanceof Error ? err.message : "Failed to read file",
+            editContent: null,
+          }),
+        );
       }
     },
     [projectId, connectionId],
   );
 
+  const activateTab = useCallback(
+    (path: string) => {
+      if (!path) return;
+      const tab = tabsRef.current.find((entry) => entry.path === path);
+      if (tab?.error) {
+        void fetchFile(path, { reload: true });
+        return;
+      }
+      setActivePath(path);
+      setDiffMode(false);
+      setHeadContent(null);
+      setStartEditing(false);
+      setSaveFeedback(null);
+    },
+    [fetchFile],
+  );
+
   const saveFile = useCallback(async () => {
     if (!projectId || !openFile || editContent === null) return;
+    const path = openFile.path;
+    const content = editContent;
     setSaving(true);
     setSaveFeedback(null);
 
@@ -537,21 +656,19 @@ export default function FileExplorer({
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            path: openFile.path,
-            content: editContent,
-          }),
+          body: JSON.stringify({ path, content }),
         },
       );
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || "Failed to save");
 
-      setOpenFile({
-        ...openFile,
-        content: editContent,
-        loading: false,
-        error: "",
-      });
+      setTabs((prev) =>
+        updateEditorTab(prev, path, {
+          content,
+          loading: false,
+          error: "",
+        }),
+      );
       setSaveFeedback("Saved");
       void loadDiagnostics(projectId, { connectionId, refresh: true });
     } catch (err) {
@@ -563,21 +680,29 @@ export default function FileExplorer({
     }
   }, [projectId, connectionId, openFile, editContent, loadDiagnostics]);
 
+  const closeTab = useCallback((path: string) => {
+    const tab = tabsRef.current.find((entry) => entry.path === path);
+    if (!tab) return false;
+    if (isTabDirty(tab) && !window.confirm(`Discard unsaved changes to ${tab.path}?`)) {
+      return false;
+    }
+    const next = closeEditorTab(tabsRef.current, activePath, path);
+    tabsRef.current = next.tabs;
+    setTabs(next.tabs);
+    setSaveFeedback(null);
+    if (activePath === path) {
+      setActivePath(next.activePath);
+      setDiffMode(false);
+      setHeadContent(null);
+      setStartEditing(false);
+      if (!next.activePath) setTreeCollapsed(false);
+    }
+    return true;
+  }, [activePath]);
+
   const closeFile = useCallback(() => {
-    if (
-      openFile &&
-      editContent !== null &&
-      editContent !== openFile.content &&
-      !window.confirm("Discard unsaved changes?")
-    )
-      return;
-    setOpenFile(null);
-    setEditContent(null);
-    setDiffMode(false);
-    setHeadContent(null);
-    setRevealTarget(null);
-    setTreeCollapsed(false);
-  }, [openFile, editContent]);
+    if (activePath) closeTab(activePath);
+  }, [activePath, closeTab]);
 
   const fetchHeadContent = useCallback(async () => {
     if (!projectId || !openFile) return;
@@ -663,9 +788,20 @@ export default function FileExplorer({
         if (name === draft.path.split("/").pop()) return;
         const newPath = draft.parent ? `${draft.parent}/${name}` : name;
         await postFiles("rename", { path: draft.path, newPath });
-        if (openFile?.path === draft.path) {
-          setOpenFile(null);
-          setEditContent(null);
+        const removed = removeEditorTabsUnder(
+          tabsRef.current,
+          activePath,
+          draft.path,
+        );
+        if (removed.tabs !== tabsRef.current) {
+          tabsRef.current = removed.tabs;
+          setTabs(removed.tabs);
+          if (removed.activePath !== activePath) {
+            setActivePath(removed.activePath);
+            setDiffMode(false);
+            setHeadContent(null);
+            setStartEditing(false);
+          }
         }
         setSelectedPath(newPath);
         void fetchDir(draft.parent);
@@ -679,7 +815,7 @@ export default function FileExplorer({
     } catch (err) {
       failTree(err);
     }
-  }, [projectId, draft, postFiles, fetchDir, fetchFile, openFile, failTree]);
+  }, [projectId, draft, postFiles, fetchDir, fetchFile, activePath, failTree]);
 
   const deleteEntry = useCallback(
     async (entry: FileEntry) => {
@@ -697,9 +833,20 @@ export default function FileExplorer({
         const json = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(json.error || "Failed to delete");
 
-        if (openFile && (openFile.path === entry.path || openFile.path.startsWith(`${entry.path}/`))) {
-          setOpenFile(null);
-          setEditContent(null);
+        const removed = removeEditorTabsUnder(
+          tabsRef.current,
+          activePath,
+          entry.path,
+        );
+        if (removed.tabs !== tabsRef.current) {
+          tabsRef.current = removed.tabs;
+          setTabs(removed.tabs);
+          if (removed.activePath !== activePath) {
+            setActivePath(removed.activePath);
+            setDiffMode(false);
+            setHeadContent(null);
+            setStartEditing(false);
+          }
         }
         setSelectedPath(null);
         void fetchDir(parentOf(entry.path));
@@ -708,7 +855,7 @@ export default function FileExplorer({
         failTree(err);
       }
     },
-    [projectId, connectionId, fetchDir, openFile, failTree],
+    [projectId, connectionId, fetchDir, activePath, failTree],
   );
 
   const openContextMenu = useCallback((e: React.MouseEvent, entry: FileEntry | null) => {
@@ -743,31 +890,29 @@ export default function FileExplorer({
   useEffect(() => {
     if (!projectId || !open) return;
     saveState(projectId, {
-      openFile,
-      editContent,
+      tabs,
+      activePath,
       expandedFolders: Array.from(expandedFolders),
       dirCache,
     });
-  }, [open, openFile, editContent, expandedFolders, dirCache, projectId]);
+  }, [open, tabs, activePath, expandedFolders, dirCache, projectId]);
 
   // Hydrate once per project. The panel stays mounted across open/close so
-  // reopening keeps live state (open file, expanded folders, editor scroll).
+  // reopening keeps live state (tabs, expanded folders, editor scroll).
   useEffect(() => {
     if (!open || !projectId) return;
     if (hydratedProjectRef.current === projectId) return;
     hydratedProjectRef.current = projectId;
-    // Restore dari sessionStorage jika ada; jika tidak, reset
     const s = loadState(projectId);
     if (s) {
       setDirCache(s.dirCache ?? {});
       setExpandedFolders(new Set(s.expandedFolders ?? []));
-      if (s.openFile) {
-        setOpenFile(s.openFile);
-        setEditContent(s.editContent ?? s.openFile.content);
-        void fetchFile(s.openFile.path);
-      } else {
-        setOpenFile(null);
-        setEditContent(null);
+      const savedTabs = normalizeEditorTabs(s.tabs);
+      const hasLegacyOpen = Boolean(s.openFile?.path);
+      if (savedTabs.length === 0 && !hasLegacyOpen) {
+        tabsRef.current = [];
+        setTabs([]);
+        setActivePath(null);
         setDiffMode(false);
         setHeadContent(null);
         void fetchDir("");
@@ -775,10 +920,12 @@ export default function FileExplorer({
     } else {
       setDirCache({});
       setExpandedFolders(new Set());
-      setOpenFile(null);
-      setEditContent(null);
+      tabsRef.current = [];
+      setTabs([]);
+      setActivePath(null);
       setDiffMode(false);
       setHeadContent(null);
+      setQuickOpenOpen(false);
       void fetchDir("");
     }
   }, [open, projectId, fetchDir]);
@@ -786,7 +933,7 @@ export default function FileExplorer({
   // Auto-open initialPath
   useEffect(() => {
     if (!open || !projectId || !initialPath) return;
-    void fetchFile(initialPath);
+    void fetchFile(initialPath, { reload: true });
     setDiffMode(true);
   }, [open, projectId, initialPath, fetchFile]);
 
@@ -818,7 +965,7 @@ export default function FileExplorer({
 
   // Run recursive search on the server so matches in unfetched subfolders appear
   useEffect(() => {
-    if (!projectId || !searchQuery) {
+    if (!projectId || !searchQuery || searchMode !== "files") {
       setSearchResults(null);
       setSearchLoading(false);
       return;
@@ -840,7 +987,73 @@ export default function FileExplorer({
         if (!ctrl.signal.aborted) setSearchLoading(false);
       });
     return () => ctrl.abort();
-  }, [projectId, connectionId, searchQuery]);
+  }, [projectId, connectionId, searchQuery, searchMode]);
+
+  // Debounced ripgrep content search.
+  useEffect(() => {
+    if (searchMode !== "content") {
+      setContentLoading(false);
+      return;
+    }
+    const q = contentQuery.trim();
+    if (!projectId || q.length < 2) {
+      setContentFiles(null);
+      setContentTotalMatches(0);
+      setContentTruncated(false);
+      setContentError("");
+      setContentLoading(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      setContentLoading(true);
+      setContentError("");
+      const params = new URLSearchParams({
+        q,
+        regex: String(contentRegex),
+        caseSensitive: String(contentCaseSensitive),
+      });
+      if (connectionId) params.set("connectionId", String(connectionId));
+      fetch(`/api/projects/${projectId}/search/content?${params}`, {
+        signal: ctrl.signal,
+        cache: "no-store",
+      })
+        .then(async (res) => {
+          const body = await res.json();
+          if (!res.ok) throw new Error(body.error || "Search failed");
+          return body;
+        })
+        .then((body) => {
+          if (ctrl.signal.aborted) return;
+          setContentFiles(body.files ?? []);
+          setContentTotalMatches(body.totalMatches ?? 0);
+          setContentTruncated(Boolean(body.truncated));
+        })
+        .catch((err) => {
+          if (err?.name === "AbortError") return;
+          setContentFiles(null);
+          setContentTotalMatches(0);
+          setContentTruncated(false);
+          setContentError(
+            err instanceof Error ? err.message : "Content search failed",
+          );
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setContentLoading(false);
+        });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [
+    projectId,
+    connectionId,
+    searchMode,
+    contentQuery,
+    contentRegex,
+    contentCaseSensitive,
+  ]);
 
   // Auto-dismiss save feedback
   useEffect(() => {
@@ -940,6 +1153,61 @@ export default function FileExplorer({
     }
   };
 
+  const openContentMatch = (
+    file: ContentSearchFile,
+    match: ContentSearchMatch,
+  ) => {
+    setSelectedPath(file.path);
+    void fetchFile(file.path, {
+      reveal: { line: match.line, column: match.column },
+    });
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setTreeCollapsed(true);
+    }
+  };
+
+  const sendContextToAgent = useCallback(
+    (text: string) => {
+      if (onAskAgent) onAskAgent({ text, send: false });
+      else {
+        dispatchAgentPrompt({
+          text,
+          scopeId: projectId ?? undefined,
+          send: false,
+        });
+      }
+    },
+    [onAskAgent, projectId],
+  );
+
+  const handleEditorAskAgent = useCallback(
+    (selection: { text: string; startLine: number; endLine: number }) => {
+      if (!openFile) return;
+      sendContextToAgent(
+        formatCodeSelectionPrompt({
+          path: openFile.path,
+          text: selection.text,
+          startLine: selection.startLine,
+          endLine: selection.endLine,
+        }),
+      );
+    },
+    [openFile, sendContextToAgent],
+  );
+
+  const handleSearchMatchAskAgent = useCallback(
+    (file: ContentSearchFile, match: ContentSearchMatch) => {
+      sendContextToAgent(
+        formatSearchMatchPrompt({
+          path: file.path,
+          line: match.line,
+          text: match.text,
+        }),
+      );
+    },
+    [sendContextToAgent],
+  );
+
   // --- Derived state ---
 
   const rootEntries = dirCache[""]?.entries
@@ -958,10 +1226,7 @@ export default function FileExplorer({
   // subfolders); otherwise show the root tree as-is.
   const filteredFlat = searchQuery ? (searchResults ?? []) : null;
 
-  const isModified =
-    editContent !== null &&
-    openFile &&
-    editContent !== openFile.content;
+  const isModified = openFile ? isTabDirty(openFile) : false;
 
   // --- Keyboard shortcuts ---
 
@@ -969,6 +1234,37 @@ export default function FileExplorer({
     if (!open) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        setQuickOpenOpen((current) => !current);
+        return;
+      }
+
+      if (quickOpenOpen) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setQuickOpenOpen(false);
+        }
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key === "Tab") {
+        e.preventDefault();
+        const next = nextTabPath(
+          tabsRef.current,
+          activePath,
+          e.shiftKey ? -1 : 1,
+        );
+        if (next) activateTab(next);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        closeFile();
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isText =
         target?.isContentEditable ||
@@ -1006,7 +1302,20 @@ export default function FileExplorer({
     window.addEventListener("keydown", onKeyDown, true);
     return () =>
       window.removeEventListener("keydown", onKeyDown, true);
-  }, [open, saveFile, onClose, draft, selectedPath, dirCache, beginRename, deleteEntry]);
+  }, [
+    open,
+    saveFile,
+    onClose,
+    draft,
+    selectedPath,
+    dirCache,
+    beginRename,
+    deleteEntry,
+    quickOpenOpen,
+    activePath,
+    activateTab,
+    closeFile,
+  ]);
 
   // Expose fetchFile for git panel integration
   useEffect(() => {
@@ -1091,28 +1400,105 @@ export default function FileExplorer({
         </div>
 
         {/* Tree search */}
-        <div className="border-b border-neutral-800 px-2 py-1.5">
+        <div className="space-y-1 border-b border-neutral-800 px-2 py-1.5">
+          <div className="flex rounded-md border border-neutral-800 bg-neutral-900/60 p-0.5 text-[10px]">
+            <button
+              type="button"
+              onClick={() => setSearchMode("files")}
+              className={`flex-1 rounded px-1.5 py-0.5 transition-colors ${
+                searchMode === "files"
+                  ? "bg-neutral-800 text-white"
+                  : "text-neutral-500 hover:text-neutral-200"
+              }`}
+            >
+              Files
+            </button>
+            <button
+              type="button"
+              onClick={() => setSearchMode("content")}
+              className={`flex-1 rounded px-1.5 py-0.5 transition-colors ${
+                searchMode === "content"
+                  ? "bg-neutral-800 text-white"
+                  : "text-neutral-500 hover:text-neutral-200"
+              }`}
+            >
+              Content
+            </button>
+          </div>
           <div className="flex items-center gap-1.5 rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1">
             <Search
               size={11}
               className="shrink-0 text-neutral-500"
             />
-            <input
-              ref={searchRef}
-              value={filterText}
-              onChange={(e) => setFilterText(e.target.value)}
-              placeholder="Filter files..."
-              className="min-w-0 flex-1 bg-transparent text-[11px] text-neutral-100 outline-none placeholder:text-neutral-600"
-            />
-            {filterText && (
+            {searchMode === "files" ? (
+              <input
+                ref={searchRef}
+                value={filterText}
+                onChange={(e) => setFilterText(e.target.value)}
+                placeholder="Filter files..."
+                className="min-w-0 flex-1 bg-transparent text-[11px] text-neutral-100 outline-none placeholder:text-neutral-600"
+              />
+            ) : (
+              <input
+                value={contentQuery}
+                onChange={(e) => setContentQuery(e.target.value)}
+                placeholder="Search in files..."
+                className="min-w-0 flex-1 bg-transparent text-[11px] text-neutral-100 outline-none placeholder:text-neutral-600"
+              />
+            )}
+            {(searchMode === "files" ? filterText : contentQuery) && (
               <button
-                onClick={() => setFilterText("")}
+                onClick={() =>
+                  searchMode === "files"
+                    ? setFilterText("")
+                    : setContentQuery("")
+                }
                 className="shrink-0 text-neutral-500 hover:text-white cursor-pointer"
+                title="Clear search"
               >
                 <X size={10} />
               </button>
             )}
           </div>
+          {searchMode === "content" && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setContentCaseSensitive((v) => !v)}
+                aria-pressed={contentCaseSensitive}
+                title="Case sensitive"
+                className={`rounded border px-1.5 py-0.5 text-[9px] font-medium transition-colors ${
+                  contentCaseSensitive
+                    ? "border-sky-500/50 bg-sky-500/15 text-sky-300"
+                    : "border-neutral-800 text-neutral-500 hover:text-neutral-200"
+                }`}
+              >
+                Aa
+              </button>
+              <button
+                type="button"
+                onClick={() => setContentRegex((v) => !v)}
+                aria-pressed={contentRegex}
+                title="Regular expression"
+                className={`rounded border px-1.5 py-0.5 font-mono text-[9px] transition-colors ${
+                  contentRegex
+                    ? "border-sky-500/50 bg-sky-500/15 text-sky-300"
+                    : "border-neutral-800 text-neutral-500 hover:text-neutral-200"
+                }`}
+              >
+                .*
+              </button>
+              {contentQuery.trim().length >= 2 && (
+                <span className="ml-auto text-[9px] text-neutral-600">
+                  {contentLoading
+                    ? "searching…"
+                    : contentFiles
+                      ? `${contentTotalMatches} matches`
+                      : ""}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Tree content */}
@@ -1142,7 +1528,18 @@ export default function FileExplorer({
             </div>
           )}
 
-          {filteredFlat ? (
+          {searchMode === "content" ? (
+            <ContentSearchResults
+              query={contentQuery}
+              files={contentFiles}
+              totalMatches={contentTotalMatches}
+              truncated={contentTruncated}
+              loading={contentLoading}
+              error={contentError}
+              onOpen={openContentMatch}
+              onAskAgent={handleSearchMatchAskAgent}
+            />
+          ) : filteredFlat ? (
             searchLoading && filteredFlat.length === 0 ? (
               <div className="flex items-center justify-center py-6 text-neutral-500">
                 <LoaderCircle size={14} className="animate-spin mr-2" />
@@ -1213,7 +1610,8 @@ export default function FileExplorer({
             </>
           )}
 
-          {filteredFlat === null &&
+          {searchMode === "files" &&
+            filteredFlat === null &&
             rootEntries.length === 0 &&
             !dirCache[""]?.loading &&
             !dirCache[""]?.error && (
@@ -1262,6 +1660,15 @@ export default function FileExplorer({
               </span>
             )}
           </div>
+
+          <button
+            onClick={() => setQuickOpenOpen(true)}
+            title="Quick open file (Ctrl/Cmd+P)"
+            aria-label="Quick open file"
+            className="rounded p-1.5 text-neutral-500 transition-colors hover:bg-neutral-800 hover:text-white cursor-pointer shrink-0"
+          >
+            <Search size={14} />
+          </button>
 
           {openFile && editContent !== null && (
             <button
@@ -1332,27 +1739,54 @@ export default function FileExplorer({
           )}
         </div>
 
-        {/* Recent-files quick switch — mobile only. One tap to jump between
-            recently opened files without reopening the tree. */}
-        {recentFiles.length > 1 && (
-          <div className="flex gap-1 overflow-x-auto border-b border-neutral-800 px-2 py-1.5 md:hidden">
-            {recentFiles.map((p) => {
-              const isActive = p === openFile?.path;
-              const Icon = getFileIcon(p);
+        {/* Open editor tabs */}
+        {tabs.length > 0 && (
+          <div className="flex items-center gap-1 overflow-x-auto border-b border-neutral-800 bg-neutral-950 px-1.5 py-1">
+            {tabs.map((tab) => {
+              const active = tab.path === activePath;
+              const dirty = isTabDirty(tab);
+              const Icon = getFileIcon(tab.path);
               return (
-                <button
-                  key={p}
-                  onClick={() => void fetchFile(p)}
-                  title={p}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] transition-colors ${
-                    isActive
-                      ? "bg-neutral-800 text-white"
-                      : "text-neutral-400 hover:bg-neutral-800/70 hover:text-white"
+                <div
+                  key={tab.path}
+                  className={`group flex max-w-[13rem] shrink-0 items-center gap-1 rounded-md border px-1.5 py-1 text-[11px] transition-colors ${
+                    active
+                      ? "border-neutral-700 bg-neutral-800 text-white"
+                      : "border-transparent text-neutral-400 hover:bg-neutral-800/60 hover:text-white"
                   }`}
                 >
-                  <Icon size={12} className="shrink-0 text-neutral-500" />
-                  <span className="max-w-[8rem] truncate">{p.split("/").pop()}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => activateTab(tab.path)}
+                    title={tab.path}
+                    aria-pressed={active}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                  >
+                    <Icon size={11} className="shrink-0 text-neutral-500" />
+                    <span className="min-w-0 truncate">
+                      {tab.path.split("/").pop()}
+                    </span>
+                    {dirty && (
+                      <span
+                        title="Unsaved changes"
+                        aria-label="Unsaved changes"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+                      />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      closeTab(tab.path);
+                    }}
+                    title={`Close ${tab.path}`}
+                    aria-label={`Close ${tab.path}`}
+                    className="shrink-0 cursor-pointer rounded p-0.5 text-neutral-500 transition-colors hover:bg-neutral-700 hover:text-white"
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -1444,10 +1878,17 @@ export default function FileExplorer({
                   <CodeEditor
                     path={openFile.path}
                     value={editContent ?? openFile.content}
-                    onChange={(val) => setEditContent(val)}
+                    onChange={(val) =>
+                      setTabs((prev) =>
+                        updateEditorTab(prev, openFile.path, {
+                          editContent: val,
+                        }),
+                      )
+                    }
                     onSave={saveFile}
                     startEditing={startEditing}
                     diagnostics={openFileDiagnostics}
+                    onAskAgent={handleEditorAskAgent}
                     revealPosition={revealTarget}
                   />
                 </div>
@@ -1460,12 +1901,24 @@ export default function FileExplorer({
         {openFile && (
           <div className="border-t border-neutral-800 px-3 py-1.5 flex items-center gap-3 text-[9px] text-neutral-600 shrink-0">
             <span>⌘S save</span>
+            <span>⌘P quick open</span>
+            <span>⌘W close tab</span>
             <span>esc close</span>
             <span>F2 rename</span>
             <span>right-click menu</span>
           </div>
         )}
       </div>
+
+      <QuickOpenPalette
+        open={quickOpenOpen}
+        projectId={projectId}
+        connectionId={connectionId}
+        recentPaths={recentFiles}
+        openPaths={tabs.map((tab) => tab.path)}
+        onSelect={(path) => handleFileSelect(path)}
+        onClose={() => setQuickOpenOpen(false)}
+      />
 
       {menu &&
         createPortal(

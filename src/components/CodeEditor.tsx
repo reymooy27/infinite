@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
-import { Copy, Eye, Pencil, WrapText } from "lucide-react";
+import { Copy, Eye, Pencil, Sparkles, WrapText } from "lucide-react";
 import type { DiagnosticItem } from "@/lib/diagnostics";
 
 interface CodeEditorProps {
@@ -14,6 +14,11 @@ interface CodeEditorProps {
   height?: string;
   startEditing?: boolean;
   diagnostics?: DiagnosticItem[];
+  onAskAgent?: (selection: {
+    text: string;
+    startLine: number;
+    endLine: number;
+  }) => void;
   revealPosition?: { line: number; column?: number; nonce?: number } | null;
 }
 
@@ -103,6 +108,7 @@ export default function CodeEditor({
   height = "100%",
   startEditing = false,
   diagnostics,
+  onAskAgent,
   revealPosition,
 }: CodeEditorProps) {
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
@@ -113,7 +119,14 @@ export default function CodeEditor({
   const diagnosticsRef = useRef<DiagnosticItem[]>([]);
   diagnosticsRef.current = diagnostics ?? [];
   const applyMarkersRef = useRef<() => void>(() => {});
+  const onAskAgentRef = useRef(onAskAgent);
+  onAskAgentRef.current = onAskAgent;
   const [mounted, setMounted] = useState(false);
+  const [selectionInfo, setSelectionInfo] = useState<{
+    text: string;
+    startLine: number;
+    endLine: number;
+  } | null>(null);
   const [kbInset, setKbInset] = useState(0);
   const language = useMemo(() => getLanguage(path), [path]);
 
@@ -222,6 +235,25 @@ export default function CodeEditor({
 
       editor.onDidChangeModel(() => applyMarkersRef.current());
 
+      editor.onDidChangeCursorSelection(() => {
+        const model = editor.getModel();
+        const sel = editor.getSelection();
+        if (!model || !sel || sel.isEmpty()) {
+          setSelectionInfo(null);
+          return;
+        }
+        const text = model.getValueInRange(sel);
+        if (!text.trim()) {
+          setSelectionInfo(null);
+          return;
+        }
+        setSelectionInfo({
+          text,
+          startLine: sel.startLineNumber,
+          endLine: sel.endLineNumber,
+        });
+      });
+
       // Trigger suggest on typing
       editor.updateOptions({
         quickSuggestions: { other: "on", comments: "off", strings: "off" },
@@ -290,6 +322,10 @@ export default function CodeEditor({
       }
     };
   }, [mounted, path, diagnostics]);
+
+  useEffect(() => {
+    setSelectionInfo(null);
+  }, [path]);
 
   // Reveal a requested line/column (Problems panel, content search, ...).
   useEffect(() => {
@@ -429,6 +465,18 @@ export default function CodeEditor({
       }
     />
     <div className="absolute bottom-3 right-3 z-30 flex items-center gap-2">
+      {selectionInfo && onAskAgent && (
+        <button
+          type="button"
+          onClick={() => onAskAgentRef.current?.(selectionInfo)}
+          title="Add selection to agent chat"
+          aria-label="Ask agent about selection"
+          className="flex items-center gap-1.5 rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-2 text-xs text-sky-200 shadow-lg backdrop-blur-sm active:bg-sky-500/30"
+        >
+          <Sparkles size={14} strokeWidth={2} />
+          <span>Ask agent</span>
+        </button>
+      )}
       <button
         type="button"
         onClick={() => setWrap((w) => !w)}
