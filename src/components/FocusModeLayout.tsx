@@ -14,12 +14,14 @@ import {
   GitBranch,
   FileCode2,
   Sparkles,
+  CircleAlert,
   ListChecks,
   Bell,
 } from "lucide-react";
 import { SSHPane } from "@/apps/registry";
 import AgentChat from "@/apps/AgentChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
+import ProblemsPanel from "@/components/ProblemsPanel";
 import ChecksPanel from "@/components/ChecksPanel";
 import FileExplorer from "@/components/FileExplorer";
 import NotificationCenterPanel from "@/components/NotificationCenterPanel";
@@ -66,6 +68,7 @@ const WORKSPACE_PANELS = [
   { id: "agent", label: "Agent", icon: Sparkles },
   { id: "terminal", label: "Terminal", icon: Terminal },
   { id: "git", label: "Git", icon: GitBranch },
+  { id: "problems", label: "Problems", icon: CircleAlert },
   { id: "checks", label: "Checks", icon: ListChecks },
   { id: "code", label: "Code", icon: FileCode2 },
   { id: "inbox", label: "Inbox", icon: Bell },
@@ -132,6 +135,12 @@ export default function FocusModeLayout({
   const [paneRefreshKey, setPaneRefreshKey] = useState(0);
   const [tabPanelOpen, setTabPanelOpen] = useState(false);
   const [initialFilePath, setInitialFilePath] = useState<string | null>(null);
+  const [initialFilePosition, setInitialFilePosition] = useState<{
+    path: string;
+    line: number;
+    column?: number;
+    nonce: number;
+  } | null>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [workspacePanel, setWorkspacePanel] = useState<WorkspacePanel>("agent");
   const notifications = useSyncExternalStore(
@@ -852,11 +861,45 @@ export default function FocusModeLayout({
                 connectionId={workspaceConnectionId}
                 directory={workspaceDirectory}
                 onOpenFile={(path) => {
+                  setInitialFilePosition(null);
                   setInitialFilePath(path);
                   setWorkspacePanel("code");
                   setTimeout(() => {
                     (window as any).__focusExplorerOpenFile?.(path);
                   }, 50);
+                }}
+                onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "problems" && (
+              <ProblemsPanel
+                key={`problems:${activeScopeId}:${workspaceConnectionId ?? "local"}:${workspaceDirectory ?? ""}`}
+                open
+                embedded
+                projectId={activeScopeId}
+                connectionId={workspaceConnectionId}
+                onOpenFile={(path, line, column) => {
+                  setInitialFilePath(null);
+                  setInitialFilePosition({
+                    path,
+                    line,
+                    column,
+                    nonce: Date.now(),
+                  });
+                  setWorkspacePanel("code");
+                }}
+                onAskAgent={(prompt) => {
+                  window.dispatchEvent(
+                    new CustomEvent("infinite-agent-prompt", {
+                      detail: {
+                        text: prompt,
+                        scopeId: activeScopeId ?? undefined,
+                        send: false,
+                      },
+                    }),
+                  );
+                  setWorkspacePanel("agent");
                 }}
                 onClose={() => setWorkspacePanel("agent")}
               />
@@ -889,6 +932,8 @@ export default function FocusModeLayout({
                 connectionId={workspaceConnectionId}
                 directory={workspaceDirectory}
                 initialPath={initialFilePath}
+                initialPosition={initialFilePosition}
+                onInitialPositionConsumed={() => setInitialFilePosition(null)}
                 onAskAgent={({ text, send }) => {
                   dispatchAgentPrompt({
                     text,
@@ -899,6 +944,7 @@ export default function FocusModeLayout({
                 }}
                 onClose={() => {
                   setInitialFilePath(null);
+                  setInitialFilePosition(null);
                   setWorkspacePanel("agent");
                 }}
               />

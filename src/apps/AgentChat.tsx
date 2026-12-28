@@ -1118,8 +1118,8 @@ export default function AgentChat({
     setQuestion(null);
   }, [fixedScopeId]);
 
-  // Cross-panel prompt injection (e.g. the Checks panel's "Fix errors" button,
-  // editor selection or a content-search match).
+  // Cross-panel prompt injection (Problems panel diagnostic context, the Checks
+  // panel's "Fix errors" button, editor selection or a content-search match).
   useEffect(() => {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ text?: string; scopeId?: string; send?: boolean }>).detail;
