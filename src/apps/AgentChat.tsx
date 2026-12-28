@@ -1118,7 +1118,8 @@ export default function AgentChat({
     setQuestion(null);
   }, [fixedScopeId]);
 
-  // Cross-panel prompt injection (e.g. editor selection / search match context).
+  // Cross-panel prompt injection (e.g. the Checks panel's "Fix errors" button,
+  // editor selection or a content-search match).
   useEffect(() => {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ text?: string; scopeId?: string; send?: boolean }>).detail;
@@ -1369,6 +1370,21 @@ export default function AgentChat({
       clearInterval(t);
     };
   }, [projectId, running, setAttentionFor, isProxy]);
+
+  // Project memory panel can append markdown context into the composer.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      if (typeof detail !== "string" || !detail.trim()) return;
+      const context = detail.trim();
+      setInput((prev) =>
+        prev.trim() ? `${prev.trimEnd()}\n\n${context}` : context,
+      );
+      requestAnimationFrame(() => taRef.current?.focus());
+    };
+    window.addEventListener("infinite-agent-context", handler);
+    return () => window.removeEventListener("infinite-agent-context", handler);
+  }, []);
 
   // Cleanup on unmount: abort in-flight fetches, drop pending debounce.
   useEffect(() => {
