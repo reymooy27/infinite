@@ -49,10 +49,13 @@ import { logger } from "./lib/logger.js";
 import { recoverStaleThreads } from "./lib/thread-store.js";
 import connectionsRouter from "./routes/connections.js";
 import projectsRouter from "./routes/projects.js";
+import diffRouter from "./routes/diff.js";
 import routerUsageRouter from "./routes/router-usage.js";
 import filesRouter from "./routes/files.js";
 import previewRouter from "./routes/preview.js";
 import { localPreviewManager } from "./lib/preview-servers.js";
+import diagnosticsRouter from "./routes/diagnostics.js";
+import searchRouter from "./routes/search.js";
 import pushRouter from "./routes/push.js";
 import translatorRouter from "./routes/translator.js";
 import voiceRouter from "./routes/voice.js";
@@ -62,6 +65,7 @@ import tasksRouter from "./routes/tasks.js";
 import harnessRouter from "./routes/harness.js";
 import { HARNESS_IDS, HARNESS_REGISTRY } from "./lib/harness-registry.js";
 import threadsRouter from "./routes/threads.js";
+import runsRouter from "./routes/runs.js";
 import prefsRouter from "./routes/prefs.js";
 import { handleVoiceSocket } from "./lib/voice-stream.js";
 import { shutdownWhisperServer } from "./lib/whisper.js";
@@ -140,9 +144,12 @@ app.use((req, res, next) => {
 
 // Domain routes
 app.use("/api/connections", connectionsRouter);
+app.use("/api/projects", diffRouter);
 app.use("/api/projects", projectsRouter);
 app.use("/api/projects", filesRouter);
 app.use("/api/projects", previewRouter);
+app.use("/api/projects", diagnosticsRouter);
+app.use("/api/projects", searchRouter);
 app.use("/api/projects", tasksRouter);
 app.use("/api/router-usage", routerUsageRouter);
 app.use("/api/push", pushRouter);
@@ -165,6 +172,7 @@ app.get("/api/harnesses", (_req, res) => {
   });
 });
 app.use("/api/prefs", prefsRouter);
+app.use("/api", runsRouter);
 app.use("/api", threadsRouter);
 
 // ---------------- Docker Manager API ----------------
