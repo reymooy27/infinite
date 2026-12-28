@@ -14,6 +14,7 @@ import {
   GitBranch,
   FileCode2,
   Sparkles,
+  ShieldCheck,
   Users,
   Settings2,
   ListChecks,
@@ -24,6 +25,7 @@ import {
 import { SSHPane } from "@/apps/registry";
 import AgentChat from "@/apps/AgentChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
+import AuditPanel from "@/components/AuditPanel";
 import AgentConfigPanel from "@/components/AgentConfigPanel";
 import TaskDashboardPanel from "@/components/TaskDashboardPanel";
 import PreviewPanel from "@/components/PreviewPanel";
@@ -81,6 +83,7 @@ const WORKSPACE_PANELS = [
   { id: "problems", label: "Problems", icon: CircleAlert },
   { id: "checks", label: "Checks", icon: ListChecks },
   { id: "code", label: "Code", icon: FileCode2 },
+  { id: "audit", label: "Audit", icon: ShieldCheck },
   { id: "parallel", label: "Parallel", icon: Users },
   { id: "inbox", label: "Inbox", icon: Bell },
 ] as const;
@@ -426,6 +429,11 @@ export default function FocusModeLayout({
     KeyE: () => {
       if (!activeProjectId) return;
       setWorkspacePanel((prev) => (prev === "code" ? "agent" : "code"));
+      setTabPanelOpen(false);
+    },
+    KeyA: () => {
+      if (!activeProjectId) return;
+      setWorkspacePanel((prev) => (prev === "audit" ? "agent" : "audit"));
       setTabPanelOpen(false);
     },
     KeyL: () => {
@@ -887,6 +895,10 @@ export default function FocusModeLayout({
                 }}
                 onClose={() => setWorkspacePanel("agent")}
               />
+            )}
+
+            {workspacePanel === "audit" && (
+              <AuditPanel onClose={() => setWorkspacePanel("agent")} />
             )}
 
             {workspacePanel === "parallel" && (
