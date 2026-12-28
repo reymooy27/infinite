@@ -1,5 +1,36 @@
 # Changelog
 
+## [1.32.0](https://github.com/reymooy27/infinite/compare/infinite-v1.31.0...infinite-v1.32.0) (2026-12-28)
+
+
+### Features
+
+* add cost budget controls ([74f0637](https://github.com/reymooy27/infinite/commit/74f063703a2f3a4b2ec4107f2bdaecc2dbb4bad5))
+* add cost budget controls ([4727710](https://github.com/reymooy27/infinite/commit/472771041ff0f67d3cd56cefea6d56bf8e17f8a5))
+* add editor tabs and quick open ([5fa6b95](https://github.com/reymooy27/infinite/commit/5fa6b956b33c7c9a52fcae4572eae3df30cd9c19))
+* add editor tabs and quick open ([4d33b68](https://github.com/reymooy27/infinite/commit/4d33b68e23523d7f5f86248259f640a15b00a3ef))
+* add global command palette ([12a2baa](https://github.com/reymooy27/infinite/commit/12a2baa28562ca4c926a2e08ec54b61b4673bc8b))
+* add global command palette ([0505248](https://github.com/reymooy27/infinite/commit/05052489cd1e3af74dc7725271c0c026ff1b634a))
+* add notification center inbox ([982d909](https://github.com/reymooy27/infinite/commit/982d909f149ed54e4ce32ae53b3f679ffb1f408b))
+* add notification center inbox ([a5978b0](https://github.com/reymooy27/infinite/commit/a5978b0bfa94e93026d5f97949a3adca1f620a41))
+* add project memory panel ([9a053b0](https://github.com/reymooy27/infinite/commit/9a053b043c51102ae2c4e038f327b65dc6deddf5))
+* add project memory panel ([28edd35](https://github.com/reymooy27/infinite/commit/28edd35214e5cb638cf693740488a2206d9f6905))
+* agent harness, verify loop, and mobile terminal/list fixes ([ab87ae8](https://github.com/reymooy27/infinite/commit/ab87ae892bd2a8b0536df7ac985c2b10520545bb))
+* **mobile:** use app quick bar above keyboard ([f4bed32](https://github.com/reymooy27/infinite/commit/f4bed328238c4202b5ac8bb82dba05536a339992))
+* **sidebar:** add per-project view mode ([4918d93](https://github.com/reymooy27/infinite/commit/4918d93e4faf4714a59cc3a15a6832f8054916c2))
+* **sidebar:** add per-project view mode ([df0101a](https://github.com/reymooy27/infinite/commit/df0101a5ab9b8faee6d4e0dde372935de075c549))
+* sort projects by last accessed time ([6dd2684](https://github.com/reymooy27/infinite/commit/6dd2684d29452a56d9213034a1cd8e9f6e68810b))
+
+
+### Bug Fixes
+
+* make sqlite project access migration safe ([41cf1ef](https://github.com/reymooy27/infinite/commit/41cf1efc73a3b11173075ae4abdebcaf328c66da))
+* **mobile:** avoid double keyboard padding in terminal ([b08c682](https://github.com/reymooy27/infinite/commit/b08c682ae06f30ba29db86e971efde8567114367))
+* **mobile:** scroll alternate-screen terminal with drag ([106d21c](https://github.com/reymooy27/infinite/commit/106d21c4e26f97aae7698f32501b1f6bdf6ccea6))
+* **mobile:** stop drawer stealing horizontal scrolls ([c3f5476](https://github.com/reymooy27/infinite/commit/c3f5476a224b77885dee1824b7fd644f40c2f756))
+* **opencode:** adapt proxy to v2 HTTP API ([24f432f](https://github.com/reymooy27/infinite/commit/24f432f08dd7147f65343fa8466066d3e1343609))
+* **opencode:** adapt proxy to v2 HTTP API ([cc5be18](https://github.com/reymooy27/infinite/commit/cc5be184069dbb15ee81733474d92e33da720855))
+
 ## [1.31.0](https://github.com/reymooy27/infinite/compare/infinite-v1.30.0...infinite-v1.31.0) (2026-12-27)
 
 
