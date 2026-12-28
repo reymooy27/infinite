@@ -1,5 +1,11 @@
 // @ts-nocheck
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   RefreshCw,
   Plus,
@@ -8,11 +14,18 @@ import {
   GitBranch,
   FileCode2,
   Sparkles,
+  Bell,
 } from "lucide-react";
 import { SSHPane } from "@/apps/registry";
 import AgentChat from "@/apps/AgentChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
 import FileExplorer from "@/components/FileExplorer";
+import NotificationCenterPanel from "@/components/NotificationCenterPanel";
+import { unreadNotificationCount } from "@/lib/notifications";
+import {
+  getNotificationsSnapshot,
+  subscribeNotifications,
+} from "@/lib/notificationStore";
 import SplitHandle from "@/components/SplitHandle";
 import ProjectSwitcher from "@/components/ProjectSwitcher";
 import ProjectTabs from "@/components/ProjectTabs";
@@ -47,6 +60,7 @@ const WORKSPACE_PANELS = [
   { id: "terminal", label: "Terminal", icon: Terminal },
   { id: "git", label: "Git", icon: GitBranch },
   { id: "code", label: "Code", icon: FileCode2 },
+  { id: "inbox", label: "Inbox", icon: Bell },
 ] as const;
 
 type WorkspacePanel = (typeof WORKSPACE_PANELS)[number]["id"];
@@ -108,6 +122,12 @@ export default function FocusModeLayout({
   const [initialFilePath, setInitialFilePath] = useState<string | null>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [workspacePanel, setWorkspacePanel] = useState<WorkspacePanel>("agent");
+  const notifications = useSyncExternalStore(
+    subscribeNotifications,
+    getNotificationsSnapshot,
+    getNotificationsSnapshot,
+  );
+  const unreadCount = unreadNotificationCount(notifications);
   const [agentHarness, setAgentHarnessState] = useState<HarnessId>(() => {
     const saved = getPref<string>("agent-harness", "opencode");
     if ((HARNESS_IDS as readonly string[]).includes(saved)) return saved as HarnessId;
@@ -365,6 +385,10 @@ export default function FocusModeLayout({
     },
     KeyB: toggleDockerPanel, // docker
     KeyM: toggleSysMonPanel, // system monitor
+    KeyY: () => {
+      setWorkspacePanel((prev) => (prev === "inbox" ? "agent" : "inbox"));
+      setTabPanelOpen(false);
+    }, // notification inbox
     KeyO: () => {
       if (!activeProjectId) return;
       setWorkspacePanel("agent");
@@ -518,6 +542,11 @@ export default function FocusModeLayout({
                 >
                   <Icon size={13} />
                   <span className="hidden sm:inline">{panel.label}</span>
+                  {panel.id === "inbox" && unreadCount > 0 && (
+                    <span className="min-w-4 rounded-full bg-blue-600 px-1 text-[9px] font-semibold leading-4 text-white">
+                      {unreadCount > 99 ? "99+" : unreadCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -822,6 +851,12 @@ export default function FocusModeLayout({
                   setInitialFilePath(null);
                   setWorkspacePanel("agent");
                 }}
+              />
+            )}
+
+            {workspacePanel === "inbox" && (
+              <NotificationCenterPanel
+                onClose={() => setWorkspacePanel("agent")}
               />
             )}
           </section>
