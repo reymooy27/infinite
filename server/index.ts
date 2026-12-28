@@ -52,6 +52,8 @@ import projectsRouter from "./routes/projects.js";
 import diffRouter from "./routes/diff.js";
 import routerUsageRouter from "./routes/router-usage.js";
 import filesRouter from "./routes/files.js";
+import previewRouter from "./routes/preview.js";
+import { localPreviewManager } from "./lib/preview-servers.js";
 import diagnosticsRouter from "./routes/diagnostics.js";
 import searchRouter from "./routes/search.js";
 import pushRouter from "./routes/push.js";
@@ -145,6 +147,7 @@ app.use("/api/connections", connectionsRouter);
 app.use("/api/projects", diffRouter);
 app.use("/api/projects", projectsRouter);
 app.use("/api/projects", filesRouter);
+app.use("/api/projects", previewRouter);
 app.use("/api/projects", diagnosticsRouter);
 app.use("/api/projects", searchRouter);
 app.use("/api/projects", tasksRouter);
@@ -893,6 +896,7 @@ server.listen(PORT, () => {
 // Graceful shutdown
 function shutdown(signal: string) {
   logger.info(`${signal} received, shutting down...`);
+  localPreviewManager.stopAll();
   shutdownWhisperServer();
   wss.clients.forEach((ws) => ws.close(1001, "Server shutting down"));
   server.close(() => {
