@@ -27,6 +27,7 @@ import {
 import { getBrowserId } from "@/lib/browserId";
 import { getPref, setPref } from "@/lib/prefs";
 import { markSwipe } from "@/lib/swipeGuard";
+import { dispatchAgentPrompt } from "@/lib/agent-context";
 import {
   getNextSSHTerminalTarget,
   getPrevSSHTerminalTarget,
@@ -818,6 +819,14 @@ export default function FocusModeLayout({
                 connectionId={workspaceConnectionId}
                 directory={workspaceDirectory}
                 initialPath={initialFilePath}
+                onAskAgent={({ text, send }) => {
+                  dispatchAgentPrompt({
+                    text,
+                    scopeId: activeScopeId ?? undefined,
+                    send,
+                  });
+                  setWorkspacePanel("agent");
+                }}
                 onClose={() => {
                   setInitialFilePath(null);
                   setWorkspacePanel("agent");

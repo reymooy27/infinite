@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
-import { Copy, Eye, Pencil, WrapText } from "lucide-react";
+import { Copy, Eye, Pencil, Sparkles, WrapText } from "lucide-react";
 
 interface CodeEditorProps {
   path: string;
@@ -12,6 +12,12 @@ interface CodeEditorProps {
   readOnly?: boolean;
   height?: string;
   startEditing?: boolean;
+  onAskAgent?: (selection: {
+    text: string;
+    startLine: number;
+    endLine: number;
+  }) => void;
+  revealPosition?: { line: number; column?: number; nonce?: number } | null;
 }
 
 const LANGUAGE_MAP: Record<string, string> = {
@@ -99,13 +105,22 @@ export default function CodeEditor({
   readOnly = false,
   height = "100%",
   startEditing = false,
+  onAskAgent,
+  revealPosition,
 }: CodeEditorProps) {
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<any>(null);
   // Monaco addCommand closures freeze at mount — call through a ref to stay current.
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
+  const onAskAgentRef = useRef(onAskAgent);
+  onAskAgentRef.current = onAskAgent;
   const [mounted, setMounted] = useState(false);
+  const [selectionInfo, setSelectionInfo] = useState<{
+    text: string;
+    startLine: number;
+    endLine: number;
+  } | null>(null);
   const [kbInset, setKbInset] = useState(0);
   const language = useMemo(() => getLanguage(path), [path]);
 
@@ -212,6 +227,25 @@ export default function CodeEditor({
         setWrap((w) => !w);
       });
 
+      editor.onDidChangeCursorSelection(() => {
+        const model = editor.getModel();
+        const sel = editor.getSelection();
+        if (!model || !sel || sel.isEmpty()) {
+          setSelectionInfo(null);
+          return;
+        }
+        const text = model.getValueInRange(sel);
+        if (!text.trim()) {
+          setSelectionInfo(null);
+          return;
+        }
+        setSelectionInfo({
+          text,
+          startLine: sel.startLineNumber,
+          endLine: sel.endLineNumber,
+        });
+      });
+
       // Trigger suggest on typing
       editor.updateOptions({
         quickSuggestions: { other: "on", comments: "off", strings: "off" },
@@ -231,6 +265,28 @@ export default function CodeEditor({
     },
     [onSave],
   );
+
+  useEffect(() => {
+    setSelectionInfo(null);
+  }, [path]);
+
+  // Reveal a line/column requested by content search after the editor mounts.
+  useEffect(() => {
+    if (!mounted || !revealPosition) return;
+    const ed = editorRef.current;
+    if (!ed) return;
+    const model = ed.getModel();
+    if (!model) return;
+    const line = Math.max(1, Math.min(revealPosition.line, model.getLineCount()));
+    const column = Math.max(
+      1,
+      Math.min(revealPosition.column ?? 1, model.getLineMaxColumn(line)),
+    );
+    ed.revealLineInCenter(line);
+    ed.setPosition({ lineNumber: line, column });
+    const frame = requestAnimationFrame(() => ed.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [mounted, revealPosition, path]);
 
   // Long-press to select word on mobile
   useEffect(() => {
@@ -352,6 +408,18 @@ export default function CodeEditor({
       }
     />
     <div className="absolute bottom-3 right-3 z-30 flex items-center gap-2">
+      {selectionInfo && onAskAgent && (
+        <button
+          type="button"
+          onClick={() => onAskAgentRef.current?.(selectionInfo)}
+          title="Add selection to agent chat"
+          aria-label="Ask agent about selection"
+          className="flex items-center gap-1.5 rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-2 text-xs text-sky-200 shadow-lg backdrop-blur-sm active:bg-sky-500/30"
+        >
+          <Sparkles size={14} strokeWidth={2} />
+          <span>Ask agent</span>
+        </button>
+      )}
       <button
         type="button"
         onClick={() => setWrap((w) => !w)}

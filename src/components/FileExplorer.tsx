@@ -22,7 +22,16 @@ import {
   X,
 } from "lucide-react";
 import CodeEditor from "./CodeEditor";
+import ContentSearchResults, {
+  type ContentSearchFile,
+  type ContentSearchMatch,
+} from "./ContentSearchResults";
 import DiffViewer from "./DiffViewer";
+import {
+  dispatchAgentPrompt,
+  formatCodeSelectionPrompt,
+  formatSearchMatchPrompt,
+} from "@/lib/agent-context";
 
 // --- Types ---
 
@@ -75,6 +84,8 @@ interface FileExplorerProps {
   onClose: () => void;
   /** When true, omits the aside positioning/background — for use inside an external wrapper. */
   embedded?: boolean;
+  /** Routes formatted agent context into the active chat panel. */
+  onAskAgent?: (detail: { text: string; send?: boolean }) => void;
 }
 
 // --- Helpers ---
@@ -328,6 +339,7 @@ export default function FileExplorer({
   initialPath,
   onClose,
   embedded = false,
+  onAskAgent,
 }: FileExplorerProps) {
   // Tree state
   const [dirCache, setDirCache] = useState<Record<string, DirState>>(() => {
@@ -344,6 +356,22 @@ export default function FileExplorer({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<FileEntry[] | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [searchMode, setSearchMode] = useState<"files" | "content">("files");
+  const [contentQuery, setContentQuery] = useState("");
+  const [contentRegex, setContentRegex] = useState(false);
+  const [contentCaseSensitive, setContentCaseSensitive] = useState(false);
+  const [contentFiles, setContentFiles] = useState<ContentSearchFile[] | null>(
+    null,
+  );
+  const [contentTotalMatches, setContentTotalMatches] = useState(0);
+  const [contentTruncated, setContentTruncated] = useState(false);
+  const [contentLoading, setContentLoading] = useState(false);
+  const [contentError, setContentError] = useState("");
+  const [revealTarget, setRevealTarget] = useState<{
+    line: number;
+    column: number;
+    nonce: number;
+  } | null>(null);
   const [treeCollapsed, setTreeCollapsed] = useState(() => {
     if (typeof window === "undefined" || window.innerWidth >= 768) return false;
     const s = projectId ? loadState(projectId) : null;
@@ -448,13 +476,25 @@ export default function FileExplorer({
   );
 
   const fetchFile = useCallback(
-    async (path: string) => {
+    async (
+      path: string,
+      reveal?: { line: number; column?: number } | null,
+    ) => {
       if (!projectId) return;
       setOpenFile({ path, content: "", loading: true, error: "" });
       setEditContent(null);
       setDiffMode(false);
       setHeadContent(null);
       setStartEditing(false);
+      setRevealTarget(
+        reveal
+          ? {
+              line: reveal.line,
+              column: reveal.column ?? 1,
+              nonce: Date.now(),
+            }
+          : null,
+      );
       setRecentFiles((prev) => [path, ...prev.filter((p) => p !== path)].slice(0, 6));
 
       try {
@@ -540,6 +580,7 @@ export default function FileExplorer({
     setEditContent(null);
     setDiffMode(false);
     setHeadContent(null);
+    setRevealTarget(null);
     setTreeCollapsed(false);
   }, [openFile, editContent]);
 
@@ -766,7 +807,7 @@ export default function FileExplorer({
 
   // Run recursive search on the server so matches in unfetched subfolders appear
   useEffect(() => {
-    if (!projectId || !searchQuery) {
+    if (!projectId || !searchQuery || searchMode !== "files") {
       setSearchResults(null);
       setSearchLoading(false);
       return;
@@ -788,7 +829,73 @@ export default function FileExplorer({
         if (!ctrl.signal.aborted) setSearchLoading(false);
       });
     return () => ctrl.abort();
-  }, [projectId, connectionId, searchQuery]);
+  }, [projectId, connectionId, searchQuery, searchMode]);
+
+  // Debounced ripgrep content search.
+  useEffect(() => {
+    if (searchMode !== "content") {
+      setContentLoading(false);
+      return;
+    }
+    const q = contentQuery.trim();
+    if (!projectId || q.length < 2) {
+      setContentFiles(null);
+      setContentTotalMatches(0);
+      setContentTruncated(false);
+      setContentError("");
+      setContentLoading(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      setContentLoading(true);
+      setContentError("");
+      const params = new URLSearchParams({
+        q,
+        regex: String(contentRegex),
+        caseSensitive: String(contentCaseSensitive),
+      });
+      if (connectionId) params.set("connectionId", String(connectionId));
+      fetch(`/api/projects/${projectId}/search/content?${params}`, {
+        signal: ctrl.signal,
+        cache: "no-store",
+      })
+        .then(async (res) => {
+          const body = await res.json();
+          if (!res.ok) throw new Error(body.error || "Search failed");
+          return body;
+        })
+        .then((body) => {
+          if (ctrl.signal.aborted) return;
+          setContentFiles(body.files ?? []);
+          setContentTotalMatches(body.totalMatches ?? 0);
+          setContentTruncated(Boolean(body.truncated));
+        })
+        .catch((err) => {
+          if (err?.name === "AbortError") return;
+          setContentFiles(null);
+          setContentTotalMatches(0);
+          setContentTruncated(false);
+          setContentError(
+            err instanceof Error ? err.message : "Content search failed",
+          );
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setContentLoading(false);
+        });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [
+    projectId,
+    connectionId,
+    searchMode,
+    contentQuery,
+    contentRegex,
+    contentCaseSensitive,
+  ]);
 
   // Auto-dismiss save feedback
   useEffect(() => {
@@ -887,6 +994,59 @@ export default function FileExplorer({
       setTreeCollapsed(true);
     }
   };
+
+  const openContentMatch = (
+    file: ContentSearchFile,
+    match: ContentSearchMatch,
+  ) => {
+    setSelectedPath(file.path);
+    void fetchFile(file.path, { line: match.line, column: match.column });
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setTreeCollapsed(true);
+    }
+  };
+
+  const sendContextToAgent = useCallback(
+    (text: string) => {
+      if (onAskAgent) onAskAgent({ text, send: false });
+      else {
+        dispatchAgentPrompt({
+          text,
+          scopeId: projectId ?? undefined,
+          send: false,
+        });
+      }
+    },
+    [onAskAgent, projectId],
+  );
+
+  const handleEditorAskAgent = useCallback(
+    (selection: { text: string; startLine: number; endLine: number }) => {
+      if (!openFile) return;
+      sendContextToAgent(
+        formatCodeSelectionPrompt({
+          path: openFile.path,
+          text: selection.text,
+          startLine: selection.startLine,
+          endLine: selection.endLine,
+        }),
+      );
+    },
+    [openFile, sendContextToAgent],
+  );
+
+  const handleSearchMatchAskAgent = useCallback(
+    (file: ContentSearchFile, match: ContentSearchMatch) => {
+      sendContextToAgent(
+        formatSearchMatchPrompt({
+          path: file.path,
+          line: match.line,
+          text: match.text,
+        }),
+      );
+    },
+    [sendContextToAgent],
+  );
 
   // --- Derived state ---
 
@@ -1034,28 +1194,105 @@ export default function FileExplorer({
         </div>
 
         {/* Tree search */}
-        <div className="border-b border-neutral-800 px-2 py-1.5">
+        <div className="space-y-1 border-b border-neutral-800 px-2 py-1.5">
+          <div className="flex rounded-md border border-neutral-800 bg-neutral-900/60 p-0.5 text-[10px]">
+            <button
+              type="button"
+              onClick={() => setSearchMode("files")}
+              className={`flex-1 rounded px-1.5 py-0.5 transition-colors ${
+                searchMode === "files"
+                  ? "bg-neutral-800 text-white"
+                  : "text-neutral-500 hover:text-neutral-200"
+              }`}
+            >
+              Files
+            </button>
+            <button
+              type="button"
+              onClick={() => setSearchMode("content")}
+              className={`flex-1 rounded px-1.5 py-0.5 transition-colors ${
+                searchMode === "content"
+                  ? "bg-neutral-800 text-white"
+                  : "text-neutral-500 hover:text-neutral-200"
+              }`}
+            >
+              Content
+            </button>
+          </div>
           <div className="flex items-center gap-1.5 rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1">
             <Search
               size={11}
               className="shrink-0 text-neutral-500"
             />
-            <input
-              ref={searchRef}
-              value={filterText}
-              onChange={(e) => setFilterText(e.target.value)}
-              placeholder="Filter files..."
-              className="min-w-0 flex-1 bg-transparent text-[11px] text-neutral-100 outline-none placeholder:text-neutral-600"
-            />
-            {filterText && (
+            {searchMode === "files" ? (
+              <input
+                ref={searchRef}
+                value={filterText}
+                onChange={(e) => setFilterText(e.target.value)}
+                placeholder="Filter files..."
+                className="min-w-0 flex-1 bg-transparent text-[11px] text-neutral-100 outline-none placeholder:text-neutral-600"
+              />
+            ) : (
+              <input
+                value={contentQuery}
+                onChange={(e) => setContentQuery(e.target.value)}
+                placeholder="Search in files..."
+                className="min-w-0 flex-1 bg-transparent text-[11px] text-neutral-100 outline-none placeholder:text-neutral-600"
+              />
+            )}
+            {(searchMode === "files" ? filterText : contentQuery) && (
               <button
-                onClick={() => setFilterText("")}
+                onClick={() =>
+                  searchMode === "files"
+                    ? setFilterText("")
+                    : setContentQuery("")
+                }
                 className="shrink-0 text-neutral-500 hover:text-white cursor-pointer"
+                title="Clear search"
               >
                 <X size={10} />
               </button>
             )}
           </div>
+          {searchMode === "content" && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setContentCaseSensitive((v) => !v)}
+                aria-pressed={contentCaseSensitive}
+                title="Case sensitive"
+                className={`rounded border px-1.5 py-0.5 text-[9px] font-medium transition-colors ${
+                  contentCaseSensitive
+                    ? "border-sky-500/50 bg-sky-500/15 text-sky-300"
+                    : "border-neutral-800 text-neutral-500 hover:text-neutral-200"
+                }`}
+              >
+                Aa
+              </button>
+              <button
+                type="button"
+                onClick={() => setContentRegex((v) => !v)}
+                aria-pressed={contentRegex}
+                title="Regular expression"
+                className={`rounded border px-1.5 py-0.5 font-mono text-[9px] transition-colors ${
+                  contentRegex
+                    ? "border-sky-500/50 bg-sky-500/15 text-sky-300"
+                    : "border-neutral-800 text-neutral-500 hover:text-neutral-200"
+                }`}
+              >
+                .*
+              </button>
+              {contentQuery.trim().length >= 2 && (
+                <span className="ml-auto text-[9px] text-neutral-600">
+                  {contentLoading
+                    ? "searching…"
+                    : contentFiles
+                      ? `${contentTotalMatches} matches`
+                      : ""}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Tree content */}
@@ -1085,7 +1322,18 @@ export default function FileExplorer({
             </div>
           )}
 
-          {filteredFlat ? (
+          {searchMode === "content" ? (
+            <ContentSearchResults
+              query={contentQuery}
+              files={contentFiles}
+              totalMatches={contentTotalMatches}
+              truncated={contentTruncated}
+              loading={contentLoading}
+              error={contentError}
+              onOpen={openContentMatch}
+              onAskAgent={handleSearchMatchAskAgent}
+            />
+          ) : filteredFlat ? (
             searchLoading && filteredFlat.length === 0 ? (
               <div className="flex items-center justify-center py-6 text-neutral-500">
                 <LoaderCircle size={14} className="animate-spin mr-2" />
@@ -1156,7 +1404,8 @@ export default function FileExplorer({
             </>
           )}
 
-          {filteredFlat === null &&
+          {searchMode === "files" &&
+            filteredFlat === null &&
             rootEntries.length === 0 &&
             !dirCache[""]?.loading &&
             !dirCache[""]?.error && (
@@ -1390,6 +1639,8 @@ export default function FileExplorer({
                     onChange={(val) => setEditContent(val)}
                     onSave={saveFile}
                     startEditing={startEditing}
+                    onAskAgent={handleEditorAskAgent}
+                    revealPosition={revealTarget}
                   />
                 </div>
               )}
