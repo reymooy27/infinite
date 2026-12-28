@@ -1343,6 +1343,23 @@ export default function AgentChat({
     };
   }, [projectId, running, setAttentionFor, isProxy]);
 
+  // Automation panel / plugins can append a prompt into the composer.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      if (typeof detail !== "string" || !detail.trim()) return;
+      const prompt = detail.trim();
+      setInput((prev) =>
+        prev.trim() ? `${prev.trimEnd()}\n\n${prompt}` : prompt,
+      );
+      setDismissed(false);
+      requestAnimationFrame(() => taRef.current?.focus());
+    };
+    window.addEventListener("infinite-automation-prompt", handler);
+    return () =>
+      window.removeEventListener("infinite-automation-prompt", handler);
+  }, []);
+
   // Cleanup on unmount: abort in-flight fetches, drop pending debounce.
   useEffect(() => {
     return () => {

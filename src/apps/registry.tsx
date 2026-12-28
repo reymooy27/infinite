@@ -427,6 +427,26 @@ export const SSHPane = ({
   }, [windowId]);
 
   useEffect(() => {
+    if (!windowId) return;
+    const handleRunCommand = (event: Event) => {
+      if (!isActiveRef.current) return;
+      const detail = (event as CustomEvent<{ command?: string; tabId?: string }>).detail;
+      if (!detail || typeof detail.command !== "string" || !detail.command.trim()) {
+        return;
+      }
+      if (detail.tabId && detail.tabId !== tabId) return;
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(
+        JSON.stringify({ type: "data", data: `${detail.command.trim()}\r` }),
+      );
+    };
+    const eventName = `app-run-command-${windowId}`;
+    window.addEventListener(eventName, handleRunCommand);
+    return () => window.removeEventListener(eventName, handleRunCommand);
+  }, [windowId, tabId]);
+
+  useEffect(() => {
     const handleVisibility = () => {
       if (document.hidden) {
         snapshotTerminalBuffer();
