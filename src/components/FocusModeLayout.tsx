@@ -14,6 +14,7 @@ import {
   GitBranch,
   FileCode2,
   Sparkles,
+  Settings2,
   ListChecks,
   Globe,
   CircleAlert,
@@ -22,6 +23,7 @@ import {
 import { SSHPane } from "@/apps/registry";
 import AgentChat from "@/apps/AgentChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
+import AgentConfigPanel from "@/components/AgentConfigPanel";
 import TaskDashboardPanel from "@/components/TaskDashboardPanel";
 import PreviewPanel from "@/components/PreviewPanel";
 import ProblemsPanel from "@/components/ProblemsPanel";
@@ -71,6 +73,7 @@ const WORKSPACE_PANELS = [
   { id: "agent", label: "Agent", icon: Sparkles },
   { id: "terminal", label: "Terminal", icon: Terminal },
   { id: "git", label: "Git", icon: GitBranch },
+  { id: "config", label: "Config", icon: Settings2 },
   { id: "tasks", label: "Tasks", icon: ListChecks },
   { id: "preview", label: "Preview", icon: Globe },
   { id: "problems", label: "Problems", icon: CircleAlert },
@@ -874,6 +877,16 @@ export default function FocusModeLayout({
                     (window as any).__focusExplorerOpenFile?.(path);
                   }, 50);
                 }}
+                onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "config" && (
+              <AgentConfigPanel
+                key={`config:${activeScopeId}:${workspaceConnectionId ?? "local"}:${workspaceDirectory ?? ""}`}
+                open
+                embedded
+                scopeId={activeScopeId ?? activeProjectId ?? ""}
                 onClose={() => setWorkspacePanel("agent")}
               />
             )}
