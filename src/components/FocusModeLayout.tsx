@@ -14,6 +14,7 @@ import {
   GitBranch,
   FileCode2,
   Sparkles,
+  Users,
   Settings2,
   ListChecks,
   Globe,
@@ -29,6 +30,7 @@ import PreviewPanel from "@/components/PreviewPanel";
 import ProblemsPanel from "@/components/ProblemsPanel";
 import ChecksPanel from "@/components/ChecksPanel";
 import FileExplorer from "@/components/FileExplorer";
+import ParallelAgentsPanel from "@/components/ParallelAgentsPanel";
 import NotificationCenterPanel from "@/components/NotificationCenterPanel";
 import { unreadNotificationCount } from "@/lib/notifications";
 import {
@@ -79,6 +81,7 @@ const WORKSPACE_PANELS = [
   { id: "problems", label: "Problems", icon: CircleAlert },
   { id: "checks", label: "Checks", icon: ListChecks },
   { id: "code", label: "Code", icon: FileCode2 },
+  { id: "parallel", label: "Parallel", icon: Users },
   { id: "inbox", label: "Inbox", icon: Bell },
 ] as const;
 
@@ -423,6 +426,11 @@ export default function FocusModeLayout({
     KeyE: () => {
       if (!activeProjectId) return;
       setWorkspacePanel((prev) => (prev === "code" ? "agent" : "code"));
+      setTabPanelOpen(false);
+    },
+    KeyL: () => {
+      if (!activeProjectId) return;
+      setWorkspacePanel((prev) => (prev === "parallel" ? "agent" : "parallel"));
       setTabPanelOpen(false);
     },
     KeyB: toggleDockerPanel, // docker
@@ -877,6 +885,15 @@ export default function FocusModeLayout({
                     (window as any).__focusExplorerOpenFile?.(path);
                   }, 50);
                 }}
+                onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "parallel" && (
+              <ParallelAgentsPanel
+                key={`parallel:${activeScopeId}`}
+                projectId={activeScopeId}
+                directory={activeScopeDirectory}
                 onClose={() => setWorkspacePanel("agent")}
               />
             )}
