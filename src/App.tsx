@@ -4,6 +4,7 @@ import DockerPanel from "@/components/DockerPanel";
 import SysMonPanel from "@/components/SysMonPanel";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import FocusModeLayout from "@/components/FocusModeLayout";
+import CommandPalette from "@/components/CommandPalette";
 import NavigationBlockModal from "@/components/NavigationBlockModal";
 import Sidebar from "@/components/Sidebar";
 import SettingsSidebar from "@/components/SettingsSidebar";
@@ -24,6 +25,7 @@ export default function App() {
   const clearTransferRequest = useFileTransferStore((s) => s.clearRequest);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pendingSection, setPendingSection] = useState<string | null>(null);
   const [returnToSettings, setReturnToSettings] = useState(false);
@@ -114,6 +116,19 @@ export default function App() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
+  // Global command palette toggle — capture phase so terminals don't swallow it.
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      if (e.code !== "KeyK") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setCommandPaletteOpen((prev) => !prev);
+    };
+    window.addEventListener("keydown", handler, true);
+    return () => window.removeEventListener("keydown", handler, true);
+  }, []);
+
   return (
     <ErrorBoundary>
     <div className="h-[100dvh] overflow-hidden relative touch-none" style={{ backgroundColor: bgColor }}>
@@ -166,6 +181,12 @@ export default function App() {
           setSettingsOpen(false);
           openSection(section, "settings");
         }}
+      />
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        onOpenSection={openSection}
+        onOpenSwitcher={() => setSwitcherOpen(true)}
       />
     </div>
     </ErrorBoundary>
