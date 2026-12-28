@@ -99,6 +99,7 @@ export interface Project {
   directory?: string;
   connectionId?: number | null;
   isDefault: boolean;
+  lastAccessedAt: string;
   createdAt: string;
   updatedAt: string;
 }

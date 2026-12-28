@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "projects" ADD COLUMN "last_accessed_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
