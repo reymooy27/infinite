@@ -443,11 +443,6 @@ export default function FileExplorer({
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [diffMode, setDiffMode] = useState(false);
   const [headContent, setHeadContent] = useState<string | null>(null);
-  const [revealTarget, setRevealTarget] = useState<{
-    line: number;
-    column: number;
-    nonce: number;
-  } | null>(null);
   const scopeDiagnostics = useDiagnosticsStore((s) =>
     projectId ? s.byScope[projectId] : undefined,
   );
@@ -575,16 +570,6 @@ export default function FileExplorer({
       setDiffMode(false);
       setHeadContent(null);
       setStartEditing(false);
-      setRevealTarget(
-        opts?.reveal
-          ? {
-              line: opts.reveal.line,
-              column: opts.reveal.column ?? 1,
-              nonce: Date.now(),
-            }
-          : null,
-      );
-      setSaveFeedback(null);
       setRecentFiles((prev) => [path, ...prev.filter((p) => p !== path)].slice(0, 6));
 
       if (!shouldLoad) return;
