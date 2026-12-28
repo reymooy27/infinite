@@ -196,9 +196,15 @@ const alive = (pid) => {
   }
 };
 
-async function health(port, ms) {
+const basicAuth = (password) =>
+  `Basic ${Buffer.from(`opencode:${password}`, "utf8").toString("base64")}`;
+
+async function health(port, password, ms) {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/health`, {
+    const headers = {};
+    if (password) headers.authorization = basicAuth(password);
+    const res = await fetch(`http://127.0.0.1:${port}/api/info`, {
+      headers,
       signal: AbortSignal.timeout(ms),
     });
     void res.body?.cancel();
@@ -212,7 +218,7 @@ function saveState() {
   try {
     fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true, mode: 0o700 });
     const out = {};
-    for (const [dir, s] of serves) out[dir] = { pid: s.pid, port: s.port };
+    for (const [dir, s] of serves) out[dir] = { pid: s.pid, port: s.port, password: s.password };
     fs.writeFileSync(STATE_FILE, JSON.stringify(out, null, 2), { mode: 0o600 });
   } catch {
     /* state file is best-effort */
@@ -227,8 +233,21 @@ async function loadState() {
     return;
   }
   for (const [dir, e] of Object.entries(raw ?? {})) {
-    if (typeof e?.pid === "number" && typeof e?.port === "number" && alive(e.pid) && (await health(e.port, 600))) {
-      serves.set(dir, { pid: e.pid, port: e.port, proc: null, idleSince: Date.now() });
+    if (
+      typeof e?.pid === "number" &&
+      typeof e?.port === "number" &&
+      typeof e?.password === "string" &&
+      e.password &&
+      alive(e.pid) &&
+      (await health(e.port, e.password, 600))
+    ) {
+      serves.set(dir, {
+        pid: e.pid,
+        port: e.port,
+        password: e.password,
+        proc: null,
+        idleSince: Date.now(),
+      });
     }
   }
   saveState();
@@ -245,9 +264,12 @@ function idleDecision(idleSince, now, busy, timeoutMs) {
     : { action: "idle", idleSince };
 }
 
-async function anySessionBusy(port) {
+async function anySessionBusy(port, password) {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/session/status`, {
+    const headers = {};
+    if (password) headers.authorization = basicAuth(password);
+    const res = await fetch(`http://127.0.0.1:${port}/api/session/active`, {
+      headers,
       signal: AbortSignal.timeout(2000),
     });
     if (!res.ok) {
@@ -255,7 +277,9 @@ async function anySessionBusy(port) {
       return null;
     }
     const json = await res.json();
-    return Object.values(json).some((s) => Boolean(s?.type && s.type !== "idle"));
+    const data = json?.data;
+    if (Array.isArray(data)) return data.length > 0;
+    return Boolean(data && typeof data === "object" && Object.keys(data).length > 0);
   } catch {
     return null;
   }
@@ -272,7 +296,7 @@ async function reapServes() {
     }
     if (IDLE_TIMEOUT_MS <= 0) continue;
     const now = Date.now();
-    const busy = await anySessionBusy(entry.port);
+    const busy = await anySessionBusy(entry.port, entry.password);
     if (serves.get(dir) !== entry) continue;
     const d = idleDecision(entry.idleSince ?? null, now, busy, IDLE_TIMEOUT_MS);
     entry.idleSince = d.idleSince;
@@ -351,13 +375,18 @@ function killEntry(entry) {
 
 async function isLive(entry) {
   if (entry.proc) return entry.proc.exitCode === null;
-  return alive(entry.pid) && (await health(entry.port, 2000));
+  return alive(entry.pid) && (await health(entry.port, entry.password, 2000));
 }
 
 async function beginStart(dir, cancel = { hit: false }, extraEnv = {}) {
   const existing = serves.get(dir);
   if (existing) {
-    if (await isLive(existing)) return { status: 200, body: { running: true, port: existing.port } };
+    if (await isLive(existing)) {
+      return {
+        status: 200,
+        body: { running: true, port: existing.port, password: existing.password },
+      };
+    }
     serves.delete(dir);
     saveState();
   }
@@ -371,12 +400,13 @@ async function beginStart(dir, cancel = { hit: false }, extraEnv = {}) {
 
   const port = await findFreePort();
   if (!port) return { status: 429, body: { error: `no free port in ${RANGE_START}-${RANGE_END}` } };
+  const password = crypto.randomBytes(24).toString("hex");
 
   const serveBaseEnv = { ...process.env };
   delete serveBaseEnv.PORT;
   const proc = spawn(binPath, ["serve", "--port", String(port), "--hostname", SERVE_HOST], {
     cwd: dir,
-    env: { ...serveBaseEnv, ...extraEnv },
+    env: { ...serveBaseEnv, ...extraEnv, OPENCODE_SERVER_PASSWORD: password },
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -401,7 +431,7 @@ async function beginStart(dir, cancel = { hit: false }, extraEnv = {}) {
   let ready = false;
   for (;;) {
     if (proc.exitCode !== null || spawnError || cancel.hit) break;
-    if (await health(port, 800)) {
+    if (await health(port, password, 800)) {
       ready = true;
       break;
     }
@@ -429,10 +459,10 @@ async function beginStart(dir, cancel = { hit: false }, extraEnv = {}) {
     return { status: 502, body: { error: detail } };
   }
 
-  serves.set(dir, { pid: proc.pid, port, proc, idleSince: Date.now() });
+  serves.set(dir, { pid: proc.pid, port, password, proc, idleSince: Date.now() });
   saveState();
   console.log(`started opencode serve dir=${dir} port=${port} pid=${proc.pid}`);
-  return { status: 200, body: { running: true, port } };
+  return { status: 200, body: { running: true, port, password } };
 }
 
 function authorized(req) {
@@ -516,7 +546,7 @@ const server = http.createServer(async (req, res) => {
         saveState();
         return send(200, { running: false, port: null });
       }
-      return send(200, { running: true, port: entry.port });
+      return send(200, { running: true, port: entry.port, password: entry.password });
     }
     if (req.method === "POST" && url.pathname === "/exec") {
       const body = await readJson(req);

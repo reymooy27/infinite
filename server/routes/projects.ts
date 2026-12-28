@@ -23,8 +23,8 @@ router.get("/", async (_req, res) => {
   try {
     const projects = await prisma.project.findMany({
       where: { userId: LOCAL_USER_ID },
-      orderBy: { createdAt: "asc" },
-      select: { id: true, name: true, directory: true, connectionId: true, isDefault: true, createdAt: true, updatedAt: true },
+      orderBy: [{ lastAccessedAt: "desc" }, { createdAt: "asc" }],
+      select: { id: true, name: true, directory: true, connectionId: true, isDefault: true, lastAccessedAt: true, createdAt: true, updatedAt: true },
     });
     res.json(projects);
   } catch {
@@ -73,6 +73,24 @@ router.get("/:id", async (req, res) => {
     res.json(project);
   } catch {
     res.status(500).json({ error: "Failed to fetch project" });
+  }
+});
+
+// POST /api/projects/:id/access — mark project as opened/accessed
+router.post("/:id/access", async (req, res) => {
+  try {
+    const lastAccessedAt = new Date();
+    const updated = await prisma.project.updateMany({
+      where: { id: req.params.id, userId: LOCAL_USER_ID },
+      data: { lastAccessedAt },
+    });
+    if (updated.count === 0) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
+    res.json({ ok: true, lastAccessedAt: lastAccessedAt.toISOString() });
+  } catch {
+    res.status(500).json({ error: "Failed to update project access" });
   }
 });
 

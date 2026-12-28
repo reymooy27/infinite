@@ -116,15 +116,23 @@ export const useAppStore = create<AppState>((set, get) => ({
         projects.find((p) => p.isDefault)?.id ??
         projects[0]?.id ??
         null;
+      const lastAccessedAt = fallback ? new Date().toISOString() : null;
       set({
-        projects,
+        projects: fallback
+          ? projects.map((p) =>
+              p.id === fallback ? { ...p, lastAccessedAt: lastAccessedAt! } : p,
+            )
+          : projects,
         activeProjectId: fallback,
         tasks: [],
         activeTaskId: null,
         recentProjectIds,
         loading: false,
       });
-      if (fallback) void get().fetchTasks(fallback);
+      if (fallback) {
+        void projectsApi.access(fallback).catch(() => {});
+        void get().fetchTasks(fallback);
+      }
     } catch (e) {
       set({ error: e instanceof Error ? e.message : String(e), loading: false });
     }
@@ -157,7 +165,17 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setActiveProject: (id) => {
     const recentProjectIds = withRecent(get().recentProjectIds, id);
-    set({ activeProjectId: id, tasks: [], activeTaskId: null, recentProjectIds });
+    const lastAccessedAt = new Date().toISOString();
+    set((state) => ({
+      activeProjectId: id,
+      tasks: [],
+      activeTaskId: null,
+      recentProjectIds,
+      projects: state.projects.map((p) =>
+        p.id === id ? { ...p, lastAccessedAt } : p,
+      ),
+    }));
+    void projectsApi.access(id).catch(() => {});
     void setPref(ACTIVE_PROJECT_KEY, id);
     void setPref(ACTIVE_TASK_KEY, null);
     void setPref(RECENT_PROJECTS_KEY, recentProjectIds);

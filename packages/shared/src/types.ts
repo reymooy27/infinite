@@ -30,6 +30,7 @@ export interface Project {
   directory?: string | null;
   connectionId?: number | null;
   isDefault: boolean;
+  lastAccessedAt: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildWsUrl } from "@/lib/ws";
+import { sortProjectsByLastAccess } from "@/lib/projectSort";
 import ProjectIcon from "@/components/ProjectIcon";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSSHStore } from "@/stores/useSSHStore";
@@ -263,13 +264,15 @@ export default function ProjectsPanel() {
 
   const normalizedSearch = search.trim().toLowerCase();
   const filteredProjects = useMemo(() => {
-    if (!normalizedSearch) return projects;
-    return projects.filter((project) => {
-      const conn = connections.find((c) => c.id === project.connectionId);
-      return `${project.name} ${project.directory ?? ""} ${conn?.name ?? ""} ${conn?.host ?? ""}`
-        .toLowerCase()
-        .includes(normalizedSearch);
-    });
+    const list = !normalizedSearch
+      ? projects
+      : projects.filter((project) => {
+          const conn = connections.find((c) => c.id === project.connectionId);
+          return `${project.name} ${project.directory ?? ""} ${conn?.name ?? ""} ${conn?.host ?? ""}`
+            .toLowerCase()
+            .includes(normalizedSearch);
+        });
+    return sortProjectsByLastAccess(list);
   }, [connections, normalizedSearch, projects]);
 
   const rows = useMemo(() => {

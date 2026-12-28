@@ -21,6 +21,12 @@ function markProjectOpened(projectId: string) {
   setPref(RECENT_PROJECTS_KEY, nextIds.slice(0, 100));
 }
 
+function touchProjectAccess(projectId: string): string {
+  const lastAccessedAt = new Date().toISOString();
+  void api.post(`/api/projects/${encodeURIComponent(projectId)}/access`).catch(() => {});
+  return lastAccessedAt;
+}
+
 function readPreviousProjectId(): string | null {
   const value = getPref<string | null>(PREVIOUS_PROJECT_KEY, null);
   return typeof value === "string" ? value : null;
@@ -98,7 +104,14 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         projects.find((p) => p.isDefault) ??
         projects[0];
 
-      set({ projects, activeProjectId: active.id, loading: false });
+      const accessedAt = touchProjectAccess(active.id);
+      set({
+        projects: projects.map((p) =>
+          p.id === active.id ? { ...p, lastAccessedAt: accessedAt } : p,
+        ),
+        activeProjectId: active.id,
+        loading: false,
+      });
       markProjectOpened(active.id);
       set({ previousProjectId: readPreviousProjectId() });
       void get().fetchTasks(active.id);
@@ -188,7 +201,16 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       void useWindowStore.getState().saveProjectCanvas(activeProjectId);
     }
 
-    set({ activeProjectId: id, previousProjectId: activeProjectId, activeTaskId: null, tasks: [] });
+    const accessedAt = touchProjectAccess(id);
+    set((state) => ({
+      activeProjectId: id,
+      previousProjectId: activeProjectId,
+      activeTaskId: null,
+      tasks: [],
+      projects: state.projects.map((p) =>
+        p.id === id ? { ...p, lastAccessedAt: accessedAt } : p,
+      ),
+    }));
     setPref(ACTIVE_PROJECT_KEY, id);
     if (activeProjectId) {
       setPref(PREVIOUS_PROJECT_KEY, activeProjectId);

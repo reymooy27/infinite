@@ -74,6 +74,8 @@ export const projectsApi = {
     api.post<Project>("/api/projects", input),
   update: (id: string, input: UpdateProjectInput) =>
     api.patch<{ ok: boolean }>(`/api/projects/${enc(id)}`, input),
+  access: (id: string) =>
+    api.post<{ ok: boolean; lastAccessedAt: string }>(`/api/projects/${enc(id)}/access`),
   remove: (id: string) =>
     api.delete<{ ok: boolean }>(`/api/projects/${enc(id)}`),
 };

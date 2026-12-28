@@ -43,6 +43,7 @@ model Project {
   connectionId    Int?     @map("connection_id")
   canvasData      Json
   isDefault       Boolean  @default(false) @map("is_default")
+  lastAccessedAt  DateTime @default(now()) @map("last_accessed_at")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
