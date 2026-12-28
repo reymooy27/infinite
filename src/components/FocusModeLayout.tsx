@@ -14,14 +14,15 @@ import {
   GitBranch,
   FileCode2,
   Sparkles,
+  ListChecks,
   Globe,
   CircleAlert,
-  ListChecks,
   Bell,
 } from "lucide-react";
 import { SSHPane } from "@/apps/registry";
 import AgentChat from "@/apps/AgentChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
+import TaskDashboardPanel from "@/components/TaskDashboardPanel";
 import PreviewPanel from "@/components/PreviewPanel";
 import ProblemsPanel from "@/components/ProblemsPanel";
 import ChecksPanel from "@/components/ChecksPanel";
@@ -70,6 +71,7 @@ const WORKSPACE_PANELS = [
   { id: "agent", label: "Agent", icon: Sparkles },
   { id: "terminal", label: "Terminal", icon: Terminal },
   { id: "git", label: "Git", icon: GitBranch },
+  { id: "tasks", label: "Tasks", icon: ListChecks },
   { id: "preview", label: "Preview", icon: Globe },
   { id: "problems", label: "Problems", icon: CircleAlert },
   { id: "checks", label: "Checks", icon: ListChecks },
@@ -131,6 +133,7 @@ export default function FocusModeLayout({
     if (!s.previousProjectId) return null;
     return s.projects.find((p) => p.id === s.previousProjectId)?.name ?? null;
   });
+  const switchTask = useProjectStore((s) => s.switchTask);
   const focusWindow = useWindowStore((s) => s.focusWindow);
   const closeWindow = useWindowStore((s) => s.closeWindow);
   const openApp = useWindowStore((s) => s.openApp);
@@ -870,6 +873,21 @@ export default function FocusModeLayout({
                   setTimeout(() => {
                     (window as any).__focusExplorerOpenFile?.(path);
                   }, 50);
+                }}
+                onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "tasks" && (
+              <TaskDashboardPanel
+                key={`tasks:${activeProjectId ?? ""}`}
+                open
+                embedded
+                projectId={activeProjectId}
+                activeTaskId={activeTask?.id ?? null}
+                onSelectTask={(taskId) => {
+                  void switchTask(taskId);
+                  setWorkspacePanel("agent");
                 }}
                 onClose={() => setWorkspacePanel("agent")}
               />
