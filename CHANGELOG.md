@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.33.0](https://github.com/reymooy27/infinite/compare/infinite-v1.32.0...infinite-v1.33.0) (2026-12-28)
+
+
+### Features
+
+* add agent config panel ([c2c8cc7](https://github.com/reymooy27/infinite/commit/c2c8cc715e8e2f7e51382e28b3a4a58caccee97b))
+* add automation and plugin presets ([5f87dde](https://github.com/reymooy27/infinite/commit/5f87dde0d92e1e5a8be5844741eaf84498e4167e))
+* add parallel agents panel ([484afce](https://github.com/reymooy27/infinite/commit/484afce0d9d80988ce329d40b4f676bb058e047d))
+* add preview server manager ([7419ad6](https://github.com/reymooy27/infinite/commit/7419ad647d39243f5b904ef5ec18d8bfbd72e07c))
+* add role access and audit log ([b9be3cb](https://github.com/reymooy27/infinite/commit/b9be3cbd71c45b5e712b9f661e49c5fcd95270bd))
+* add task dashboard with PR CI ([836ba84](https://github.com/reymooy27/infinite/commit/836ba848e0e5f4d240076fc7d71bb0a1242fd693))
+* add task runner and checks panel ([32c7b74](https://github.com/reymooy27/infinite/commit/32c7b743a8c02dcb3d1b9fc9d962881ddd798163))
+* content search and agent context ([c84a347](https://github.com/reymooy27/infinite/commit/c84a347fdd97cc75ca01c7a8974ec6788dc748c6))
+* diagnostics and problems panel ([b858a3a](https://github.com/reymooy27/infinite/commit/b858a3a4baefad0c46816e1072ab30b3a5547ad4))
+
 ## [1.32.0](https://github.com/reymooy27/infinite/compare/infinite-v1.31.0...infinite-v1.32.0) (2026-12-28)
 
 
