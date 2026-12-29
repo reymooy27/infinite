@@ -47,6 +47,7 @@ import {
 } from "./lib/vpn.js";
 import { logger } from "./lib/logger.js";
 import { recoverStaleThreads } from "./lib/thread-store.js";
+import { recoverOrchestrations } from "./lib/orchestrator.js";
 import connectionsRouter from "./routes/connections.js";
 import projectsRouter from "./routes/projects.js";
 import diffRouter from "./routes/diff.js";
@@ -67,6 +68,7 @@ import tasksRouter from "./routes/tasks.js";
 import harnessRouter from "./routes/harness.js";
 import { HARNESS_IDS, HARNESS_REGISTRY } from "./lib/harness-registry.js";
 import threadsRouter from "./routes/threads.js";
+import orchestrationsRouter from "./routes/orchestrations.js";
 import runsRouter from "./routes/runs.js";
 import prefsRouter from "./routes/prefs.js";
 import { handleVoiceSocket } from "./lib/voice-stream.js";
@@ -178,6 +180,7 @@ app.get("/api/harnesses", (_req, res) => {
 app.use("/api/prefs", prefsRouter);
 app.use("/api", runsRouter);
 app.use("/api", threadsRouter);
+app.use("/api", orchestrationsRouter);
 
 // ---------------- Docker Manager API ----------------
 // All Docker operations run over SSH against a saved connection.
@@ -888,6 +891,12 @@ server.listen(PORT, () => {
     .then(({ stale, empty }) => {
       if (stale > 0 || empty > 0) {
         logger.info("[Threads] startup recovery", { stale, empty });
+      }
+    })
+    .then(() => recoverOrchestrations())
+    .then(({ workers, orchestrations }) => {
+      if (workers > 0 || orchestrations > 0) {
+        logger.info("[Orchestrator] startup recovery", { workers, orchestrations });
       }
     })
     .catch((err) =>

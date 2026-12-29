@@ -134,6 +134,74 @@ model ThreadCheckpoint {
   @@map("thread_checkpoints")
 }
 
+// One agent-driven orchestration: a lead agent thread turns a goal into
+// delegated workers and talks to them through the orchestration MCP server.
+model Orchestration {
+  id             String   @id @default(cuid())
+  projectId      String   @map("project_id")
+  userId         String   @default("local-user") @map("user_id")
+  title          String
+  goal           String
+  harnessId      String   @map("harness_id")
+  modelLabel     String?  @map("model_label")
+  leadThreadId   String?  @map("lead_thread_id")
+  mcpToken       String   @unique @map("mcp_token")
+  status         String   @default("idle")
+  maxConcurrency Int      @default(2) @map("max_concurrency")
+  maxWorkers     Int      @default(8) @map("max_workers")
+  finalSummary   String?  @map("final_summary")
+  lastError      String?  @map("last_error")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  workers Worker[]
+  events  OrchestrationEvent[]
+
+  @@index([projectId, createdAt])
+  @@map("orchestrations")
+}
+
+model Worker {
+  id              String    @id @default(cuid())
+  orchestrationId String    @map("orchestration_id")
+  taskId          String?   @map("task_id")
+  threadId        String?   @map("thread_id")
+  mcpToken        String    @unique @map("mcp_token")
+  name            String
+  role            String    @default("worker")
+  harnessId       String    @map("harness_id")
+  modelLabel      String?   @map("model_label")
+  prompt          String
+  status          String    @default("queued")
+  lastError       String?   @map("last_error")
+  resultSummary   String?   @map("result_summary")
+  orderIndex      Int       @default(0) @map("order_index")
+  startedAt       DateTime? @map("started_at")
+  finishedAt      DateTime? @map("finished_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  orchestration Orchestration @relation(fields: [orchestrationId], references: [id], onDelete: Cascade)
+
+  @@index([orchestrationId, orderIndex])
+  @@map("workers")
+}
+
+model OrchestrationEvent {
+  id              String    @id @default(cuid())
+  orchestrationId String    @map("orchestration_id")
+  workerId        String?   @map("worker_id")
+  kind            String
+  payload         Json
+  consumedAt      DateTime? @map("consumed_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  orchestration Orchestration @relation(fields: [orchestrationId], references: [id], onDelete: Cascade)
+
+  @@index([orchestrationId, consumedAt, createdAt])
+  @@map("orchestration_events")
+}
+
 // Cross-device UI state (recent project order, active project, model prefs, …).
 model UserPreference {
   key       String   @id
