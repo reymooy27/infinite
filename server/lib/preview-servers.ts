@@ -181,7 +181,7 @@ export function buildRemotePreviewStartCommand(input: {
   const run = quoteShellArg(
     `PORT=${input.port} HOST=127.0.0.1 ${input.command}`,
   );
-  return `cd -- ${dir} && (nohup sh -c ${run} > ${log} 2>&1 < /dev/null & echo $!)`;
+  return `cd -- ${dir} && (if command -v setsid >/dev/null 2>&1; then setsid nohup sh -c ${run} > ${log} 2>&1 < /dev/null & else nohup sh -c ${run} > ${log} 2>&1 < /dev/null & fi; echo $!)`;
 }
 
 export function parseRemotePid(stdout: string): number | null {
@@ -223,7 +223,10 @@ export function buildRemotePreviewLogsCommand(
 
 export function buildRemotePreviewStopCommand(pid: number): string {
   requirePid(pid);
-  return `kill ${pid} 2>/dev/null || true; kill -9 ${pid} 2>/dev/null || true`;
+  return [
+    `kill -TERM -${pid} 2>/dev/null || kill -TERM ${pid} 2>/dev/null || true`,
+    `kill -9 -${pid} 2>/dev/null || kill -9 ${pid} 2>/dev/null || true`,
+  ].join("; ");
 }
 
 export const REMOTE_PREVIEW_PKG_MARKER = "@@INFINITE_PREVIEW_PKG";
@@ -325,6 +328,41 @@ function snapshot(entry: LocalEntry): PreviewServerInfo {
   return { ...entry.info, logs: [...entry.info.logs] };
 }
 
+function isProcessGroupAlive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function isLocalChildAlive(
+  child: ChildProcess,
+  groupKill: boolean,
+  pid: number | null,
+): boolean {
+  if (groupKill && pid) return isProcessGroupAlive(pid);
+  return child.exitCode === null && child.signalCode === null;
+}
+
+function signalLocalChildTree(child: ChildProcess, signal: NodeJS.Signals): void {
+  const pid = child.pid;
+  if (pid && process.platform !== "win32") {
+    try {
+      process.kill(-pid, signal);
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return;
+    }
+  }
+  try {
+    child.kill(signal);
+  } catch {
+    // already exited
+  }
+}
+
 export class LocalPreviewManager {
   private readonly entries = new Map<string, LocalEntry>();
   private readonly id: () => string;
@@ -391,6 +429,8 @@ export class LocalPreviewManager {
         HOST: "127.0.0.1",
       },
       shell: true,
+      // Own process group so stop() can signal the shell and every child it spawned.
+      detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
 
@@ -500,33 +540,22 @@ export class LocalPreviewManager {
       entry.startupTimer = null;
     }
     const child = entry.child;
-    if (child && child.exitCode === null) {
-      await new Promise<void>((resolve) => {
-        let settled = false;
-        let timer: ReturnType<typeof setTimeout> | null = null;
-        const done = () => {
-          if (settled) return;
-          settled = true;
-          if (timer) clearTimeout(timer);
-          resolve();
-        };
-        child.once("exit", done);
-        try {
-          child.kill("SIGTERM");
-        } catch {
-          done();
-          return;
+    const pid = child?.pid ?? null;
+    const groupKill = process.platform !== "win32" && pid !== null && pid > 1;
+    if (child && isLocalChildAlive(child, groupKill, pid)) {
+      const alive = () => isLocalChildAlive(child, groupKill, pid);
+      signalLocalChildTree(child, "SIGTERM");
+      const graceDeadline = Date.now() + 1500;
+      while (Date.now() < graceDeadline && alive()) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      if (alive()) {
+        signalLocalChildTree(child, "SIGKILL");
+        const killDeadline = Date.now() + 500;
+        while (Date.now() < killDeadline && alive()) {
+          await new Promise((resolve) => setTimeout(resolve, 25));
         }
-        timer = setTimeout(() => {
-          try {
-            child.kill("SIGKILL");
-          } catch {
-            // already exited
-          }
-          setTimeout(done, 50);
-        }, 1500);
-        timer.unref?.();
-      });
+      }
     }
     if (entry.info.status !== "stopped") {
       entry.info.status = "stopped";
@@ -554,11 +583,7 @@ export class LocalPreviewManager {
       }
       if (entry.child && entry.child.exitCode === null) {
         entry.userStopped = true;
-        try {
-          entry.child.kill("SIGTERM");
-        } catch {
-          // ignore
-        }
+        signalLocalChildTree(entry.child, "SIGTERM");
       }
     }
   }
