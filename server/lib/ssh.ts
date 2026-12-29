@@ -417,85 +417,169 @@ function connectSSH(connection: SSHConnection): Promise<Client> {
 
 
 /**
- * Run a one-shot command over SSH and resolve with stdout/stderr and exit code.
- * Used by REST API routes (e.g. Docker manager) that do not need an interactive shell.
+ * One-shot commands used to open a fresh SSH connection (and handshake) for
+ * every single command. Anything that reads several things per request (Agent
+ * Config, file icons, git status) then fans out dozens of handshakes, which
+ * trips sshd's MaxStartups and comes back as "Connection lost before
+ * handshake". Keep one authenticated client per connection row and reuse it.
  */
-export function runSSHCommand(
+interface PooledClient {
+  conn: Client;
+  authKey: string;
+  pending: number;
+  lastUsed: number;
+  closed: boolean;
+}
+
+const POOL_IDLE_MS = 120_000;
+const pooledClients = new Map<number, PooledClient>();
+let poolSweeper: NodeJS.Timeout | null = null;
+
+function poolAuthKey(connection: SSHConnection): string {
+  return [
+    connection.host,
+    connection.port || 22,
+    connection.username,
+    connection.authType,
+    connection.password ?? "",
+    connection.privateKey ?? "",
+  ].join("\u0000");
+}
+
+function isPooledUsable(connection: SSHConnection): boolean {
+  const entry = pooledClients.get(connection.id);
+  return Boolean(entry && !entry.closed && entry.authKey === poolAuthKey(connection));
+}
+
+function dropPooledClient(id: number) {
+  const entry = pooledClients.get(id);
+  if (!entry) return;
+  pooledClients.delete(id);
+  entry.closed = true;
+  try { entry.conn.end(); } catch {}
+}
+
+function startPoolSweeper() {
+  if (poolSweeper) return;
+  poolSweeper = setInterval(() => {
+    const now = Date.now();
+    for (const [id, entry] of pooledClients) {
+      if (entry.pending === 0 && now - entry.lastUsed > POOL_IDLE_MS) {
+        dropPooledClient(id);
+      }
+    }
+  }, 30_000);
+  poolSweeper.unref?.();
+}
+
+async function acquirePooledClient(
   connection: SSHConnection,
+): Promise<PooledClient> {
+  const authKey = poolAuthKey(connection);
+  const existing = pooledClients.get(connection.id);
+  if (existing && !existing.closed && existing.authKey === authKey) {
+    existing.lastUsed = Date.now();
+    return existing;
+  }
+  if (existing) dropPooledClient(connection.id);
+  const conn = await connectSSH(connection);
+  const entry: PooledClient = {
+    conn,
+    authKey,
+    pending: 0,
+    lastUsed: Date.now(),
+    closed: false,
+  };
+  const forget = () => {
+    entry.closed = true;
+    if (pooledClients.get(connection.id) === entry) {
+      pooledClients.delete(connection.id);
+    }
+  };
+  conn.on("close", forget);
+  conn.on("error", forget);
+  pooledClients.set(connection.id, entry);
+  startPoolSweeper();
+  return entry;
+}
+
+function execOnClient(
+  conn: Client,
   command: string,
-  opts: { timeoutMs?: number } = {},
+  timeoutMs: number,
 ): Promise<{ stdout: string; stderr: string; code: number | null }> {
   return new Promise((resolve, reject) => {
-    let config;
-    try {
-      config = getSSHConfig(connection);
-    } catch (err) {
-      reject(err);
-      return;
-    }
-
-    const conn = new Client();
     let settled = false;
+    let channel: ClientChannel | null = null;
 
     const timeout = setTimeout(() => {
       if (settled) return;
       settled = true;
-      try { conn.end(); } catch {}
+      try { channel?.close(); } catch {}
       reject(new Error("SSH command timed out"));
-    }, opts.timeoutMs ?? 30000);
+    }, timeoutMs);
 
-    conn.on("ready", () => {
-      conn.exec(command, (err, stream) => {
-        if (err) {
-          clearTimeout(timeout);
-          if (!settled) {
-            settled = true;
-            try { conn.end(); } catch {}
-            reject(err);
-          }
-          return;
+    conn.exec(command, (err, stream) => {
+      if (err) {
+        clearTimeout(timeout);
+        if (!settled) {
+          settled = true;
+          reject(err);
         }
-        let stdout = "";
-        let stderr = "";
-        stream.on("data", (d: Buffer) => { stdout += d.toString("utf8"); });
-        stream.stderr.on("data", (d: Buffer) => { stderr += d.toString("utf8"); });
-        stream.on("close", (code: number | null) => {
-          clearTimeout(timeout);
-          if (!settled) {
-            settled = true;
-            try { conn.end(); } catch {}
-            resolve({ stdout, stderr, code });
-          }
-        });
-        stream.on("error", (streamErr: Error) => {
-          clearTimeout(timeout);
-          if (!settled) {
-            settled = true;
-            try { conn.end(); } catch {}
-            reject(streamErr);
-          }
-        });
+        return;
+      }
+      channel = stream;
+      let stdout = "";
+      let stderr = "";
+      stream.on("data", (d: Buffer) => { stdout += d.toString("utf8"); });
+      stream.stderr.on("data", (d: Buffer) => { stderr += d.toString("utf8"); });
+      stream.on("close", (code: number | null) => {
+        clearTimeout(timeout);
+        if (!settled) {
+          settled = true;
+          resolve({ stdout, stderr, code });
+        }
+      });
+      stream.on("error", (streamErr: Error) => {
+        clearTimeout(timeout);
+        if (!settled) {
+          settled = true;
+          reject(streamErr);
+        }
       });
     });
-
-    conn.on("error", (err: Error) => {
-      clearTimeout(timeout);
-      if (!settled) {
-        settled = true;
-        reject(err);
-      }
-    });
-
-    try {
-      conn.connect(config);
-    } catch (err) {
-      clearTimeout(timeout);
-      if (!settled) {
-        settled = true;
-        reject(err as Error);
-      }
-    }
   });
+}
+
+/**
+ * Run a one-shot command over SSH and resolve with stdout/stderr and exit code.
+ * Used by REST API routes (e.g. Docker manager) that do not need an interactive shell.
+ */
+export async function runSSHCommand(
+  connection: SSHConnection,
+  command: string,
+  opts: { timeoutMs?: number } = {},
+): Promise<{ stdout: string; stderr: string; code: number | null }> {
+  // Surface bad credentials the same way as before (no pool entry created).
+  getSSHConfig(connection);
+
+  const timeoutMs = opts.timeoutMs ?? 30000;
+  for (let attempt = 0; ; attempt++) {
+    const reused = isPooledUsable(connection);
+    const entry = await acquirePooledClient(connection);
+    entry.pending++;
+    try {
+      return await execOnClient(entry.conn, command, timeoutMs);
+    } catch (err) {
+      // The client may have died while idle: drop it and retry once on a fresh
+      // connection. A failure on a freshly opened connection is a real error.
+      dropPooledClient(connection.id);
+      if (!reused || attempt > 0) throw err;
+    } finally {
+      entry.pending = Math.max(0, entry.pending - 1);
+      entry.lastUsed = Date.now();
+    }
+  }
 }
 
 
