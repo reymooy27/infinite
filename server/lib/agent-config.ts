@@ -314,6 +314,111 @@ export function parseRemoteReadFileOutput(
   return { found: false, content: null, error: "Unexpected remote read output" };
 }
 
+/**
+ * Every path the Agent Config panel reads. Reading them one by one over SSH
+ * opens one connection per file; the panel fans out 15 of them per load and
+ * sshd drops connections past MaxStartups ("Connection lost before
+ * handshake"). One batched command keeps it to a single connection.
+ */
+export const AGENT_CONFIG_READ_PATHS: string[] = [
+  ...RULE_FILES.map((rule) => rule.path),
+  MCP_CONFIG_PATH,
+  PERMISSIONS_PATH,
+  ...ENV_FILE_NAMES,
+];
+
+const BATCH_MARKER = "@@INFINITE_FILE";
+
+export interface RemoteFileEntry {
+  found: boolean;
+  content: string | null;
+  error?: string;
+}
+
+function batchLine(relativePath: string, status: "FOUND" | "MISSING", payload = "") {
+  return `${BATCH_MARKER}:${relativePath}:${status}${status === "FOUND" ? `:${payload}` : ""}`;
+}
+
+/** One POSIX command that prints a marker line per file (base64 payload). */
+export function buildRemoteReadAllCommand(
+  directory: string,
+  paths: string[] = AGENT_CONFIG_READ_PATHS,
+): string {
+  const base = directory.replace(/\/+$/, "");
+  return paths
+    .map((relativePath) => {
+      const target = quoteShellArg(`${base}/${relativePath}`);
+      const foundFormat = quoteShellArg(`${batchLine(relativePath, "FOUND")}:%s\\n`);
+      const missingFormat = quoteShellArg(`${batchLine(relativePath, "MISSING")}\\n`);
+      return (
+        `if [ -f ${target} ]; then printf ${foundFormat} "$(base64 -- ${target} | tr -d '\\n')"; ` +
+        `else printf ${missingFormat}; fi`
+      );
+    })
+    .join("; ");
+}
+
+/** The same batch read for Windows hosts, in one PowerShell program. */
+export function buildPowerShellReadAllCommand(
+  directory: string,
+  paths: string[] = AGENT_CONFIG_READ_PATHS,
+): string {
+  const base = directory.replace(/\\/g, "/").replace(/\/+$/, "");
+  return paths
+    .map((relativePath) => {
+      const fullPath = quotePowerShellSingle(`${base}/${relativePath}`);
+      return (
+        `$p = ${fullPath}; if (Test-Path -LiteralPath $p) { ${quotePowerShellSingle(
+          batchLine(relativePath, "FOUND") + ":",
+        )} + [Convert]::ToBase64String([IO.File]::ReadAllBytes($p)) } else { ${quotePowerShellSingle(
+          batchLine(relativePath, "MISSING"),
+        )} }`
+      );
+    })
+    .join("; ");
+}
+
+export function parseRemoteReadAllOutput(
+  stdout: string,
+): Map<string, RemoteFileEntry> {
+  const entries = new Map<string, RemoteFileEntry>();
+  for (const line of stdout.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith(`${BATCH_MARKER}:`)) continue;
+    const rest = trimmed.slice(BATCH_MARKER.length + 1);
+    const firstSep = rest.indexOf(":");
+    if (firstSep === -1) continue;
+    const relativePath = rest.slice(0, firstSep);
+    const afterPath = rest.slice(firstSep + 1);
+    if (afterPath === "MISSING") {
+      entries.set(relativePath, { found: false, content: null });
+      continue;
+    }
+    if (!afterPath.startsWith("FOUND:")) {
+      entries.set(relativePath, {
+        found: false,
+        content: null,
+        error: "Unexpected remote read output",
+      });
+      continue;
+    }
+    const payload = afterPath.slice("FOUND:".length);
+    try {
+      entries.set(relativePath, {
+        found: true,
+        content: Buffer.from(payload, "base64").toString("utf8"),
+      });
+    } catch {
+      entries.set(relativePath, {
+        found: true,
+        content: null,
+        error: "Failed to decode remote file",
+      });
+    }
+  }
+  return entries;
+}
+
 export function buildRemoteWriteFileCommand(
   directory: string,
   relativePath: string,
