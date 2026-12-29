@@ -1,5 +1,6 @@
 import type { HarnessModel } from "@infinite/shared";
 import { getPref, setPref } from "@/lib/prefs";
+import { trimCatalogForCache } from "@/lib/catalogCache";
 
 // Per-user model preferences for the OpenCode model picker. Values travel
 // through `prefs` (server-backed, localStorage-mirrored) so the selected model,
@@ -57,7 +58,7 @@ export function getCachedCatalog(): HarnessModel[] {
 }
 
 export function setCachedCatalog(models: HarnessModel[]) {
-  setPref(CATALOG_KEY, models.slice(0, MAX_CACHED_MODELS));
+  setPref(CATALOG_KEY, trimCatalogForCache(models, MAX_CACHED_MODELS));
 }
 
 // Last known OpenCode slash-command / skill list, persisted so the `/` menu
