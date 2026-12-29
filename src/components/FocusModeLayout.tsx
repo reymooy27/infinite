@@ -232,6 +232,9 @@ export default function FocusModeLayout({
   const inspectorOpen = workspacePanel !== "agent";
   const terminalPaneOpen =
     workspacePanel === "terminal" && Boolean(activeWindowId);
+  const sshMeta = activeWindow ? getSSHMetadata(activeWindow) : null;
+  const tabs = sshMeta?.tabs ?? [];
+  const activeTabId = sshMeta?.activeTabId ?? tabs[0]?.id ?? "";
 
   const runCommandInTerminal = useCallback(
     (command: string, reveal = true): boolean => {
@@ -301,9 +304,6 @@ export default function FocusModeLayout({
     }
   }, [activeWindowId, focusModeWindowId, setFocusModeWindowId]);
 
-  const sshMeta = activeWindow ? getSSHMetadata(activeWindow) : null;
-  const tabs = sshMeta?.tabs ?? [];
-  const activeTabId = sshMeta?.activeTabId ?? tabs[0]?.id ?? "";
   const nextTerminal = getNextSSHTerminalTarget(
     windows,
     activeWindowId,
