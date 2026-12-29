@@ -233,7 +233,10 @@ export default function AutomationPanel({
     setFeedback("");
     setRunningKey(options?.runKey ?? options?.automationId ?? "run");
     try {
-      const result = await runAutomationAction(action, payload, { runInTerminal });
+      const result = await runAutomationAction(action, payload, {
+        runInTerminal,
+        focusAgent: true,
+      });
       if (!result.ok) {
         setError(result.message);
         return;
