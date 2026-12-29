@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.34.1](https://github.com/reymooy27/infinite/compare/infinite-v1.34.0...infinite-v1.34.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **agent-config:** read all config files in one ssh command ([83b56e4](https://github.com/reymooy27/infinite/commit/83b56e4ff91883461c693b0e3d30b534d00a74b1))
+* **agent-config:** read all config files in one ssh command ([c8a18c9](https://github.com/reymooy27/infinite/commit/c8a18c96f44f347114d84f5b7a5a046a5b167649))
+* **agent-config:** stop the poller from wiping unsaved edits ([2b9c03d](https://github.com/reymooy27/infinite/commit/2b9c03d055adf7e396108de2150d6f5fdebb635f))
+* **agent-config:** stop the poller from wiping unsaved edits ([580dd49](https://github.com/reymooy27/infinite/commit/580dd49d600f8b2f15139b3bb0fcddd73bee9305))
+* **layout:** declare activeTabId before it is used ([4e17c18](https://github.com/reymooy27/infinite/commit/4e17c189acefdd61260092e0159b4b3025e0beb6))
+* **layout:** declare activeTabId before it is used ([827b506](https://github.com/reymooy27/infinite/commit/827b50682f5dcd7a0bdb6935949ba16f4a1ad8dd))
+* **ssh:** reuse pooled connections for one-shot commands ([64b5730](https://github.com/reymooy27/infinite/commit/64b5730dc746c49aec52be3e9b6637484086eeb8))
+* **ssh:** reuse pooled connections for one-shot commands ([9bb0a39](https://github.com/reymooy27/infinite/commit/9bb0a39535e89ba11ee1c4e9c25f149197756544))
+
 ## [1.34.0](https://github.com/reymooy27/infinite/compare/infinite-v1.33.0...infinite-v1.34.0) (2026-12-28)
 
 
