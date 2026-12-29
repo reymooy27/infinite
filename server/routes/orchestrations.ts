@@ -8,6 +8,8 @@ import {
   deleteOrchestration,
   finishOrchestration,
   getOrchestrationDetail,
+  getWorkerDiff,
+  getWorkerOutput,
   listOrchestrations,
   listWorkers,
   pauseOrchestration,
@@ -259,6 +261,42 @@ router.post(
       res.json(await answerWorkerQuestion(workerId, String(req.params.requestId), answers, "user"));
     } catch (err) {
       fail(res, err, "Failed to answer worker question", 409);
+    }
+  },
+);
+
+router.get(
+  "/orchestrations/:id/workers/:workerId/output",
+  async (req: Request, res: Response) => {
+    try {
+      const workerId = String(req.params.workerId);
+      const detail = await getOrchestrationDetail(String(req.params.id));
+      if (!detail || !detail.workers.some((w) => w.id === workerId)) {
+        res.status(404).json({ error: "Worker not found" });
+        return;
+      }
+      const rawTail = Number(req.query.tailChars);
+      const tailChars = Number.isFinite(rawTail) && rawTail > 0 ? rawTail : undefined;
+      res.json(await getWorkerOutput(workerId, tailChars));
+    } catch (err) {
+      fail(res, err, "Failed to load worker output");
+    }
+  },
+);
+
+router.get(
+  "/orchestrations/:id/workers/:workerId/diff",
+  async (req: Request, res: Response) => {
+    try {
+      const workerId = String(req.params.workerId);
+      const detail = await getOrchestrationDetail(String(req.params.id));
+      if (!detail || !detail.workers.some((w) => w.id === workerId)) {
+        res.status(404).json({ error: "Worker not found" });
+        return;
+      }
+      res.json(await getWorkerDiff(workerId));
+    } catch (err) {
+      fail(res, err, "Failed to load worker diff");
     }
   },
 );

@@ -12,6 +12,7 @@ import {
   Terminal,
   ChevronDown,
   GitBranch,
+  GitFork,
   FileCode2,
   Sparkles,
   Workflow,
@@ -26,6 +27,7 @@ import AgentChat from "@/apps/AgentChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
 import AgentConfigPanel from "@/components/AgentConfigPanel";
 import TaskDashboardPanel from "@/components/TaskDashboardPanel";
+import OrchestratorPanel from "@/components/OrchestratorPanel";
 import PreviewPanel from "@/components/PreviewPanel";
 import ProblemsPanel from "@/components/ProblemsPanel";
 import ChecksPanel from "@/components/ChecksPanel";
@@ -80,6 +82,7 @@ import { getSSHMetadata, type SSHConnection } from "@/types";
 
 const WORKSPACE_PANELS = [
   { id: "agent", label: "Agent", icon: Sparkles },
+  { id: "orchestrator", label: "Orchestrator", icon: GitFork },
   { id: "terminal", label: "Terminal", icon: Terminal },
   { id: "git", label: "Git", icon: GitBranch },
   { id: "config", label: "Config", icon: Settings2 },
@@ -509,9 +512,11 @@ export default function FocusModeLayout({
     }, // notification inbox
     KeyO: () => {
       if (!activeProjectId) return;
-      setWorkspacePanel("agent");
+      setWorkspacePanel((prev) =>
+        prev === "orchestrator" ? "agent" : "orchestrator",
+      );
       setTabPanelOpen(false);
-    }, // opencode
+    }, // orchestrator
     KeyK: () => {
       if (!activeWindow) return;
       setPaneRefreshKey((k) => k + 1);
@@ -984,6 +989,20 @@ export default function FocusModeLayout({
                 projectId={activeProjectId}
                 activeTaskId={activeTask?.id ?? null}
                 onSelectTask={(taskId) => {
+                  void switchTask(taskId);
+                  setWorkspacePanel("agent");
+                }}
+                onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "orchestrator" && (
+              <OrchestratorPanel
+                key={`orchestrator:${activeProjectId ?? ""}`}
+                open
+                embedded
+                projectId={activeProjectId}
+                onOpenTask={(taskId) => {
                   void switchTask(taskId);
                   setWorkspacePanel("agent");
                 }}

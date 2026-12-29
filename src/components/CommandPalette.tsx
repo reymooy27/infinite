@@ -75,8 +75,16 @@ export default function CommandPalette({
         subtitle: "Focus the agent chat",
         category: "workspace",
         keywords: ["agent", "chat", "opencode", "sparkles"],
-        shortcut: "Ctrl+Shift+O",
         action: () => dispatchWorkspacePanel("agent"),
+      },
+      {
+        id: "workspace.orchestrator",
+        title: "Open Orchestrator workspace",
+        subtitle: "Lead agent, workers, and feedback",
+        category: "workspace",
+        keywords: ["orchestrator", "orchestration", "workers", "lead", "multi-agent"],
+        shortcut: "Ctrl+Shift+O",
+        action: () => dispatchWorkspacePanel("orchestrator"),
       },
       {
         id: "workspace.terminal",
