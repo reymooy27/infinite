@@ -11,6 +11,8 @@ export interface PreviewServerInfo {
   command: string;
   port: number | null;
   url: string | null;
+  /** Browser-reachable URL (SSH host + port). `url` may be a server-local tunnel. */
+  directUrl: string | null;
   status: PreviewServerStatus;
   pid: number | null;
   error: string | null;
@@ -400,6 +402,7 @@ export class LocalPreviewManager {
         command,
         port,
         url: previewUrl(port),
+        directUrl: previewUrl(port),
         status: "starting",
         pid: child.pid ?? null,
         error: null,
@@ -439,6 +442,7 @@ export class LocalPreviewManager {
       if (logPort && logPort !== entry.info.port) {
         entry.info.port = logPort;
         entry.info.url = previewUrl(logPort);
+        entry.info.directUrl = previewUrl(logPort);
       }
     };
 

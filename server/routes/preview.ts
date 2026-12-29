@@ -194,6 +194,7 @@ async function refreshRemoteEntry(
         const logPort = parsePortFromLogs(parsed.logs);
         if (logPort && logPort !== entry.info.port) {
           entry.info.port = logPort;
+          entry.info.directUrl = previewUrl(logPort, connection.host);
           try {
             const tunnel = await ensureLocalTunnel(connection, "127.0.0.1", logPort);
             entry.info.url = tunnel.url;
@@ -272,6 +273,9 @@ async function startRemotePreview(input: {
     command: input.command,
     port: input.port,
     url,
+    // The tunnel above only listens on the server host's loopback, so a
+    // browser on another machine (or outside the container) cannot reach it.
+    directUrl: previewUrl(input.port, connection.host),
     status: "running",
     pid,
     error: null,
