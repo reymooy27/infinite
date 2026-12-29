@@ -15,7 +15,6 @@ import {
   FileCode2,
   Sparkles,
   Workflow,
-  Users,
   Settings2,
   ListChecks,
   Globe,
@@ -39,7 +38,6 @@ import {
   markAutomationRun,
   normalizeAutomations,
 } from "@/lib/automationPlugins";
-import ParallelAgentsPanel from "@/components/ParallelAgentsPanel";
 import NotificationCenterPanel from "@/components/NotificationCenterPanel";
 import { unreadNotificationCount } from "@/lib/notifications";
 import {
@@ -91,7 +89,6 @@ const WORKSPACE_PANELS = [
   { id: "checks", label: "Checks", icon: ListChecks },
   { id: "code", label: "Code", icon: FileCode2 },
   { id: "automation", label: "Automations", icon: Workflow },
-  { id: "parallel", label: "Parallel", icon: Users },
   { id: "inbox", label: "Inbox", icon: Bell },
 ] as const;
 
@@ -502,11 +499,6 @@ export default function FocusModeLayout({
       setWorkspacePanel((prev) =>
         prev === "automation" ? "agent" : "automation",
       );
-      setTabPanelOpen(false);
-    },
-    KeyL: () => {
-      if (!activeProjectId) return;
-      setWorkspacePanel((prev) => (prev === "parallel" ? "agent" : "parallel"));
       setTabPanelOpen(false);
     },
     KeyB: toggleDockerPanel, // docker
@@ -970,15 +962,6 @@ export default function FocusModeLayout({
                 key={`automation:${activeScopeId}`}
                 scopeId={activeScopeId}
                 runInTerminal={runCommandInTerminal}
-                onClose={() => setWorkspacePanel("agent")}
-              />
-            )}
-
-            {workspacePanel === "parallel" && (
-              <ParallelAgentsPanel
-                key={`parallel:${activeScopeId}`}
-                projectId={activeScopeId}
-                directory={activeScopeDirectory}
                 onClose={() => setWorkspacePanel("agent")}
               />
             )}
