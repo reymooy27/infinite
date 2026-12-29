@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   FileText,
   KeyRound,
@@ -60,20 +60,31 @@ export default function AgentConfigPanel({
   const [askDraft, setAskDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  // Drafts the user is editing. A silent refresh must never wipe them.
+  const editedRef = useRef({ rule: false, mcp: false, permissions: false });
+  const savingRef = useRef(false);
+  savingRef.current = saving;
 
-  const applyData = useCallback((next: AgentConfigResponse) => {
-    setData(next);
-    setSelectedRuleId((current) => {
-      if (next.rules.some((rule) => rule.id === current)) return current;
-      return (
-        next.rules.find((rule) => rule.exists)?.id ?? next.rules[0]?.id ?? ""
-      );
-    });
-    setMcpDraft(next.mcp.content);
-    setAllowDraft(formatPolicyList(next.permissions.policy.allow));
-    setDenyDraft(formatPolicyList(next.permissions.policy.deny));
-    setAskDraft(formatPolicyList(next.permissions.policy.ask));
-  }, []);
+  const applyData = useCallback(
+    (next: AgentConfigResponse, preserveDrafts = false) => {
+      setData(next);
+      setSelectedRuleId((current) => {
+        if (next.rules.some((rule) => rule.id === current)) return current;
+        return (
+          next.rules.find((rule) => rule.exists)?.id ?? next.rules[0]?.id ?? ""
+        );
+      });
+      const edited = editedRef.current;
+      if (preserveDrafts && (edited.rule || edited.mcp || edited.permissions)) {
+        return;
+      }
+      setMcpDraft(next.mcp.content);
+      setAllowDraft(formatPolicyList(next.permissions.policy.allow));
+      setDenyDraft(formatPolicyList(next.permissions.policy.deny));
+      setAskDraft(formatPolicyList(next.permissions.policy.ask));
+    },
+    [],
+  );
 
   const load = useCallback(
     async (silent = false) => {
@@ -86,9 +97,9 @@ export default function AgentConfigPanel({
         const res = await api.get<AgentConfigResponse>(
           buildAgentConfigUrl(scopeId),
         );
-        applyData(res);
+        applyData(res, silent);
         if (!silent) setError("");
-        setNotice("");
+        if (!silent) setNotice("");
       } catch (err) {
         if (!silent) {
           setError(
@@ -106,14 +117,19 @@ export default function AgentConfigPanel({
     if (!open || !scopeId) return;
     setTab("rules");
     setNotice("");
+    editedRef.current = { rule: false, mcp: false, permissions: false };
     void load();
   }, [open, scopeId, load]);
 
   useEffect(() => {
     if (!open) return;
     const timer = setInterval(() => {
+      // Polling reads the project over SSH: skip while the tab is hidden or a
+      // save is in flight, and keep it slow enough to stay out of the way.
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (savingRef.current) return;
       void load(true);
-    }, 30_000);
+    }, 60_000);
     return () => clearInterval(timer);
   }, [open, load]);
 
@@ -124,10 +140,13 @@ export default function AgentConfigPanel({
       setRuleDraft("");
       return;
     }
+    // Never overwrite in-progress edits when the poll brings new content.
+    if (editedRef.current.rule) return;
     setRuleDraft(selectedRule.content);
   }, [selectedRule?.id, selectedRule?.content]);
 
   const selectRule = (rule: RuleEntry) => {
+    editedRef.current.rule = false;
     setSelectedRuleId(rule.id);
     setRuleDraft(rule.content);
     setNotice("");
@@ -153,6 +172,7 @@ export default function AgentConfigPanel({
             }
           : current,
       );
+      editedRef.current.rule = false;
       setNotice(`Saved ${res.rule.path}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save rule file");
@@ -173,6 +193,7 @@ export default function AgentConfigPanel({
       );
       setData((current) => (current ? { ...current, mcp: res.mcp } : current));
       setMcpDraft(res.mcp.content);
+      editedRef.current.mcp = false;
       setNotice("Saved .mcp.json");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save MCP config");
@@ -201,6 +222,7 @@ export default function AgentConfigPanel({
       setAllowDraft(formatPolicyList(res.permissions.policy.allow));
       setDenyDraft(formatPolicyList(res.permissions.policy.deny));
       setAskDraft(formatPolicyList(res.permissions.policy.ask));
+      editedRef.current.permissions = false;
       setNotice("Saved permissions policy");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save permissions");
@@ -243,7 +265,17 @@ export default function AgentConfigPanel({
         )}
         <button
           type="button"
-          onClick={() => void load()}
+          onClick={() => {
+            const dirty = editedRef.current;
+            if (
+              (dirty.rule || dirty.mcp || dirty.permissions) &&
+              !window.confirm("Discard unsaved changes and reload agent config?")
+            ) {
+              return;
+            }
+            editedRef.current = { rule: false, mcp: false, permissions: false };
+            void load();
+          }}
           disabled={!scopeId || loading}
           title="Refresh agent config"
           aria-label="Refresh agent config"
@@ -367,7 +399,10 @@ export default function AgentConfigPanel({
                   </div>
                   <textarea
                     value={ruleDraft}
-                    onChange={(e) => setRuleDraft(e.target.value)}
+                    onChange={(e) => {
+                      editedRef.current.rule = true;
+                      setRuleDraft(e.target.value);
+                    }}
                     spellCheck={false}
                     placeholder={`Write ${selectedRule.label} instructions for agents…`}
                     aria-label={`${selectedRule.label} content`}
@@ -411,7 +446,10 @@ export default function AgentConfigPanel({
               </div>
               <textarea
                 value={mcpDraft}
-                onChange={(e) => setMcpDraft(e.target.value)}
+                onChange={(e) => {
+                  editedRef.current.mcp = true;
+                  setMcpDraft(e.target.value);
+                }}
                 spellCheck={false}
                 placeholder={'{\n  "mcpServers": {}\n}'}
                 aria-label=".mcp.json content"
@@ -480,7 +518,10 @@ export default function AgentConfigPanel({
                 </span>
                 <textarea
                   value={allowDraft}
-                  onChange={(e) => setAllowDraft(e.target.value)}
+                  onChange={(e) => {
+                    editedRef.current.permissions = true;
+                    setAllowDraft(e.target.value);
+                  }}
                   spellCheck={false}
                   rows={10}
                   placeholder="bash(npm test)"
@@ -494,7 +535,10 @@ export default function AgentConfigPanel({
                 </span>
                 <textarea
                   value={askDraft}
-                  onChange={(e) => setAskDraft(e.target.value)}
+                  onChange={(e) => {
+                    editedRef.current.permissions = true;
+                    setAskDraft(e.target.value);
+                  }}
                   spellCheck={false}
                   rows={10}
                   placeholder="bash(git push)"
@@ -508,7 +552,10 @@ export default function AgentConfigPanel({
                 </span>
                 <textarea
                   value={denyDraft}
-                  onChange={(e) => setDenyDraft(e.target.value)}
+                  onChange={(e) => {
+                    editedRef.current.permissions = true;
+                    setDenyDraft(e.target.value);
+                  }}
                   spellCheck={false}
                   rows={10}
                   placeholder="bash(rm -rf *)"
