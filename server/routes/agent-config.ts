@@ -9,8 +9,10 @@ import { resolveScope, type Scope } from "../lib/scope.js";
 import type { SSHConnection } from "../lib/ssh.js";
 import {
   AGENT_CONFIG_MAX_BYTES,
+  buildPowerShellReadAllCommand,
   buildPowerShellReadFileCommand,
   buildPowerShellWriteFileCommand,
+  buildRemoteReadAllCommand,
   buildRemoteReadFileCommand,
   buildRemoteWriteFileCommand,
   ENV_FILE_NAMES,
@@ -19,6 +21,7 @@ import {
   parseEnvSecretKeys,
   parseMcpConfig,
   parsePermissions,
+  parseRemoteReadAllOutput,
   parseRemoteReadFileOutput,
   PERMISSIONS_PATH,
   RULE_FILES,
@@ -27,6 +30,7 @@ import {
   type EnvSecretKey,
   type McpParseResult,
   type PermissionPolicy,
+  type RemoteFileEntry,
   type RuleFileDefinition,
 } from "../lib/agent-config.js";
 
@@ -114,25 +118,53 @@ async function loadConfigScope(scopeId: string): Promise<ConfigScope> {
   return { scope, directory, connection };
 }
 
+/**
+ * Read every config file the panel shows in one SSH command. Reading them one
+ * per connection meant ~15 SSH handshakes per panel load (every 30s with the
+ * poller), which tripped sshd's MaxStartups and surfaced as "Connection lost
+ * before handshake". Local scopes skip this and read the files directly.
+ */
+async function readConfigBatch(
+  ctx: ConfigScope,
+): Promise<Map<string, RemoteFileEntry>> {
+  if (!ctx.connection) return new Map();
+  const result = await runRemote(ctx.connection, {
+    posix: buildRemoteReadAllCommand(ctx.directory),
+    powershell: buildPowerShellReadAllCommand(ctx.directory),
+  });
+  return parseRemoteReadAllOutput(result.stdout);
+}
+
+function remoteEntryToContent(
+  relativePath: string,
+  entry: RemoteFileEntry,
+): string | null {
+  if (!entry.found) return null;
+  if (entry.error || entry.content === null) {
+    throw new AgentConfigError(entry.error ?? "Failed to read remote file", 500);
+  }
+  if (Buffer.byteLength(entry.content, "utf8") > AGENT_CONFIG_MAX_BYTES) {
+    throw new AgentConfigError(`${relativePath} is too large to edit`, 400);
+  }
+  return entry.content;
+}
+
 async function readConfigFile(
   ctx: ConfigScope,
   relativePath: string,
+  batch?: Map<string, RemoteFileEntry>,
 ): Promise<string | null> {
   if (ctx.connection) {
-    const connection = ctx.connection;
-    const result = await runRemote(connection, {
+    const batched = batch?.get(relativePath);
+    if (batched) return remoteEntryToContent(relativePath, batched);
+    const result = await runRemote(ctx.connection, {
       posix: buildRemoteReadFileCommand(ctx.directory, relativePath),
       powershell: buildPowerShellReadFileCommand(ctx.directory, relativePath),
     });
-    const parsed = parseRemoteReadFileOutput(result.stdout);
-    if (!parsed.found) return null;
-    if (parsed.error || parsed.content === null) {
-      throw new AgentConfigError(parsed.error ?? "Failed to read remote file", 500);
-    }
-    if (Buffer.byteLength(parsed.content, "utf8") > AGENT_CONFIG_MAX_BYTES) {
-      throw new AgentConfigError(`${relativePath} is too large to edit`, 400);
-    }
-    return parsed.content;
+    return remoteEntryToContent(
+      relativePath,
+      parseRemoteReadFileOutput(result.stdout),
+    );
   }
 
   const fullPath = join(ctx.directory, relativePath);
@@ -180,10 +212,13 @@ async function writeConfigFile(
   await writeFile(fullPath, content, "utf8");
 }
 
-async function loadRules(ctx: ConfigScope): Promise<RuleEntry[]> {
+async function loadRules(
+  ctx: ConfigScope,
+  batch?: Map<string, RemoteFileEntry>,
+): Promise<RuleEntry[]> {
   return Promise.all(
     RULE_FILES.map(async (rule) => {
-      const content = await readConfigFile(ctx, rule.path);
+      const content = await readConfigFile(ctx, rule.path, batch);
       return {
         ...rule,
         exists: content !== null,
@@ -193,8 +228,11 @@ async function loadRules(ctx: ConfigScope): Promise<RuleEntry[]> {
   );
 }
 
-async function loadMcp(ctx: ConfigScope): Promise<McpEntry> {
-  const content = await readConfigFile(ctx, MCP_CONFIG_PATH);
+async function loadMcp(
+  ctx: ConfigScope,
+  batch?: Map<string, RemoteFileEntry>,
+): Promise<McpEntry> {
+  const content = await readConfigFile(ctx, MCP_CONFIG_PATH, batch);
   return {
     path: MCP_CONFIG_PATH,
     exists: content !== null,
@@ -203,8 +241,11 @@ async function loadMcp(ctx: ConfigScope): Promise<McpEntry> {
   };
 }
 
-async function loadPermissions(ctx: ConfigScope): Promise<PermissionsEntry> {
-  const content = await readConfigFile(ctx, PERMISSIONS_PATH);
+async function loadPermissions(
+  ctx: ConfigScope,
+  batch?: Map<string, RemoteFileEntry>,
+): Promise<PermissionsEntry> {
+  const content = await readConfigFile(ctx, PERMISSIONS_PATH, batch);
   return {
     path: PERMISSIONS_PATH,
     exists: content !== null,
@@ -213,10 +254,13 @@ async function loadPermissions(ctx: ConfigScope): Promise<PermissionsEntry> {
   };
 }
 
-async function loadSecrets(ctx: ConfigScope): Promise<SecretFileEntry[]> {
+async function loadSecrets(
+  ctx: ConfigScope,
+  batch?: Map<string, RemoteFileEntry>,
+): Promise<SecretFileEntry[]> {
   const entries = await Promise.all(
     ENV_FILE_NAMES.map(async (file) => {
-      const content = await readConfigFile(ctx, file);
+      const content = await readConfigFile(ctx, file, batch);
       if (content === null) return null;
       return { file, keys: parseEnvSecretKeys(content) };
     }),
@@ -225,11 +269,12 @@ async function loadSecrets(ctx: ConfigScope): Promise<SecretFileEntry[]> {
 }
 
 async function loadConfigResponse(ctx: ConfigScope) {
+  const batch = await readConfigBatch(ctx);
   const [rules, mcp, permissions, secrets] = await Promise.all([
-    loadRules(ctx),
-    loadMcp(ctx),
-    loadPermissions(ctx),
-    loadSecrets(ctx),
+    loadRules(ctx, batch),
+    loadMcp(ctx, batch),
+    loadPermissions(ctx, batch),
+    loadSecrets(ctx, batch),
   ]);
   return {
     scopeId: ctx.scope.id,
