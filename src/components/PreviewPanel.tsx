@@ -17,6 +17,7 @@ import {
   formatPreviewStatus,
   parsePreviewPort,
   previewStatusDotClass,
+  previewUrlCandidates,
   shouldPollPreview,
   type PreviewListResponse,
   type PreviewServerInfo,
@@ -49,6 +50,8 @@ export default function PreviewPanel({
   const [starting, setStarting] = useState(false);
   const [embedId, setEmbedId] = useState<string | null>(null);
   const [embedNonce, setEmbedNonce] = useState(0);
+  // Which of the candidate URLs this browser can actually reach.
+  const [embedUrl, setEmbedUrl] = useState<string | null>(null);
   const commandTouchedRef = useRef(false);
   const portTouchedRef = useRef(false);
   const scopeKey = `${scopeId}:${connectionId ?? "local"}:${directory ?? ""}`;
@@ -190,6 +193,45 @@ export default function PreviewPanel({
       ) ?? null
     : null;
 
+  // The tunnel URL the server reports is bound to the server's own loopback, so
+  // probe each candidate from the browser and embed the one that answers.
+  useEffect(() => {
+    const candidates = embeddedServer ? previewUrlCandidates(embeddedServer) : [];
+    if (candidates.length === 0) {
+      setEmbedUrl(null);
+      return;
+    }
+    let cancelled = false;
+    const probe = async (url: string) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2500);
+      try {
+        await fetch(url, { mode: "no-cors", signal: controller.signal });
+        return true;
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    (async () => {
+      for (const url of candidates) {
+        const ok = await probe(url);
+        if (cancelled) return;
+        if (ok) {
+          setEmbedUrl(url);
+          return;
+        }
+      }
+      if (!cancelled) setEmbedUrl(candidates[0]);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [embeddedServer?.id, embeddedServer?.url, embeddedServer?.directUrl, embedNonce]);
+
+  const embedSrc = embedUrl ?? embeddedServer?.url ?? null;
+
   return (
     <aside
       aria-hidden={!open}
@@ -298,7 +340,7 @@ export default function PreviewPanel({
         <div className="flex min-h-0 flex-1 flex-col border-b border-neutral-800">
           <div className="flex items-center gap-1.5 border-b border-neutral-800 bg-neutral-900/60 px-2 py-1">
             <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-neutral-400">
-              {embeddedServer.url}
+              {embedSrc}
             </span>
             <button
               type="button"
@@ -311,7 +353,7 @@ export default function PreviewPanel({
             </button>
             <button
               type="button"
-              onClick={() => window.open(embeddedServer.url ?? "", "_blank", "noopener,noreferrer")}
+              onClick={() => window.open(embedSrc ?? "", "_blank", "noopener,noreferrer")}
               title="Open in new tab"
               aria-label="Open preview in new tab"
               className="cursor-pointer rounded p-1 text-neutral-400 hover:bg-neutral-800 hover:text-white"
@@ -330,7 +372,7 @@ export default function PreviewPanel({
           </div>
           <iframe
             key={`${embeddedServer.id}:${embedNonce}`}
-            src={embeddedServer.url ?? undefined}
+            src={embedSrc ?? undefined}
             title={`Preview ${embeddedServer.name}`}
             className="min-h-0 w-full flex-1 border-0 bg-white"
           />
@@ -392,7 +434,7 @@ export default function PreviewPanel({
                     </span>
                     {server.url && (
                       <span className="min-w-0 max-w-full truncate font-mono text-sky-400/80">
-                        {server.url}
+                        {previewUrlCandidates(server)[0] ?? server.url}
                       </span>
                     )}
                   </div>
@@ -457,7 +499,11 @@ export default function PreviewPanel({
                         <button
                           type="button"
                           onClick={() =>
-                            window.open(server.url ?? "", "_blank", "noopener,noreferrer")
+                            window.open(
+                              previewUrlCandidates(server)[0] ?? server.url ?? "",
+                              "_blank",
+                              "noopener,noreferrer",
+                            )
                           }
                           title="Open preview in new tab"
                           className="flex items-center gap-1 rounded border border-neutral-700 px-1.5 py-0.5 text-[10px] text-neutral-300 transition-colors hover:bg-neutral-800 hover:text-white cursor-pointer"

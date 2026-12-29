@@ -7,6 +7,8 @@ export interface PreviewServerInfo {
   command: string;
   port: number | null;
   url: string | null;
+  /** Browser-reachable URL (SSH host + port); `url` can be a server-local tunnel. */
+  directUrl?: string | null;
   status: PreviewServerStatus;
   pid: number | null;
   error: string | null;
@@ -41,6 +43,20 @@ export function parsePreviewPort(value: unknown): number | null {
   if (!/^\d{1,5}$/.test(trimmed)) return null;
   const parsed = Number.parseInt(trimmed, 10);
   return parsed >= 1 && parsed <= 65535 ? parsed : null;
+}
+
+/**
+ * URLs worth trying for a preview, best first. The server may hand back a
+ * tunnel bound to its own loopback (`127.0.0.1:<random>`), which a browser on
+ * another machine cannot reach — the direct host URL comes first.
+ */
+export function previewUrlCandidates(
+  server: Pick<PreviewServerInfo, "url" | "directUrl">,
+): string[] {
+  const urls = [server.directUrl, server.url].filter(
+    (value): value is string => typeof value === "string" && value.length > 0,
+  );
+  return Array.from(new Set(urls));
 }
 
 export function isPreviewActive(status: PreviewServerStatus): boolean {
