@@ -141,7 +141,14 @@ function pickedEnv(raw) {
   return out;
 }
 
-function streamExec(req, res, name, args, dir, extraEnv = {}) {
+// One-shot CLIs (omp/claude/codex/agy/dsh) read piped stdin as their prompt when
+// stdin is not a TTY, so an open pipe makes them wait for EOF forever. Only the
+// ACP harnesses and explicit interactive runs get a writable stdin.
+function wantsStdin(name, interactive) {
+  return interactive === true || String(name).endsWith("-acp");
+}
+
+function streamExec(req, res, name, args, dir, extraEnv = {}, interactive = false) {
   res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-cache, no-transform" });
   const frame = (obj) => {
     if (!res.writableEnded) res.write(JSON.stringify(obj) + "\n");
@@ -156,10 +163,14 @@ function streamExec(req, res, name, args, dir, extraEnv = {}) {
   const envPath = [path.dirname(binPath), nodeDir(), process.env.PATH || ""].filter(Boolean).join(path.delimiter);
   const baseEnv = { ...process.env };
   delete baseEnv.PORT; // only a task env may set PORT; never the daemon's own
-  const proc = spawn(binPath, args, { cwd: dir, env: { ...baseEnv, PATH: envPath, ...extraEnv }, stdio: ["pipe", "pipe", "pipe"] });
+  const proc = spawn(binPath, args, {
+    cwd: dir,
+    env: { ...baseEnv, PATH: envPath, ...extraEnv },
+    stdio: [wantsStdin(name, interactive) ? "pipe" : "ignore", "pipe", "pipe"],
+  });
   const execId = crypto.randomBytes(12).toString("hex");
   execs.set(execId, proc);
-  proc.stdin.on("error", () => {});
+  proc.stdin?.on("error", () => {});
   frame({ t: "start", id: execId });
   const heartbeat = setInterval(() => frame({ t: "ping" }), 15_000);
   heartbeat.unref?.();
@@ -558,7 +569,7 @@ const server = http.createServer(async (req, res) => {
       if (!Array.isArray(body.args) || body.args.some((a) => typeof a !== "string")) {
         return send(400, { error: "args must be an array of strings" });
       }
-      return streamExec(req, res, body.bin, body.args, dir, pickedEnv(body.env));
+      return streamExec(req, res, body.bin, body.args, dir, pickedEnv(body.env), body.interactive === true);
     }
     const execInput = /^\/exec\/([a-z0-9]+)\/input$/.exec(url.pathname);
     if (req.method === "POST" && execInput) {
@@ -606,6 +617,11 @@ async function runSelfcheck(port) {
       INFINITE_TASK_ID: "t1",
     }, "env allowlist keeps only task keys");
     assert.deepEqual(pickedEnv(null), {}, "missing env is empty");
+    assert.deepEqual(
+      [wantsStdin("claude"), wantsStdin("claude-agent-acp"), wantsStdin("codex", true)],
+      [false, true, true],
+      "only ACP or explicitly interactive runs get a writable stdin",
+    );
     fs.rmSync(tmp, { recursive: true, force: true });
     assert.equal(idleDecision(null, 1_000, null, 500).action, "skip", "unknown status never releases");
     assert.equal(idleDecision(null, 1_000, true, 500).action, "busy", "busy resets the idle clock");

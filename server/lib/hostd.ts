@@ -105,7 +105,13 @@ export async function* hostdExec(
   const res = await fetch(HOSTD_URL + "/exec", {
     method: "POST",
     headers: { authorization: `Bearer ${HOSTD_TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify({ bin, args, dir, ...(env && Object.keys(env).length ? { env } : {}) }),
+    body: JSON.stringify({
+      bin,
+      args,
+      dir,
+      interactive: Boolean(onStart),
+      ...(env && Object.keys(env).length ? { env } : {}),
+    }),
     signal,
   });
   if (!res.ok || !res.body) {
