@@ -135,27 +135,27 @@ A Monaco-based editor for the active project's directory:
 - **Persistent session** — open file, unsaved content, expanded folders, and
   cached directory listings survive reloads
 
-### Voice input (local Whisper)
+### Voice input (local tinyasr)
 
 Voice input records raw PCM in the browser (16 kHz mono, 100 ms AudioWorklet
-chunks) and streams it over `/ws/voice` to a local `whisper.cpp` server. The
-server runs `ggml-small-id-q8_0.bin` (Indonesian fine-tune) with leading and
-trailing silence trimmed, the keyboard dictionary's 520+ coding terms converted
-into a Whisper initial prompt plus transcript normalization, streams live
-partial transcripts while recording, and commits 10s chunks with 1s audio
-overlap deduped at word boundaries. Nothing is sent to Google or a cloud STT
-provider.
+chunks) and streams it over `/ws/voice` to a local
+[tinyasr](https://github.com/dkaraush/tinyasr) engine. The server runs
+`id-ms.tzf` (Indonesian + Malay, ~35 MiB) with leading and trailing silence
+trimmed, the keyboard dictionary's 520+ coding terms fed as tinyasr context
+biasing plus transcript normalization, streams live partial transcripts while
+recording, and commits 10s chunks with 1s audio overlap deduped at word
+boundaries. Nothing is sent to Google or a cloud STT provider.
 
 - **Dev setup**: `npm run setup` prepares `.env`, installs dependencies,
-  downloads the pinned `ggml-small-id-q8_0.bin` (~252 MiB) into
-  `server/models/`, builds the vendored engine from `vendor/whisper.cpp` into
-  `.whisper-build/bin/whisper-server`, and applies migrations; `npm run doctor`
-  checks the result. The model is SHA-256 verified, gitignored, and a local
-  runtime asset — not committed to git. (`npm run setup:whisper` still builds
-  and downloads just the voice pieces.)
-- **Docker**: `Dockerfile.server` ships only the engine binary; the model is
+  downloads `id-ms.tzf` and `silero_vad.onnx` (~37 MiB total) into
+  `server/models/`, builds the vendored engine from `vendor/tinyasr` into
+  `.tinyasr-build/tinyasr-serve`, and applies migrations; `npm run doctor`
+  checks the result. Both files are SHA-256 verified, gitignored, and local
+  runtime assets — not committed to git. (`npm run setup:whisper` still builds
+  and downloads just the voice pieces; it needs a Rust toolchain.)
+- **Docker**: `Dockerfile.server` ships only the engine binary; the models are
   not baked into the image. On first container start the entrypoint downloads
-  it into the mounted `./server/models` directory (or reuses an existing model
+  them into the mounted `./server/models` directory (or reuses existing files)
   there), so the image stays small. Voice input is disabled until the model is
   available (`GET /api/voice/status`).
 - **Desktop shortcut**: `Ctrl/Cmd+Shift+Space` toggles voice recording for the
@@ -333,7 +333,7 @@ threads record `taskId` so they run and list inside the worktree too.
   scrollback one line at a time and auto-follows the latest output;
   **`Ctrl+Shift+K`** snaps back to live tail.
 - **Voice input** in the quick bar transcribes speech into the terminal with
-  local Whisper (`whisper.cpp` via the server; HTTPS or localhost required).
+  local tinyasr (via the server; HTTPS or localhost required).
 - **Mobile file search** opens a touch-friendly file picker for the active
   project's working directory.
 - A global **keyboard shortcut palette** (Cmd palette) lists every shortcut
@@ -520,7 +520,7 @@ Beyond copying `.env.docker` to `.env` and setting `ENCRYPTION_SECRET`:
   daemon the container reaches via `host.docker.internal`. The daemon binds
   `0.0.0.0`; narrow it with `OPENCODE_HOSTD_BIND` / `OPENCODE_SERVE_HOST` on
   untrusted networks.
-- **Voice input:** whisper.cpp and its models are built into the server image —
+- **Voice input:** tinyasr and its models are built into the server image —
   nothing to install. The browser needs `https://` or `localhost` for the
   microphone.
 - Changes to `.env` are only picked up when the container is recreated:
@@ -571,13 +571,13 @@ Docker.
 ### One-command setup (recommended)
 
 ```bash
-npm run setup    # install deps, create .env + secret, download Whisper model, build voice engine, apply DB migrations
+npm run setup    # install deps, create .env + secret, download tinyasr models, build voice engine, apply DB migrations
 npm run doctor   # verify everything is ready
 npm run dev
 ```
 
 `npm run setup -- --docker` prepares `.env` from `.env.docker` and prefetches the
-Whisper model for Docker (`docker compose up -d --build` after that).
+tinyasr models for Docker (`docker compose up -d --build` after that).
 
 ### 1. Configure environment
 
@@ -647,8 +647,9 @@ That starts the Vite dev server on `http://localhost:9871` and the
 Express/WebSocket server on `http://localhost:7891`. Open
 `http://localhost:9871`.
 
-For local voice input, run `npm run setup:whisper` once to build the engine and
-download the models (see [Voice input](#voice-input-local-whisper)).
+For local voice input, run `npm run setup:whisper` once to build the engine
+(needs `cargo` and a C++ compiler) and download the models
+(see [Voice input](#voice-input-local-tinyasr)).
 
 ### OpenCode integration (optional)
 
@@ -674,8 +675,8 @@ per project — a full chat UI over the opencode HTTP API:
 - **Plan checklist** — the session's `todowrite` progress renders as a live
   checklist above the composer (survives reloads via history replay)
 - **Syntax-highlighted code blocks** — highlight.js + one-click copy button
-- **Voice input** — dictate a message with local Whisper: 16 kHz AudioWorklet
-  capture → `/ws/voice` → `whisper.cpp`, live committed/tentative transcript,
+- **Voice input** — dictate a message with local tinyasr: 16 kHz AudioWorklet
+  capture → `/ws/voice` → `tinyasr-serve`, live committed/tentative transcript,
   5 minute max (HTTPS or localhost required)
 - **Live streaming** — SSE event stream updates the thread as parts arrive
 - **Chat font size** — adjustable in Settings → Terminal (10–24px)
@@ -947,7 +948,7 @@ docker build -f Dockerfile.server -t infinite-server .
 docker run -d \
   --name infinite-server \
   -p 7891:7891 \
-  -v "$PWD/server/models:/app/whisper/models" \
+  -v "$PWD/server/models:/app/tinyasr/models" \
   -e DATABASE_URL=file:/data/infinite.db \
   -e ENCRYPTION_SECRET=... \
   -e PORT=7891 \

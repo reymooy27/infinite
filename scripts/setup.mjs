@@ -10,11 +10,11 @@ const args = new Set(process.argv.slice(2));
 const doctorOnly = args.has("--check") || args.has("--doctor");
 const dockerMode = args.has("--docker");
 const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
-const modelName = "ggml-small-id-q8_0.bin";
+const modelName = "id-ms.tzf";
 const modelsDir = path.join(root, "server", "models");
 const modelPath = path.join(modelsDir, modelName);
-const modelSize = 264464624;
-const enginePath = path.join(root, ".whisper-build", "bin", "whisper-server");
+const modelSize = 37020915;
+const enginePath = path.join(root, ".tinyasr-build", "tinyasr-serve");
 
 let failed = false;
 const ok = (msg) => console.log(`ok    ${msg}`);
@@ -104,34 +104,34 @@ async function main() {
     }
     ensureEnv();
     if (!modelInstalled()) {
-      console.log("      downloading Whisper model (~253 MB)...");
+      console.log("      downloading tinyasr models (~35 MB)...");
       const downloaded = run(
         process.execPath,
         ["scripts/setup-whisper.mjs", "--models-only"],
         { stdio: "inherit" },
       );
-      if (downloaded.status !== 0) fail("Whisper model download failed");
-      else ok("Whisper model ready");
+      if (downloaded.status !== 0) fail("tinyasr model download failed");
+      else ok("tinyasr models ready");
     } else {
-      ok("Whisper model ready");
+      ok("tinyasr models ready");
     }
     if (!dockerMode) {
       if (!fs.existsSync(enginePath)) {
-        if (hasCommand("cmake") && hasCommand("make")) {
-          console.log("      building whisper-server...");
+        if (hasCommand("cargo") && hasCommand("c++")) {
+          console.log("      building tinyasr-serve...");
           const built = run(
             process.execPath,
             ["scripts/setup-whisper.mjs", "--build-only"],
             { stdio: "inherit" },
           );
           if (built.status !== 0) {
-            warn("whisper-server build failed; install cmake/g++ or use Docker");
+            warn("tinyasr-serve build failed; install cargo/c++ or use Docker");
           } else {
-            ok("whisper-server built");
+            ok("tinyasr-serve built");
           }
         } else {
           warn(
-            "cmake/make not found; local voice engine not built (Docker builds it automatically, or install build tools and run `npm run setup:whisper`)",
+            "cargo/c++ not found; local voice engine not built (Docker builds it automatically, or install a Rust toolchain and run `npm run setup:whisper`)",
           );
         }
       }
@@ -182,9 +182,9 @@ async function main() {
     if (!npmInstallNeeded()) ok("node_modules present");
     else fail("node_modules missing (run `npm install` or `npm run setup`)");
 
-    if (fs.existsSync(enginePath)) ok("local whisper-server built");
-    else if (hasCommand("docker", ["--version"])) warn("local whisper-server not built (Docker mode still works)");
-    else fail("local whisper-server missing (run `npm run setup` after installing cmake/make/g++)");
+    if (fs.existsSync(enginePath)) ok("local tinyasr-serve built");
+    else if (hasCommand("docker", ["--version"])) warn("local tinyasr-serve not built (Docker mode still works)");
+    else fail("local tinyasr-serve missing (run `npm run setup` after installing cargo/c++)");
 
     if (fs.existsSync(path.join(root, "infinite.db"))) ok("SQLite database ready");
     else warn("infinite.db not found yet (run `npm run db:deploy` or `npm run setup`)");

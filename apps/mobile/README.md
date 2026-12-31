@@ -34,9 +34,9 @@ Wiring in place: REST client, `/ws/ssh` socket, store, navigation, per-feature
 screens. Agent tab is live: OpenCode chat over SSE (sessions, streaming,
 permissions, questions, plan, model picker, slash commands, @mentions, session
 diff). The composer microphone streams raw 16 kHz PCM via `expo-audio` to the
-server's `/ws/voice` endpoint (local `whisper.cpp`), with live committed/
+server's `/ws/voice` endpoint (local `tinyasr`), with live committed/
 tentative transcript; it does not use the OS/Google speech recognizer. Docker
-bakes whisper.cpp and its models into the server image; native dev runs
+bakes tinyasr-serve into the server image (models download on first start); native dev runs
 `npm run setup:whisper` once. Rebuild the native app after changing
 `expo-audio` (`npx expo prebuild -p android`). Code tab is live: lazy file tree
 (search, create/rename/delete), a CodeMirror 6 editor in a WebView
