@@ -9,14 +9,14 @@ import {
   rmSync,
 } from "node:fs";
 import { stat } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { createGunzip } from "node:zlib";
 
 const rootDir = process.cwd();
-const vendorDir = path.join(rootDir, "vendor", "whisper.cpp");
+const vendorDir = path.join(rootDir, "vendor", "tinyasr");
 const args = process.argv.slice(2);
 
 function flag(name) {
@@ -28,17 +28,23 @@ function argValue(name, fallback) {
   return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
 }
 
-const buildDir = path.resolve(rootDir, argValue("--build-dir", ".whisper-build"));
+const buildDir = path.resolve(rootDir, argValue("--build-dir", ".tinyasr-build"));
 const modelDir = path.resolve(rootDir, argValue("--model-dir", "server/models"));
 const modelsOnly = flag("--models-only");
 const buildOnly = flag("--build-only");
 const force = flag("--force");
 
+// Both files are published gzipped; the checksums are of the decompressed file.
 const MODELS = [
   {
-    name: "ggml-small-id-q8_0.bin",
-    url: "https://huggingface.co/maleo-ai/whisper-small-id/resolve/main/ggml-small-id-q8_0.bin",
-    sha256: "4f976a9aeae18e30d2043887302fe35ba45e8f8cb0a9f9f727d56d32cdef33c9",
+    name: "id-ms.tzf",
+    url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/id-ms.tzf.gz",
+    sha256: "6cf71c6dff66da4e56b82cba4aa1b2042674cd3da3ba599e84e9fdf9b3533b3b",
+  },
+  {
+    name: "silero_vad.onnx",
+    url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz",
+    sha256: "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
   },
 ];
 
@@ -54,38 +60,43 @@ function run(command, commandArgs, options = {}) {
   }
 }
 
-function buildWhisperServer() {
-  if (!existsSync(path.join(vendorDir, "CMakeLists.txt"))) {
-    throw new Error(`Vendored whisper.cpp is missing at ${vendorDir}`);
+function buildEngine() {
+  if (!existsSync(path.join(vendorDir, "Cargo.toml"))) {
+    throw new Error(`Vendored tinyasr is missing at ${vendorDir}`);
   }
-  const jobs = Math.max(1, os.availableParallelism());
-  const archFlags =
-    process.arch === "x64"
-      ? ["-DGGML_NATIVE=OFF", "-DGGML_AVX2=ON", "-DGGML_FMA=ON"]
-      : ["-DGGML_NATIVE=ON"];
-
-  console.log(`[whisper] building whisper-server in ${buildDir}`);
-  run("cmake", [
-    "-S",
-    vendorDir,
-    "-B",
-    buildDir,
-    "-DCMAKE_BUILD_TYPE=Release",
-    "-DBUILD_SHARED_LIBS=OFF",
-    "-DWHISPER_BUILD_TESTS=OFF",
-    "-DWHISPER_BUILD_EXAMPLES=ON",
-    "-DWHISPER_BUILD_SERVER=ON",
-    "-DWHISPER_SDL2=OFF",
-    "-DGGML_OPENMP=ON",
-    ...archFlags,
+  const cargoDir = path.join(buildDir, "cargo");
+  console.log(`[tinyasr] building the library in ${cargoDir}`);
+  run("cargo", [
+    "build",
+    "--release",
+    "--features",
+    "c-api",
+    "--manifest-path",
+    path.join(vendorDir, "Cargo.toml"),
+    "--target-dir",
+    cargoDir,
   ]);
-  run("cmake", ["--build", buildDir, "--target", "whisper-server", "-j", String(jobs)]);
 
-  const binary = path.join(buildDir, "bin", "whisper-server");
-  if (!existsSync(binary)) {
-    throw new Error(`whisper-server was not produced at ${binary}`);
+  const library = path.join(cargoDir, "release", "libtinyasr.a");
+  if (!existsSync(library)) {
+    throw new Error(`libtinyasr.a was not produced at ${library}`);
   }
-  console.log(`[whisper] built ${binary}`);
+  const binary = path.join(buildDir, "tinyasr-serve");
+  console.log(`[tinyasr] linking ${binary}`);
+  run("c++", [
+    "-O2",
+    "-std=c++17",
+    "-I",
+    path.join(vendorDir, "include"),
+    path.join(rootDir, "native", "tinyasr-serve.cpp"),
+    library,
+    "-lpthread",
+    "-ldl",
+    "-lm",
+    "-o",
+    binary,
+  ]);
+  console.log(`[tinyasr] built ${binary}`);
 }
 
 async function sha256File(filePath) {
@@ -99,41 +110,33 @@ async function downloadModel(model) {
   if (existsSync(target)) {
     const actual = await sha256File(target);
     if (actual === model.sha256 && !force) {
-      console.log(`[whisper] model ok: ${target}`);
+      console.log(`[tinyasr] model ok: ${target}`);
       return;
     }
     if (actual !== model.sha256) {
-      console.log(`[whisper] checksum mismatch, redownloading ${model.name}`);
+      console.log(`[tinyasr] checksum mismatch, redownloading ${model.name}`);
     }
     rmSync(target, { force: true });
   }
 
   const temp = `${target}.part`;
   rmSync(temp, { force: true });
-  console.log(`[whisper] downloading ${model.name}`);
+  console.log(`[tinyasr] downloading ${model.name}`);
   const response = await fetch(model.url, { redirect: "follow" });
   if (!response.ok || !response.body) {
     throw new Error(`Download failed for ${model.name}: HTTP ${response.status}`);
   }
-  const total = Number(response.headers.get("content-length") || 0);
   const hash = createHash("sha256");
-  let received = 0;
-  let nextLog = 0.1;
 
   const source = Readable.fromWeb(response.body);
   const meter = new Transform({
     transform(chunk, _encoding, callback) {
       hash.update(chunk);
-      received += chunk.length;
-      if (total > 0 && received / total >= nextLog) {
-        console.log(`[whisper] ${model.name} ${Math.round((received / total) * 100)}%`);
-        nextLog += 0.1;
-      }
       callback(null, chunk);
     },
   });
 
-  await pipeline(source, meter, createWriteStream(temp));
+  await pipeline(source, createGunzip(), meter, createWriteStream(temp));
   const actual = hash.digest("hex");
   if (actual !== model.sha256) {
     rmSync(temp, { force: true });
@@ -143,7 +146,7 @@ async function downloadModel(model) {
   }
   renameSync(temp, target);
   const info = await stat(target);
-  console.log(`[whisper] saved ${target} (${(info.size / 1024 / 1024).toFixed(1)} MiB)`);
+  console.log(`[tinyasr] saved ${target} (${(info.size / 1024 / 1024).toFixed(1)} MiB)`);
 }
 
 async function downloadModels() {
@@ -152,17 +155,19 @@ async function downloadModels() {
 }
 
 try {
-  if (!modelsOnly) buildWhisperServer();
+  if (!modelsOnly) buildEngine();
   if (!buildOnly) await downloadModels();
-  const binary = path.join(buildDir, "bin", "whisper-server");
-  console.log("[whisper] ready");
+  const binary = path.join(buildDir, "tinyasr-serve");
+  console.log("[tinyasr] ready");
   console.log(`  binary: ${binary}`);
   console.log(`  models: ${modelDir}`);
   console.log("  start:  npm run dev");
 } catch (error) {
-  console.error(`[whisper] setup failed: ${error instanceof Error ? error.message : String(error)}`);
-  if (error instanceof Error && /cmake|compiler/i.test(error.message)) {
-    console.error("[whisper] install cmake and a C++ toolchain, then re-run npm run setup:whisper");
+  console.error(`[tinyasr] setup failed: ${error instanceof Error ? error.message : String(error)}`);
+  if (error instanceof Error && /cargo|compiler|spawn/.test(error.message)) {
+    console.error(
+      "[tinyasr] install a Rust toolchain (cargo) and a C++ compiler, then re-run npm run setup:whisper",
+    );
   }
   process.exitCode = 1;
 }

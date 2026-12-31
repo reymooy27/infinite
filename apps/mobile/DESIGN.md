@@ -32,7 +32,7 @@ Di luar scope: kanvas, drag/resize window, relay agent UI (tetap jalan di server
 HP Android (Expo app)                        Host (server sekarang, :7891)
 ├─ REST  http://<ip>:7891/api/*        ───▶  Express routes
 ├─ WS    ws://<ip>:7891/ws/ssh         ───▶  ssh2 + PTY
-├─ WS    ws://<ip>:7891/ws/voice       ───▶  local whisper.cpp (+ Silero VAD)
+├─ WS    ws://<ip>:7891/ws/voice       ───▶  local tinyasr (+ Silero VAD)
 └─ SSE   /api/opencode/:pid/proxy/event ───▶ opencode serve (via hostd)
 ```
 

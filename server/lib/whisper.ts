@@ -1,29 +1,32 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { createServer, Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { cleanTranscript } from "./voice-audio.js";
 import { CODING_PROMPT, applyCodingVocabulary } from "./voice-vocab.js";
 import { logger } from "./logger.js";
 
-const DEFAULT_MODEL = "ggml-small-id-q8_0.bin";
-const AUDIO_CTX = 512;
-const STARTUP_TIMEOUT_MS = 15_000;
-const REQUEST_TIMEOUT_MS = 45_000;
+// tinyasr-serve keeps the model resident and answers one request per line on stdin:
+//   <b64 language> \t <beam> \t <b64 context> \t <b64 audio>   ->   ok \t <b64 text>   |   err \t <b64 message>
+const DEFAULT_MODEL = "id-ms.tzf";
+const DEFAULT_VAD = "silero_vad.onnx";
+const READY_TIMEOUT_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 60_000;
 const STDERR_TAIL_CHARS = 2000;
 
-interface WhisperEngine {
+interface AsrEngine {
   child: ChildProcess;
-  port: number;
   busy: number;
   lastUsedAt: number;
   exited: boolean;
   stderrTail: string;
+  pending: { resolve: (text: string) => void; reject: (error: Error) => void } | null;
+  stdoutBuffer: string;
+  onReady: (() => void) | null;
 }
 
-let engine: WhisperEngine | null = null;
-let starting: Promise<WhisperEngine> | null = null;
+let engine: AsrEngine | null = null;
+let starting: Promise<AsrEngine> | null = null;
 let idleTimer: NodeJS.Timeout | null = null;
 
 function candidate(explicit: string | undefined, paths: string[]): string | null {
@@ -37,25 +40,29 @@ function candidate(explicit: string | undefined, paths: string[]): string | null
 function resolvePaths() {
   const cwd = process.cwd();
   const binary = candidate(process.env.WHISPER_SERVER_BIN, [
-    path.join(cwd, ".whisper-build", "bin", "whisper-server"),
-    path.join(cwd, "vendor", "whisper.cpp", "build", "bin", "whisper-server"),
-    "/app/whisper/whisper-server",
+    path.join(cwd, ".tinyasr-build", "tinyasr-serve"),
+    "/app/tinyasr/tinyasr-serve",
   ]);
   const model = candidate(process.env.WHISPER_MODEL_PATH, [
     path.join(cwd, "server", "models", DEFAULT_MODEL),
-    path.join("/app", "whisper", "models", DEFAULT_MODEL),
+    path.join("/app", "tinyasr", "models", DEFAULT_MODEL),
   ]);
   if (!binary || !existsSync(binary)) {
     throw new Error(
-      "Whisper engine belum tersedia. Jalankan `npm run setup:whisper` atau build image Docker.",
+      "Mesin tinyasr belum tersedia. Jalankan `npm run setup:whisper` atau build image Docker.",
     );
   }
   if (!model || !existsSync(model)) {
     throw new Error(
-      "Model Whisper belum tersedia. Jalankan `npm run setup:whisper` atau build image Docker.",
+      "Model tinyasr belum tersedia. Jalankan `npm run setup:whisper` atau build image Docker.",
     );
   }
-  return { binary, model };
+  // The VAD sits beside the model: tinyasr needs both to load.
+  const vad = path.join(path.dirname(model), DEFAULT_VAD);
+  if (!existsSync(vad)) {
+    throw new Error("Berkas VAD tinyasr (silero_vad.onnx) tidak ada di samping model.");
+  }
+  return { binary, model, vad };
 }
 
 function threads(): number {
@@ -76,76 +83,6 @@ function defaultLanguage(): string {
   return /^(auto|[a-z]{2,3})$/.test(language) ? language : "id";
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (!address || typeof address === "string") {
-        server.close();
-        reject(new Error("Could not allocate a local port for Whisper."));
-        return;
-      }
-      const { port } = address;
-      server.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
-
-function waitForPort(port: number, child: ChildProcess, timeoutMs: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const deadline = Date.now() + timeoutMs;
-    let settled = false;
-    const finish = (error?: Error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      child.off("exit", onExit);
-      if (error) reject(error);
-      else resolve();
-    };
-    const timer = setTimeout(
-      () => finish(new Error("Whisper server did not start in time.")),
-      timeoutMs,
-    );
-    const onExit = (code: number | null, signal: NodeJS.Signals | null) =>
-      finish(new Error(`Whisper server exited during startup (${signal ?? code ?? "unknown"}).`));
-    child.once("exit", onExit);
-
-    const attempt = () => {
-      if (settled) return;
-      const socket = createConnectionOnce(port)
-        .then(() => finish())
-        .catch(() => {
-          if (Date.now() >= deadline) {
-            finish(new Error("Whisper server did not start in time."));
-          } else {
-            setTimeout(attempt, 100);
-          }
-        });
-      void socket;
-    };
-    attempt();
-  });
-}
-
-function createConnectionOnce(port: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const socket = new Socket();
-    socket.once("connect", () => {
-      socket.destroy();
-      resolve();
-    });
-    socket.once("error", (error: Error) => {
-      socket.destroy();
-      reject(error);
-    });
-    socket.connect(port, "127.0.0.1");
-  });
-}
-
 function clearIdleTimer() {
   if (idleTimer) {
     clearTimeout(idleTimer);
@@ -153,25 +90,27 @@ function clearIdleTimer() {
   }
 }
 
-function scheduleIdleUnload(target: WhisperEngine) {
+function scheduleIdleUnload(target: AsrEngine) {
   clearIdleTimer();
   const timeout = idleTimeoutMs();
   if (timeout <= 0 || engine !== target || target.busy > 0) return;
   idleTimer = setTimeout(() => {
     if (engine === target && target.busy === 0) {
-      logger.info("[Whisper] Unloading idle engine");
+      logger.info("[TinyASR] Unloading idle engine");
       stopEngine(target);
     }
   }, timeout);
   idleTimer.unref?.();
 }
 
-function stopEngine(target: WhisperEngine | null = engine) {
+function stopEngine(target: AsrEngine | null = engine) {
   if (!target) return;
   clearIdleTimer();
   if (engine === target) engine = null;
   if (target.exited) return;
   target.exited = true;
+  target.pending?.reject(new Error("Mesin tinyasr berhenti saat memproses audio."));
+  target.pending = null;
   try {
     target.child.kill("SIGTERM");
   } catch {
@@ -187,67 +126,77 @@ function stopEngine(target: WhisperEngine | null = engine) {
   killTimer.unref?.();
 }
 
-async function startEngine(): Promise<WhisperEngine> {
-  const { binary, model } = resolvePaths();
-  const port = await freePort();
-  const language = defaultLanguage();
-  const args = [
-    "-m",
-    model,
-    "--host",
-    "127.0.0.1",
-    "--port",
-    String(port),
-    "-t",
-    String(threads()),
-    "-l",
-    language,
-    "-nt",
-    "-sns",
-    "-bs",
-    "2",
-    "-ml",
-    "-1",
-  ];
-  logger.info("[Whisper] Starting local engine", {
-    port,
+function waitForReady(target: AsrEngine, timeoutMs: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      target.onReady = null;
+      reject(new Error("Mesin tinyasr tidak siap dalam batas waktu."));
+    }, timeoutMs);
+    target.onReady = () => {
+      clearTimeout(timer);
+      target.onReady = null;
+      resolve();
+    };
+  });
+}
+
+async function startEngine(): Promise<AsrEngine> {
+  const { binary, model, vad } = resolvePaths();
+  const count = threads();
+  logger.info("[TinyASR] Starting local engine", {
     model: path.basename(model),
-    threads: threads(),
-    language,
-    beam: 2,
+    threads: count,
   });
-  const child = spawn(binary, args, {
-    stdio: ["ignore", "pipe", "pipe"],
-    env: {
-      ...process.env,
-      LD_LIBRARY_PATH: [path.dirname(binary), process.env.LD_LIBRARY_PATH]
-        .filter(Boolean)
-        .join(path.delimiter),
-    },
+  const child = spawn(binary, [model, vad, String(count)], {
+    stdio: ["pipe", "pipe", "pipe"],
   });
-  const target: WhisperEngine = {
+  const target: AsrEngine = {
     child,
-    port,
     busy: 0,
     lastUsedAt: Date.now(),
     exited: false,
     stderrTail: "",
+    pending: null,
+    stdoutBuffer: "",
+    onReady: null,
   };
+  child.stdout?.setEncoding("utf8");
+  child.stdout?.on("data", (chunk: string) => {
+    target.stdoutBuffer += chunk;
+    for (;;) {
+      const newline = target.stdoutBuffer.indexOf("\n");
+      if (newline < 0) break;
+      const line = target.stdoutBuffer.slice(0, newline);
+      target.stdoutBuffer = target.stdoutBuffer.slice(newline + 1);
+      if (line === "ready") {
+        target.onReady?.();
+        continue;
+      }
+      const pending = target.pending;
+      target.pending = null;
+      if (!pending) continue;
+      const [status, encoded] = line.split("\t");
+      const payload = Buffer.from(encoded || "", "base64").toString("utf8");
+      if (status === "ok") pending.resolve(payload);
+      else pending.reject(new Error(payload || "tinyasr gagal memproses audio."));
+    }
+  });
   child.stderr?.setEncoding("utf8");
   child.stderr?.on("data", (chunk: string) => {
     target.stderrTail = (target.stderrTail + chunk).slice(-STDERR_TAIL_CHARS);
   });
-  child.stdout?.resume();
   child.on("error", (error) => {
     target.exited = true;
-    logger.error("[Whisper] Engine process error", { error: error.message });
+    logger.error("[TinyASR] Engine process error", { error: error.message });
     if (engine === target) engine = null;
   });
   child.on("exit", (code, signal) => {
     target.exited = true;
+    target.pending?.reject(new Error("Mesin tinyasr berhenti saat memproses audio. Coba lagi."));
+    target.pending = null;
     if (engine === target) engine = null;
     if (target.busy > 0) {
-      logger.error("[Whisper] Engine exited during request", {
+      logger.error("[TinyASR] Engine exited during request", {
         code,
         signal,
         stderr: target.stderrTail.trim(),
@@ -256,7 +205,7 @@ async function startEngine(): Promise<WhisperEngine> {
   });
 
   try {
-    await waitForPort(port, child, STARTUP_TIMEOUT_MS);
+    await waitForReady(target, READY_TIMEOUT_MS);
   } catch (error) {
     stopEngine(target);
     const tail = target.stderrTail.trim();
@@ -285,50 +234,43 @@ export interface TranscribeOptions {
   beamSize?: number;
 }
 
-export async function transcribeWav(
-  wav: Buffer,
+export async function transcribePcm(
+  samples: Float32Array,
   options: TranscribeOptions = {},
 ): Promise<string> {
   await ensureWhisperServer();
   const target = engine;
-  if (!target) throw new Error("Whisper engine is not running.");
+  if (!target) throw new Error("Mesin tinyasr tidak berjalan.");
   clearIdleTimer();
   target.busy += 1;
   target.lastUsedAt = Date.now();
   try {
-    const form = new FormData();
-    form.set("file", new Blob([new Uint8Array(wav)], { type: "audio/wav" }), "audio.wav");
-    form.set("response_format", "json");
-    form.set("language", options.language || defaultLanguage());
-    form.set("no_timestamps", "true");
-    form.set("suppress_non_speech", "true");
-    form.set("temperature", "0");
-    form.set("audio_ctx", String(AUDIO_CTX));
-    if (options.beamSize) form.set("beam_size", String(options.beamSize));
-    const context = options.prompt?.trim();
-    form.set("prompt", context ? `${CODING_PROMPT} ${context}` : CODING_PROMPT);
-
-    const response = await fetch(`http://127.0.0.1:${target.port}/inference`, {
-      method: "POST",
-      body: form,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    const audio = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+    const fields = [
+      Buffer.from(options.language || defaultLanguage()).toString("base64"),
+      // beam >= 3 drops the first segment of long audio in tinyasr, so cap the default at 2.
+      String(options.beamSize || 2),
+      Buffer.from(`${CODING_PROMPT} ${options.prompt || ""}`.trim()).toString("base64"),
+      audio.toString("base64"),
+    ];
+    const text = await new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error("tinyasr terlalu lama memproses audio."));
+        stopEngine(target);
+      }, REQUEST_TIMEOUT_MS);
+      target.pending = {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      };
+      target.child.stdin?.write(`${fields.join("\t")}\n`);
     });
-    const payload = (await response.json().catch(() => null)) as
-      | { text?: string; error?: string }
-      | null;
-    if (!response.ok) {
-      throw new Error(payload?.error || `Whisper request failed (${response.status})`);
-    }
-    return applyCodingVocabulary(cleanTranscript(payload?.text || ""));
-  } catch (error) {
-    if (target.exited) {
-      throw new Error("Whisper engine berhenti saat memproses audio. Coba lagi.");
-    }
-    if (error instanceof Error && error.name === "TimeoutError") {
-      stopEngine(target);
-      throw new Error("Whisper terlalu lama memproses audio.");
-    }
-    throw error;
+    return applyCodingVocabulary(cleanTranscript(text));
   } finally {
     target.busy -= 1;
     target.lastUsedAt = Date.now();
@@ -344,7 +286,11 @@ export function whisperStatus(): {
 } {
   try {
     const { binary, model } = resolvePaths();
-    return { available: true, model: path.basename(model), engine: path.basename(binary) };
+    return {
+      available: true,
+      model: path.basename(model).replace(/\.tzf$/, ""),
+      engine: path.basename(binary),
+    };
   } catch (error) {
     return {
       available: false,
@@ -357,9 +303,9 @@ export function whisperStatus(): {
 
 export function currentWhisperModel(): string {
   try {
-    return path.basename(resolvePaths().model).replace(/^ggml-/, "").replace(/\.bin$/, "");
+    return path.basename(resolvePaths().model).replace(/\.tzf$/, "");
   } catch {
-    return DEFAULT_MODEL.replace(/^ggml-/, "").replace(/\.bin$/, "");
+    return DEFAULT_MODEL.replace(/\.tzf$/, "");
   }
 }
 

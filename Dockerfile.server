@@ -8,12 +8,13 @@ COPY prisma.config.ts ./prisma.config.ts
 ENV DATABASE_URL=file:/data/infinite.db
 RUN npm ci && npm cache clean --force
 
-FROM node:22-alpine AS whisper-builder
+FROM node:22-alpine AS tinyasr-builder
 WORKDIR /app
-RUN apk add --no-cache build-base cmake linux-headers
-COPY vendor/whisper.cpp ./vendor/whisper.cpp
+RUN apk add --no-cache build-base rust cargo
+COPY vendor/tinyasr ./vendor/tinyasr
+COPY native ./native
 COPY scripts/setup-whisper.mjs ./scripts/setup-whisper.mjs
-RUN node scripts/setup-whisper.mjs --build-only --build-dir /tmp/whisper-build
+RUN node scripts/setup-whisper.mjs --build-only --build-dir /tmp/tinyasr-build
 
 FROM node:22-alpine AS runner
 WORKDIR /app
@@ -23,8 +24,8 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY server/ ./server/
 COPY scripts/setup-whisper.mjs ./scripts/setup-whisper.mjs
 COPY prisma.config.ts ./prisma.config.ts
-COPY --from=whisper-builder /tmp/whisper-build/bin/whisper-server ./whisper/whisper-server
-RUN mkdir -p ./whisper/models \
+COPY --from=tinyasr-builder /tmp/tinyasr-build/tinyasr-serve ./tinyasr/tinyasr-serve
+RUN mkdir -p ./tinyasr/models \
   && npx tsc -p server/tsconfig.build.json --outDir ./server-build \
   && chmod +x ./server/docker-entrypoint.sh
 
@@ -32,8 +33,8 @@ ENV NODE_ENV=production
 ENV DATABASE_URL=file:/data/infinite.db
 ENV WS_PORT=7891
 ENV OPENCODE_IN_CONTAINER=1
-ENV WHISPER_SERVER_BIN=/app/whisper/whisper-server
-ENV WHISPER_MODEL_PATH=/app/whisper/models/ggml-small-id-q8_0.bin
+ENV WHISPER_SERVER_BIN=/app/tinyasr/tinyasr-serve
+ENV WHISPER_MODEL_PATH=/app/tinyasr/models/id-ms.tzf
 
 EXPOSE 7891
 ENTRYPOINT ["/sbin/tini", "--", "/app/server/docker-entrypoint.sh"]

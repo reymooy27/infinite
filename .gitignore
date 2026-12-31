@@ -16,10 +16,9 @@ node_modules
 dist
 dist-ssr
 .server-build
-.whisper-build
-server/models/*.bin
-vendor/whisper.cpp/build/
-vendor/whisper.cpp/bindings/javascript/package.json
+.tinyasr-build
+server/models/*.tzf
+server/models/*.onnx
 tsconfig.tsbuildinfo
 *.local
 

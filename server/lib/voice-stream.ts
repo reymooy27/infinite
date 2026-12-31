@@ -2,7 +2,6 @@ import type { IncomingMessage } from "node:http";
 import { WebSocket, type RawData } from "ws";
 import { logger } from "./logger.js";
 import {
-  encodeWav,
   findQuietCut,
   mergeOverlappedTranscript,
   pcm16ToFloat32,
@@ -12,7 +11,7 @@ import {
   TARGET_SAMPLE_RATE,
   trimSilence,
 } from "./voice-audio.js";
-import { currentWhisperModel, ensureWhisperServer, transcribeWav } from "./whisper.js";
+import { currentWhisperModel, ensureWhisperServer, transcribePcm } from "./whisper.js";
 
 const MAX_SESSION_SAMPLES = 5 * 60 * TARGET_SAMPLE_RATE;
 const MAX_FRAME_BYTES = 64_000;
@@ -138,8 +137,7 @@ export function handleVoiceSocket(ws: WebSocket, _req: IncomingMessage) {
   ): Promise<string> => {
     const trimmed = trimSilence(samples, TARGET_SAMPLE_RATE);
     if (trimmed.length === 0 || rms(trimmed) < SILENCE_RMS) return "";
-    const wav = encodeWav(trimmed, TARGET_SAMPLE_RATE);
-    return transcribeWav(wav, {
+    return transcribePcm(trimmed, {
       language,
       prompt: committed ? committed.slice(-160) : undefined,
       beamSize: options.beamSize,
