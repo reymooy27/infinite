@@ -1,6 +1,6 @@
 {
   "name": "infinite-agent",
-  "version": "1.34.1",
+  "version": "2.0.0",
   "description": "Infinite SSH relay agent",
   "type": "module",
   "bin": {
