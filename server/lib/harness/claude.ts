@@ -36,7 +36,7 @@ function permissionDetail(input: unknown): string {
   return String(pick).slice(0, 200);
 }
 
-function buildArgs(opts: RunHarnessOptions, streaming: boolean): string[] {
+export function buildArgs(opts: RunHarnessOptions, streaming: boolean): string[] {
   const args = streaming
     ? [
         "-p",
@@ -51,6 +51,15 @@ function buildArgs(opts: RunHarnessOptions, streaming: boolean): string[] {
     : ["-p", opts.prompt, "--output-format", "stream-json", "--verbose"];
   if (opts.model) args.push("--model", opts.model);
   if (opts.resume) args.push("--resume", opts.resume);
+  if (opts.mcpServers?.length) {
+    const mcpServers: Record<string, unknown> = {};
+    for (const server of opts.mcpServers) {
+      mcpServers[server.name] = server.url
+        ? { type: "http", url: server.url, headers: server.headers ?? {} }
+        : { command: server.command, args: server.args ?? [], env: server.env ?? {} };
+    }
+    args.push("--mcp-config", JSON.stringify({ mcpServers }));
+  }
   if (opts.mode === "plan") {
     args.push("--permission-mode", "plan");
   } else {

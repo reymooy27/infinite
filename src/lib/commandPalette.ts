@@ -1,9 +1,15 @@
 export const WORKSPACE_PANEL_EVENT = "infinite-workspace-panel";
 
-export type WorkspacePanelId = "agent" | "terminal" | "git" | "code";
+export type WorkspacePanelId =
+  | "agent"
+  | "orchestrator"
+  | "terminal"
+  | "git"
+  | "code";
 
 export const WORKSPACE_PANEL_IDS: readonly WorkspacePanelId[] = [
   "agent",
+  "orchestrator",
   "terminal",
   "git",
   "code",
@@ -12,6 +18,7 @@ export const WORKSPACE_PANEL_IDS: readonly WorkspacePanelId[] = [
 export function isWorkspacePanelId(value: unknown): value is WorkspacePanelId {
   return (
     value === "agent" ||
+    value === "orchestrator" ||
     value === "terminal" ||
     value === "git" ||
     value === "code"

@@ -13,6 +13,7 @@ export interface HarnessCapabilities {
   attachments: boolean;
   liveModels: boolean;
   interrupt: boolean;
+  mcp: boolean;
 }
 
 // Mirrors @infinite/shared harness.ts (server build cannot reach the workspace
@@ -46,6 +47,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessEntry> = {
       attachments: true,
       liveModels: true,
       interrupt: true,
+      mcp: false,
     },
   },
   claude: {
@@ -65,6 +67,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessEntry> = {
       attachments: true,
       liveModels: false,
       interrupt: true,
+      mcp: true,
     },
   },
   codex: {
@@ -84,6 +87,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessEntry> = {
       attachments: true,
       liveModels: false,
       interrupt: true,
+      mcp: true,
     },
   },
   agy: {
@@ -103,6 +107,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessEntry> = {
       attachments: true,
       liveModels: false,
       interrupt: true,
+      mcp: false,
     },
   },
   omp: {
@@ -122,6 +127,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessEntry> = {
       attachments: true,
       liveModels: false,
       interrupt: true,
+      mcp: false,
     },
   },
   dsh: {
@@ -141,6 +147,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessEntry> = {
       attachments: true,
       liveModels: false,
       interrupt: true,
+      mcp: false,
     },
   },
 };

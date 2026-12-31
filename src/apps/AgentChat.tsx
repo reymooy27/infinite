@@ -478,6 +478,7 @@ export default function AgentChat({
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const repairRef = useRef(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const newThreadRef = useRef<() => Promise<void>>(async () => {});
   const fileInputRef = useRef<HTMLInputElement>(null);
   const historyRef = useRef<Record<string, { items: string[]; cursor: number; draft: string }>>({});
 
@@ -1371,10 +1372,10 @@ export default function AgentChat({
     };
   }, [projectId, running, setAttentionFor, isProxy]);
 
-  // Automation panel / plugins can append a prompt into the composer.
-  // Project memory panel can append markdown context into the composer.
+  // Project memory panel appends markdown context into the composer.
+  // Automation/plugin prompts start a fresh session when requested.
   useEffect(() => {
-    const handler = (event: Event) => {
+    const appendContext = (event: Event) => {
       const detail = (event as CustomEvent<unknown>).detail;
       if (typeof detail !== "string" || !detail.trim()) return;
       const context = detail.trim();
@@ -1384,11 +1385,27 @@ export default function AgentChat({
       setDismissed(false);
       requestAnimationFrame(() => taRef.current?.focus());
     };
-    window.addEventListener("infinite-agent-context", handler);
-    window.addEventListener("infinite-automation-prompt", handler);
+    const handleAutomationPrompt = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ text?: unknown; newSession?: unknown } | string>
+      ).detail;
+      const text = typeof detail === "string" ? detail : detail?.text;
+      if (typeof text !== "string" || !text.trim()) return;
+      const value = text.trim();
+      const newSession =
+        typeof detail === "object" && detail?.newSession === true;
+      if (newSession) void newThreadRef.current();
+      setInput((prev) =>
+        newSession || !prev.trim() ? value : `${prev.trimEnd()}\n\n${value}`,
+      );
+      setDismissed(false);
+      requestAnimationFrame(() => taRef.current?.focus());
+    };
+    window.addEventListener("infinite-agent-context", appendContext);
+    window.addEventListener("infinite-automation-prompt", handleAutomationPrompt);
     return () => {
-      window.removeEventListener("infinite-agent-context", handler);
-      window.removeEventListener("infinite-automation-prompt", handler);
+      window.removeEventListener("infinite-agent-context", appendContext);
+      window.removeEventListener("infinite-automation-prompt", handleAutomationPrompt);
     };
   }, []);
 
@@ -1898,6 +1915,7 @@ export default function AgentChat({
     setLoadingHistory(false);
     stickRef.current = true;
   };
+  newThreadRef.current = newThread;
 
   const deleteThreadRow = async (id: string) => {
     const thread = threads.find((t) => t.id === id);

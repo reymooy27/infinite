@@ -12,11 +12,10 @@ import {
   Terminal,
   ChevronDown,
   GitBranch,
+  GitFork,
   FileCode2,
   Sparkles,
   Workflow,
-  ShieldCheck,
-  Users,
   Settings2,
   ListChecks,
   Globe,
@@ -26,9 +25,9 @@ import {
 import { SSHPane } from "@/apps/registry";
 import AgentChat from "@/apps/AgentChat";
 import FocusModeGitPanel from "@/components/FocusModeGitPanel";
-import AuditPanel from "@/components/AuditPanel";
 import AgentConfigPanel from "@/components/AgentConfigPanel";
 import TaskDashboardPanel from "@/components/TaskDashboardPanel";
+import OrchestratorPanel from "@/components/OrchestratorPanel";
 import PreviewPanel from "@/components/PreviewPanel";
 import ProblemsPanel from "@/components/ProblemsPanel";
 import ChecksPanel from "@/components/ChecksPanel";
@@ -41,7 +40,6 @@ import {
   markAutomationRun,
   normalizeAutomations,
 } from "@/lib/automationPlugins";
-import ParallelAgentsPanel from "@/components/ParallelAgentsPanel";
 import NotificationCenterPanel from "@/components/NotificationCenterPanel";
 import { unreadNotificationCount } from "@/lib/notifications";
 import {
@@ -84,6 +82,7 @@ import { getSSHMetadata, type SSHConnection } from "@/types";
 
 const WORKSPACE_PANELS = [
   { id: "agent", label: "Agent", icon: Sparkles },
+  { id: "orchestrator", label: "Orchestrator", icon: GitFork },
   { id: "terminal", label: "Terminal", icon: Terminal },
   { id: "git", label: "Git", icon: GitBranch },
   { id: "config", label: "Config", icon: Settings2 },
@@ -93,8 +92,6 @@ const WORKSPACE_PANELS = [
   { id: "checks", label: "Checks", icon: ListChecks },
   { id: "code", label: "Code", icon: FileCode2 },
   { id: "automation", label: "Automations", icon: Workflow },
-  { id: "audit", label: "Audit", icon: ShieldCheck },
-  { id: "parallel", label: "Parallel", icon: Users },
   { id: "inbox", label: "Inbox", icon: Bell },
 ] as const;
 
@@ -507,16 +504,6 @@ export default function FocusModeLayout({
       );
       setTabPanelOpen(false);
     },
-    KeyA: () => {
-      if (!activeProjectId) return;
-      setWorkspacePanel((prev) => (prev === "audit" ? "agent" : "audit"));
-      setTabPanelOpen(false);
-    },
-    KeyL: () => {
-      if (!activeProjectId) return;
-      setWorkspacePanel((prev) => (prev === "parallel" ? "agent" : "parallel"));
-      setTabPanelOpen(false);
-    },
     KeyB: toggleDockerPanel, // docker
     KeyM: toggleSysMonPanel, // system monitor
     KeyY: () => {
@@ -525,9 +512,11 @@ export default function FocusModeLayout({
     }, // notification inbox
     KeyO: () => {
       if (!activeProjectId) return;
-      setWorkspacePanel("agent");
+      setWorkspacePanel((prev) =>
+        prev === "orchestrator" ? "agent" : "orchestrator",
+      );
       setTabPanelOpen(false);
-    }, // opencode
+    }, // orchestrator
     KeyK: () => {
       if (!activeWindow) return;
       setPaneRefreshKey((k) => k + 1);
@@ -982,19 +971,6 @@ export default function FocusModeLayout({
               />
             )}
 
-            {workspacePanel === "audit" && (
-              <AuditPanel onClose={() => setWorkspacePanel("agent")} />
-            )}
-
-            {workspacePanel === "parallel" && (
-              <ParallelAgentsPanel
-                key={`parallel:${activeScopeId}`}
-                projectId={activeScopeId}
-                directory={activeScopeDirectory}
-                onClose={() => setWorkspacePanel("agent")}
-              />
-            )}
-
             {workspacePanel === "config" && (
               <AgentConfigPanel
                 key={`config:${activeScopeId}:${workspaceConnectionId ?? "local"}:${workspaceDirectory ?? ""}`}
@@ -1013,6 +989,20 @@ export default function FocusModeLayout({
                 projectId={activeProjectId}
                 activeTaskId={activeTask?.id ?? null}
                 onSelectTask={(taskId) => {
+                  void switchTask(taskId);
+                  setWorkspacePanel("agent");
+                }}
+                onClose={() => setWorkspacePanel("agent")}
+              />
+            )}
+
+            {workspacePanel === "orchestrator" && (
+              <OrchestratorPanel
+                key={`orchestrator:${activeProjectId ?? ""}`}
+                open
+                embedded
+                projectId={activeProjectId}
+                onOpenTask={(taskId) => {
                   void switchTask(taskId);
                   setWorkspacePanel("agent");
                 }}

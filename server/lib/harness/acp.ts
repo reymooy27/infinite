@@ -1,7 +1,28 @@
 import type { HarnessEvent, HarnessQuestionInfo } from "../../routes/claude.js";
 import type { HarnessBin } from "../harness-bin.js";
-import type { RunHarnessOptions, RunHarnessResult } from "./adapter.js";
+import type { HarnessMcpServer, RunHarnessOptions, RunHarnessResult } from "./adapter.js";
 import { execHarness, type ExecHandle } from "./exec.js";
+
+// ACP v1 session mcpServers entries. Stdio servers have no `type` discriminator;
+// HTTP servers require one plus a headers array.
+export function toAcpMcpServers(servers: HarnessMcpServer[] | undefined): Record<string, unknown>[] {
+  return (servers ?? []).map((server) => {
+    if (server.url) {
+      return {
+        type: "http",
+        name: server.name,
+        url: server.url,
+        headers: Object.entries(server.headers ?? {}).map(([name, value]) => ({ name, value })),
+      };
+    }
+    return {
+      name: server.name,
+      command: server.command ?? "",
+      args: server.args ?? [],
+      env: Object.entries(server.env ?? {}).map(([name, value]) => ({ name, value })),
+    };
+  });
+}
 
 interface RpcMessage {
   jsonrpc?: string;
@@ -384,13 +405,14 @@ export async function runAcp(
       },
       clientInfo: { name: "Infinite", version: "1.0" },
     });
+    const mcpServers = toAcpMcpServers(opts.mcpServers);
     let sessionInfo: Record<string, unknown> = {};
     if (opts.resume) {
       try {
         sessionInfo = ((await request("session/resume", {
           sessionId: opts.resume,
           cwd: opts.directory,
-          mcpServers: [],
+          mcpServers,
         })) ?? {}) as Record<string, unknown>;
         sessionId = opts.resume;
       } catch {
@@ -399,7 +421,7 @@ export async function runAcp(
           sessionInfo = ((await request("session/load", {
             sessionId: opts.resume,
             cwd: opts.directory,
-            mcpServers: [],
+            mcpServers,
           })) ?? {}) as Record<string, unknown>;
           sessionId = opts.resume;
         } catch {
@@ -412,7 +434,7 @@ export async function runAcp(
     if (!sessionId) {
       sessionInfo = ((await request("session/new", {
         cwd: opts.directory,
-        mcpServers: [],
+        mcpServers,
       })) ?? {}) as Record<string, unknown>;
       sessionId = String(sessionInfo.sessionId ?? "");
     }

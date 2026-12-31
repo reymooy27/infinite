@@ -170,6 +170,7 @@ export interface HarnessCapabilities {
   attachments: boolean;
   liveModels: boolean;
   interrupt: boolean;
+  mcp: boolean;
 }
 
 export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
@@ -183,6 +184,7 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     attachments: true,
     liveModels: true,
     interrupt: true,
+    mcp: false,
   },
   claude: {
     persistentSessions: true,
@@ -194,6 +196,7 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     attachments: true,
     liveModels: false,
     interrupt: true,
+    mcp: true,
   },
   codex: {
     persistentSessions: false,
@@ -205,6 +208,7 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     attachments: true,
     liveModels: false,
     interrupt: true,
+    mcp: true,
   },
   agy: {
     persistentSessions: true,
@@ -216,6 +220,7 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     attachments: true,
     liveModels: false,
     interrupt: true,
+    mcp: false,
   },
   omp: {
     persistentSessions: true,
@@ -227,6 +232,7 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     attachments: true,
     liveModels: false,
     interrupt: true,
+    mcp: false,
   },
   dsh: {
     persistentSessions: true,
@@ -238,5 +244,6 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     attachments: true,
     liveModels: false,
     interrupt: true,
+    mcp: false,
   },
 };

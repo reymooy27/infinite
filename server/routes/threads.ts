@@ -12,12 +12,9 @@ import {
   type HarnessId,
 } from "../lib/harness-registry.js";
 import { createCheckpoint, restoreCheckpoint } from "../lib/checkpoints.js";
-import { resolveScope } from "../lib/scope.js";
 import { scopeEnv } from "../lib/task-env.js";
+import { executeThreadTurn, threadScope } from "../lib/thread-runner.js";
 import {
-  addPendingPermission,
-  addPendingQuestion,
-  broadcast,
   createRun,
   finishRun,
   getRun,
@@ -27,13 +24,10 @@ import {
   pendingQuestions,
   replyPermission,
   replyQuestion,
-  setQuestionResolver,
-  setRunResolver,
   subscribeRun,
 } from "../lib/thread-runs.js";
 import {
   addCheckpoint,
-  appendThreadEvent,
   createThread,
   deleteThread,
   getCheckpoint,
@@ -42,26 +36,13 @@ import {
   listThreads,
   loadThreadMessages,
   normalizeSessionTitle,
-  partsFromHarness,
   renameThread,
-  setProviderSession,
   updateThread,
   type ThreadDto,
 } from "../lib/thread-store.js";
 
 function asHarness(value: unknown): HarnessId | null {
   return isHarnessId(value) ? value : null;
-}
-
-function partId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-// A thread runs in its owning task's worktree when taskId is set, otherwise in
-// the project root. Both resolve through the same scope helper the agent routes use.
-async function threadScope(thread: ThreadDto): Promise<{ directory: string | null; connectionId: number | null }> {
-  const scope = await resolveScope(thread.taskId ?? thread.projectId);
-  return { directory: scope?.directory ?? null, connectionId: scope?.connectionId ?? null };
 }
 
 const router = Router();
@@ -376,159 +357,56 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
   const attachments = materializeAttachments(req.body?.attachments);
   const promptWithFiles = attachments.note ? `${attachments.note}${prompt}` : prompt;
 
+  const { directory } = await threadScope(thread);
+  if (!directory) {
+    cleanupAttachments(attachments.dir);
+    res.status(400).json({ error: "Project has no directory" });
+    return;
+  }
+
   const run = createRun(thread.id);
   if (!run) {
+    cleanupAttachments(attachments.dir);
     res.status(409).json({ error: "Thread is already running" });
     return;
   }
 
-  let persist: Promise<void> = Promise.resolve();
-  let hadError = false;
-  let providerSessionId = thread.providerSessionId;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let removeSubscriber: (() => void) | undefined;
 
-  // Catch at construction, not in `finally`: the persist chain can reject while
-  // runHarnessStream is still awaiting, and Node kills the process on an
-  // unhandled rejection. Swallowing here keeps `persist` always-resolving.
-  const track = (fn: () => Promise<void>) => {
-    persist = persist.then(fn).catch((err) => {
-      hadError = true;
-      logger.error("[Threads] persist error", {
-        threadId: thread.id,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
+  res.setHeader("content-type", "text/event-stream");
+  res.setHeader("cache-control", "no-cache, no-transform");
+  res.setHeader("x-accel-buffering", "no");
+  res.flushHeaders();
+
+  const writeEvent = (event: HarnessEvent) => {
+    if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`);
   };
+  run.subscribers.add(writeEvent);
+  removeSubscriber = () => run.subscribers.delete(writeEvent);
+
+  // A claude turn can go silent for long stretches while it thinks, so nothing
+  // is written between events and the proxy/transport buffers the response —
+  // the UI looks stale until a hard refresh. A comment heartbeat keeps bytes
+  // flowing; the client only parses `data:` lines, so it ignores these.
+  heartbeat = setInterval(() => {
+    if (!res.writableEnded) res.write(": ping\n\n");
+  }, 15_000);
+  res.on("close", () => {
+    if (heartbeat) clearInterval(heartbeat);
+    removeSubscriber?.();
+  });
 
   try {
-    const { directory, connectionId } = await threadScope(thread);
-    if (!directory) {
-      res.status(400).json({ error: "Project has no directory" });
-      return;
-    }
-    const runProblem = agentPreflight(
-      { directory, connectionId },
-      harness.id,
-      { checkLocalDirectory: !hostdConfigured },
-    );
-
-    res.setHeader("content-type", "text/event-stream");
-    res.setHeader("cache-control", "no-cache, no-transform");
-    res.setHeader("x-accel-buffering", "no");
-    res.flushHeaders();
-
-    const writeEvent = (event: HarnessEvent) => {
-      if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`);
-    };
-    run.subscribers.add(writeEvent);
-    removeSubscriber = () => run.subscribers.delete(writeEvent);
-    const send = (event: HarnessEvent) => broadcast(thread.id, event);
-
-    // A claude turn can go silent for long stretches while it thinks, so nothing
-    // is written between events and the proxy/transport buffers the response —
-    // the UI looks stale until a hard refresh. A comment heartbeat keeps bytes
-    // flowing; the client only parses `data:` lines, so it ignores these.
-    heartbeat = setInterval(() => {
-      if (!res.writableEnded) res.write(": ping\n\n");
-    }, 15_000);
-    res.on("close", () => {
-      if (heartbeat) clearInterval(heartbeat);
-      removeSubscriber?.();
-    });
-
-    // The client streams this endpoint with EventSource, which surfaces a
-    // non-2xx body as a generic "Connection error". Emit the reason as a normal
-    // event instead so the user sees the real cause.
-    if (runProblem) {
-      hadError = true;
-      send({ type: "error", message: runProblem });
-      if (!res.writableEnded) {
-        res.write("data: [DONE]\n\n");
-        res.end();
-      }
-      return;
-    }
-
-    const checkpointLabel = prompt.trim().slice(0, 60);
-    const checkpoint = await createCheckpoint(directory, checkpointLabel).catch(() => null);
-    if (checkpoint) await addCheckpoint(thread.id, checkpoint, checkpointLabel).catch(() => {});
-
-    if (!thread.title || thread.title === "New task") {
-      await updateThread(thread.id, { title: prompt.trim().slice(0, 60) });
-    }
-    await updateThread(thread.id, { status: "running", ...(model ? { modelLabel: model } : {}) });
-    await appendThreadEvent(thread.id, "user", [
-      { id: partId(), type: "text", text: prompt.trim() },
-    ]);
-
-    const handle = (event: HarnessEvent) => {
-      if (event.type === "error") hadError = true;
-      if (event.type === "session") {
-        if (event.sessionId && event.sessionId !== providerSessionId) {
-          const sessionId = event.sessionId;
-          providerSessionId = sessionId;
-          track(() => setProviderSession(thread.id, sessionId, model ?? thread.modelLabel));
-        }
-      }
-      if (event.type === "question") {
-        addPendingQuestion(thread.id, event.question);
-      }
-      if (event.type === "message") {
-        const role = event.role;
-        const parts = partsFromHarness(event.parts, partId());
-        track(() => appendThreadEvent(thread.id, role, parts));
-      }
-      if (event.type === "error") {
-        const message = event.message;
-        track(() =>
-          appendThreadEvent(thread.id, "assistant", [{ id: partId(), type: "text", text: message }]),
-        );
-      }
-      send(event);
-    };
-
-    await runHarnessStream({
-      harness: harness.id,
-      directory,
-      env: await scopeEnv(thread.taskId ?? undefined),
-      prompt: promptWithFiles,
-      model,
-      resume: thread.providerSessionId ?? undefined,
-      mode,
-      signal: run.controller.signal,
-      onEvent: handle,
-      onPermission: (perm) => {
-        const entry = {
-          requestID: perm.requestID,
-          sessionId: providerSessionId ?? thread.id,
-          label: perm.label,
-          detail: perm.detail,
-        };
-        addPendingPermission(thread.id, entry);
-        send({ type: "permission", ...entry });
-      },
-      onResolveReady: (resolve) => setRunResolver(thread.id, resolve),
-      onQuestionResolveReady: (resolve) => setQuestionResolver(thread.id, resolve),
-    });
-  } catch (err) {
-    hadError = true;
-    const message = err instanceof Error ? err.message : String(err);
-    logger.error("[Threads] run error", { threadId: thread.id, error: message });
-    broadcast(thread.id, { type: "error", message });
+    await executeThreadTurn(thread, run, { prompt: promptWithFiles, model, mode });
   } finally {
     if (heartbeat) clearInterval(heartbeat);
     removeSubscriber?.();
-    setRunResolver(thread.id, null);
-    setQuestionResolver(thread.id, null);
     cleanupAttachments(attachments.dir);
-    await persist;
-    await updateThread(thread.id, { status: hadError ? "error" : "idle" }).catch(() => {});
     if (!res.writableEnded) {
       res.write("data: [DONE]\n\n");
       res.end();
     }
-    finishRun(thread.id, run);
   }
 });
 

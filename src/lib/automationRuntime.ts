@@ -1,7 +1,10 @@
 import { isSafeAutomationUrl, type AutomationAction } from "./automationPlugins";
+import { WORKSPACE_PANEL_EVENT } from "./commandPalette";
 
 export interface RunAutomationOptions {
   runInTerminal?: (command: string) => boolean;
+  // Manual play reveals the agent panel with a fresh session draft.
+  focusAgent?: boolean;
 }
 
 export interface RunAutomationResult {
@@ -28,9 +31,17 @@ export async function runAutomationAction(
     return { ok: false, outcome: "blocked", message: "Automation payload is empty" };
   }
   if (action === "prompt") {
+    const focusAgent = options.focusAgent === true;
     window.dispatchEvent(
-      new CustomEvent("infinite-automation-prompt", { detail: value }),
+      new CustomEvent("infinite-automation-prompt", {
+        detail: { text: value, newSession: focusAgent },
+      }),
     );
+    if (focusAgent) {
+      window.dispatchEvent(
+        new CustomEvent(WORKSPACE_PANEL_EVENT, { detail: { panel: "agent" } }),
+      );
+    }
     return {
       ok: true,
       outcome: "prompt",

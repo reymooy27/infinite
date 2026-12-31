@@ -10,6 +10,17 @@ export interface PendingPermission {
   detail: string;
 }
 
+// MCP server injected into a harness session. Stdio when `command` is set;
+// HTTP when `url` is set.
+export interface HarnessMcpServer {
+  name: string;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string;
+  headers?: Record<string, string>;
+}
+
 export interface RunHarnessOptions {
   harness: RunHarness;
   directory: string;
@@ -18,6 +29,7 @@ export interface RunHarnessOptions {
   resume?: string;
   mode?: RunMode;
   env?: Record<string, string>;
+  mcpServers?: HarnessMcpServer[];
   signal: AbortSignal;
   onEvent: (event: HarnessEvent) => void;
   onPermission?: (req: PendingPermission) => void;

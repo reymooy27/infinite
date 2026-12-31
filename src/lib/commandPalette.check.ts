@@ -71,7 +71,14 @@ const commands: PaletteCommand[] = [
 ];
 
 assert.equal(WORKSPACE_PANEL_EVENT, "infinite-workspace-panel");
-assert.deepEqual([...WORKSPACE_PANEL_IDS], ["agent", "terminal", "git", "code"]);
+assert.deepEqual([...WORKSPACE_PANEL_IDS], [
+  "agent",
+  "orchestrator",
+  "terminal",
+  "git",
+  "code",
+]);
+assert.equal(isWorkspacePanelId("orchestrator"), true);
 assert.equal(isWorkspacePanelId("agent"), true);
 assert.equal(isWorkspacePanelId("inbox"), false);
 assert.equal(isWorkspacePanelId(null), false);
