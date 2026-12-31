@@ -1,5 +1,37 @@
 # Changelog
 
+## [2.0.0](https://github.com/reymooy27/infinite/compare/infinite-v1.34.1...infinite-v2.0.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **voice:** replace whisper.cpp with tinyasr
+* remove parallel agents panel
+* remove access and audit feature
+
+### Features
+
+* add agent orchestration core ([7235412](https://github.com/reymooy27/infinite/commit/72354123c550fc6792bb0e079f3ee610bcc95f62))
+* add agent orchestration workspace ([807346c](https://github.com/reymooy27/infinite/commit/807346c12357bcaee23cca09120e3ea5f48c5cb4))
+* add orchestrator workspace panel ([07de982](https://github.com/reymooy27/infinite/commit/07de9828cedc1913238370662e7ed3ec91f22eb1))
+* focus agent with new session on plugin play ([f844ce4](https://github.com/reymooy27/infinite/commit/f844ce463d4265062ca904e46d0d01bbecc41c89))
+* **omp:** put FreePi free models first ([6a1205b](https://github.com/reymooy27/infinite/commit/6a1205b85f3c88b68c4ecd73832c5e94e0d150ae))
+* remove access and audit feature ([bd9a235](https://github.com/reymooy27/infinite/commit/bd9a235f80178349b9917374ccd88c8e833b9990))
+* remove parallel agents panel ([232158d](https://github.com/reymooy27/infinite/commit/232158dec19c896ba3b0f9c2a87419f4b6b25396))
+* **voice:** replace whisper.cpp with tinyasr ([0aa7468](https://github.com/reymooy27/infinite/commit/0aa746864014a8955c3703447d00738a2276dc99))
+
+
+### Bug Fixes
+
+* add orchestration db migration ([cc6e05b](https://github.com/reymooy27/infinite/commit/cc6e05b0e34eb222cf3370e885f4ba2e540aba3c))
+* **hostd:** stop one-shot CLIs waiting on stdin ([03a5c9b](https://github.com/reymooy27/infinite/commit/03a5c9b57d2918c76b501d23e7799a6e23424ae4))
+* **hostd:** stop one-shot CLIs waiting on stdin ([591588d](https://github.com/reymooy27/infinite/commit/591588d4fbfa724f1ba930dc3e94fbe737eb8cc6))
+* **models:** keep every provider in cached catalog ([f776780](https://github.com/reymooy27/infinite/commit/f7767800ed2523646934e202c7e971e8d06dffe4))
+* **preview:** hand the browser a reachable preview url ([8dd69f9](https://github.com/reymooy27/infinite/commit/8dd69f9f2bfc8a41e6e75b8a5b62b21671e1b2fd))
+* **preview:** hand the browser a reachable preview url ([7818f60](https://github.com/reymooy27/infinite/commit/7818f60c3b6154fc357fd6c94735b0bb2ad0742e))
+* **preview:** kill full process tree on stop ([1967f4b](https://github.com/reymooy27/infinite/commit/1967f4b0ae9d13da4add2f274da041e630391de6))
+* **voice:** drop unused setup imports ([c38f240](https://github.com/reymooy27/infinite/commit/c38f2401093155e65160bb6062e3d6c4d684980a))
+
 ## [1.34.1](https://github.com/reymooy27/infinite/compare/infinite-v1.34.0...infinite-v1.34.1) (2026-12-29)
 
 
