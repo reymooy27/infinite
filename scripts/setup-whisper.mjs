@@ -9,7 +9,6 @@ import {
   rmSync,
 } from "node:fs";
 import { stat } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { Readable, Transform } from "node:stream";
@@ -128,13 +127,11 @@ async function downloadModel(model) {
     throw new Error(`Download failed for ${model.name}: HTTP ${response.status}`);
   }
   const hash = createHash("sha256");
-  let received = 0;
 
   const source = Readable.fromWeb(response.body);
   const meter = new Transform({
     transform(chunk, _encoding, callback) {
       hash.update(chunk);
-      received += chunk.length;
       callback(null, chunk);
     },
   });
