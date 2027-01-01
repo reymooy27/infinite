@@ -13,6 +13,8 @@ export interface PreviewServerInfo {
   url: string | null;
   /** Browser-reachable URL (SSH host + port). `url` may be a server-local tunnel. */
   directUrl: string | null;
+  browserPort?: number;
+  browserReady?: boolean;
   status: PreviewServerStatus;
   pid: number | null;
   error: string | null;
@@ -468,6 +470,12 @@ export class LocalPreviewManager {
   get(id: string): PreviewServerInfo | null {
     const entry = this.entries.get(id);
     return entry ? snapshot(entry) : null;
+  }
+
+  hasActivePort(port: number): boolean {
+    return [...this.entries.values()].some(({ info }) =>
+      info.port === port && (info.status === "starting" || info.status === "running"),
+    );
   }
 
   async start(input: {

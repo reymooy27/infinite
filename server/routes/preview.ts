@@ -8,6 +8,7 @@ import { logger } from "../lib/logger.js";
 import { resolveScope } from "../lib/scope.js";
 import { detectRemoteOs, runRemote } from "../lib/remote.js";
 import { ensureLocalTunnel, type SSHConnection } from "../lib/ssh.js";
+import { isPreviewPortListening } from "../lib/preview-port.js";
 import {
   buildRemotePreviewDetectCommand,
   buildRemotePreviewInspectCommand,
@@ -331,7 +332,13 @@ async function listPreviewServers(
   connectionId: number | null,
 ): Promise<PreviewServerInfo[]> {
   if (!connectionId) {
-    return localPreviewManager.list(scopeId);
+    const browserPort = parsePort(process.env.PREVIEW_PORT_3000);
+    const servers = localPreviewManager.list(scopeId);
+    return Promise.all(servers.map(async (server) => {
+      if (server.port !== 3000 || !browserPort) return server;
+      const browserReady = server.status === "running" && await isPreviewPortListening(3000);
+      return { ...server, browserPort, browserReady };
+    }));
   }
   const connection = await loadConnection(connectionId);
   const remoteOs = await detectRemoteOs(connection);

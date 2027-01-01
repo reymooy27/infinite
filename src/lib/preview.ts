@@ -9,6 +9,8 @@ export interface PreviewServerInfo {
   url: string | null;
   /** Browser-reachable URL (SSH host + port); `url` can be a server-local tunnel. */
   directUrl?: string | null;
+  browserPort?: number | null;
+  browserReady?: boolean;
   status: PreviewServerStatus;
   pid: number | null;
   error: string | null;
@@ -53,8 +55,12 @@ export function parsePreviewPort(value: unknown): number | null {
  * another machine cannot reach — the direct host URL comes first.
  */
 export function previewUrlCandidates(
-  server: Pick<PreviewServerInfo, "url" | "directUrl">,
+  server: Pick<PreviewServerInfo, "url" | "directUrl" | "browserPort">,
+  hostname?: string,
 ): string[] {
+  if (server.browserPort && hostname) {
+    return [`http://${hostname}:${server.browserPort}`];
+  }
   const urls = [server.directUrl, server.url].filter(
     (value): value is string => typeof value === "string" && value.length > 0,
   );

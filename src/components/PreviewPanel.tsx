@@ -52,6 +52,7 @@ export default function PreviewPanel({
   const [embedNonce, setEmbedNonce] = useState(0);
   // Which of the candidate URLs this browser can actually reach.
   const [embedUrl, setEmbedUrl] = useState<string | null>(null);
+  const hostname = window.location.hostname;
   const commandTouchedRef = useRef(false);
   const portTouchedRef = useRef(false);
   const scopeKey = `${scopeId}:${connectionId ?? "local"}:${directory ?? ""}`;
@@ -199,28 +200,29 @@ export default function PreviewPanel({
       ) ?? null
     : null;
 
-  // The tunnel URL the server reports is bound to the server's own loopback, so
-  // probe each candidate from the browser and embed the one that answers.
+  const { url, directUrl, browserPort } = embeddedServer ?? {};
   useEffect(() => {
-    const candidates = embeddedServer ? previewUrlCandidates(embeddedServer) : [];
+    setEmbedUrl(null);
+    if (browserPort) return;
+    const candidates = previewUrlCandidates({ url: url ?? null, directUrl });
     if (candidates.length === 0) {
-      setEmbedUrl(null);
       return;
     }
     let cancelled = false;
+    const controller = new AbortController();
     const probe = async (url: string) => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 2500);
       try {
-        await fetch(url, { mode: "no-cors", signal: controller.signal });
+        await fetch(url, {
+          mode: "no-cors",
+          cache: "no-store",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(2500)]),
+        });
         return true;
       } catch {
         return false;
-      } finally {
-        clearTimeout(timer);
       }
     };
-    (async () => {
+    const selectUrl = async () => {
       for (const url of candidates) {
         const ok = await probe(url);
         if (cancelled) return;
@@ -230,13 +232,18 @@ export default function PreviewPanel({
         }
       }
       if (!cancelled) setEmbedUrl(candidates[0]);
-    })();
+    };
+    void selectUrl();
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [embeddedServer?.id, embeddedServer?.url, embeddedServer?.directUrl, embedNonce]);
+  }, [embeddedServer?.id, url, directUrl, browserPort, embedNonce]);
 
-  const embedSrc = embedUrl ?? embeddedServer?.url ?? null;
+  const embedAddress = embeddedServer ? previewUrlCandidates(embeddedServer, hostname)[0] : undefined;
+  const embedSrc = browserPort
+    ? (embeddedServer?.browserReady ? embedAddress : undefined)
+    : embedUrl ?? embedAddress;
 
   return (
     <aside
@@ -346,7 +353,7 @@ export default function PreviewPanel({
         <div className="flex min-h-0 flex-1 flex-col border-b border-neutral-800">
           <div className="flex items-center gap-1.5 border-b border-neutral-800 bg-neutral-900/60 px-2 py-1">
             <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-neutral-400">
-              {embedSrc}
+              {embedAddress}
             </span>
             <button
               type="button"
@@ -359,7 +366,7 @@ export default function PreviewPanel({
             </button>
             <button
               type="button"
-              onClick={() => window.open(embedSrc ?? "", "_blank", "noopener,noreferrer")}
+              onClick={() => window.open(embedSrc ?? embedAddress, "_blank", "noopener,noreferrer")}
               title="Open in new tab"
               aria-label="Open preview in new tab"
               className="cursor-pointer rounded p-1 text-neutral-400 hover:bg-neutral-800 hover:text-white"
@@ -376,12 +383,18 @@ export default function PreviewPanel({
               <X size={11} />
             </button>
           </div>
-          <iframe
-            key={`${embeddedServer.id}:${embedNonce}`}
-            src={embedSrc ?? undefined}
-            title={`Preview ${embeddedServer.name}`}
-            className="min-h-0 w-full flex-1 border-0 bg-white"
-          />
+          {embedSrc ? (
+            <iframe
+              key={`${embeddedServer.id}:${embedNonce}`}
+              src={embedSrc}
+              title={`Preview ${embeddedServer.name}`}
+              className="min-h-0 w-full flex-1 border-0 bg-white"
+            />
+          ) : (
+            <div role="status" className="flex flex-1 items-center justify-center p-3 text-xs text-neutral-400">
+              Waiting for the preview server…
+            </div>
+          )}
         </div>
       )}
 
@@ -440,7 +453,7 @@ export default function PreviewPanel({
                     </span>
                     {server.url && (
                       <span className="min-w-0 max-w-full truncate font-mono text-sky-400/80">
-                        {previewUrlCandidates(server)[0] ?? server.url}
+                        {previewUrlCandidates(server, hostname)[0] ?? server.url}
                       </span>
                     )}
                   </div>
@@ -506,7 +519,7 @@ export default function PreviewPanel({
                           type="button"
                           onClick={() =>
                             window.open(
-                              previewUrlCandidates(server)[0] ?? server.url ?? "",
+                              previewUrlCandidates(server, hostname)[0] ?? server.url ?? "",
                               "_blank",
                               "noopener,noreferrer",
                             )

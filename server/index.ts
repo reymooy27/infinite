@@ -56,7 +56,8 @@ import filesRouter from "./routes/files.js";
 import agentConfigRouter from "./routes/agent-config.js";
 import taskDashboardRouter from "./routes/task-dashboard.js";
 import previewRouter from "./routes/preview.js";
-import { localPreviewManager } from "./lib/preview-servers.js";
+import { localPreviewManager, parsePort } from "./lib/preview-servers.js";
+import { createPreviewPort } from "./lib/preview-port.js";
 import diagnosticsRouter from "./routes/diagnostics.js";
 import searchRouter from "./routes/search.js";
 import pushRouter from "./routes/push.js";
@@ -881,6 +882,16 @@ wss.on("error", (err) => {
 });
 
 const PORT = process.env.WS_PORT || 7891;
+const previewPort = parsePort(process.env.PREVIEW_PORT_3000);
+const preview = previewPort
+  ? createPreviewPort(3000, () => localPreviewManager.hasActivePort(3000))
+  : null;
+if (preview && previewPort) {
+  preview.server.on("error", (error) => {
+    logger.error("[Preview] listener failed", { port: previewPort, error: error.message });
+  });
+  preview.server.listen(previewPort, "0.0.0.0");
+}
 const bootTime = new Date();
 server.listen(PORT, () => {
   logger.info(`Server started`, {
@@ -910,6 +921,7 @@ server.listen(PORT, () => {
 function shutdown(signal: string) {
   logger.info(`${signal} received, shutting down...`);
   localPreviewManager.stopAll();
+  preview?.close();
   shutdownWhisperServer();
   wss.clients.forEach((ws) => ws.close(1001, "Server shutting down"));
   server.close(() => {
