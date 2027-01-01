@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.1](https://github.com/reymooy27/infinite/compare/infinite-v2.1.0...infinite-v2.1.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **docker:** make opencode mount rw for WAL ([#168](https://github.com/reymooy27/infinite/issues/168)) ([ba4d565](https://github.com/reymooy27/infinite/commit/ba4d565ac581424cbeaaa056dc59a134bb86d70d))
+
 ## [2.1.0](https://github.com/reymooy27/infinite/compare/infinite-v2.0.0...infinite-v2.1.0) (2027-01-01)
 
 
