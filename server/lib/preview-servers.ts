@@ -13,6 +13,8 @@ export interface PreviewServerInfo {
   url: string | null;
   /** Browser-reachable URL (SSH host + port). `url` may be a server-local tunnel. */
   directUrl: string | null;
+  browserPort?: number;
+  browserReady?: boolean;
   status: PreviewServerStatus;
   pid: number | null;
   error: string | null;
@@ -25,11 +27,16 @@ export interface PreviewServerInfo {
   remote: boolean;
 }
 
+export type PreviewProject = "web" | "rust" | "go" | "android";
+
 export interface PreviewDetection {
   command: string | null;
   port: number | null;
   script: string | null;
   scripts: string[];
+  /** Ecosystem that provided the command; null when nothing was detected. */
+  project: PreviewProject | null;
+  projectFile: string | null;
 }
 
 type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
@@ -92,11 +99,63 @@ function detectPortFromCommand(command: string): number | null {
   return null;
 }
 
+function detectNativeProject(
+  files: string[],
+  fallbackPort: number | null,
+): PreviewDetection | null {
+  const has = (name: string) => files.includes(name);
+
+  if (has("Cargo.toml")) {
+    const port = fallbackPort ?? 8080;
+    return {
+      command: has("Trunk.toml")
+        ? `trunk serve --address 127.0.0.1 --port ${port}`
+        : "cargo run",
+      port,
+      script: null,
+      scripts: [],
+      project: "rust",
+      projectFile: "Cargo.toml",
+    };
+  }
+
+  if (has("go.mod")) {
+    return {
+      command: "go run .",
+      port: fallbackPort ?? 8080,
+      script: null,
+      scripts: [],
+      project: "go",
+      projectFile: "go.mod",
+    };
+  }
+
+  const gradleWrapper = has("gradlew")
+    ? "./gradlew"
+    : has("gradlew.bat")
+      ? "gradlew.bat"
+      : "gradle";
+  const android = files.some((file) => file.endsWith("AndroidManifest.xml"));
+  if (android) {
+    return {
+      command: `${gradleWrapper} installDebug`,
+      port: null,
+      script: null,
+      scripts: [],
+      project: "android",
+      projectFile: "AndroidManifest.xml",
+    };
+  }
+
+  return null;
+}
+
 export function detectPreviewCommand(
   pkg: PackageJsonLike | null | undefined,
   options: {
     fallbackPort?: number | null;
     lockfiles?: string[];
+    files?: string[];
     packageManager?: PackageManager;
   } = {},
 ): PreviewDetection {
@@ -111,6 +170,7 @@ export function detectPreviewCommand(
   const scripts = Object.keys(scriptMap);
   const packageManager = options.packageManager ?? detectPackageManager(options.lockfiles);
   const fallbackPort = parsePort(options.fallbackPort ?? null);
+  const files = options.files ?? options.lockfiles ?? [];
 
   let chosen: string | null = null;
   for (const name of SCRIPT_PRIORITY) {
@@ -125,12 +185,28 @@ export function detectPreviewCommand(
   }
 
   if (!chosen) {
-    return { command: null, port: fallbackPort, script: null, scripts };
+    return (
+      detectNativeProject(files, fallbackPort) ?? {
+        command: null,
+        port: fallbackPort,
+        script: null,
+        scripts,
+        project: null,
+        projectFile: null,
+      }
+    );
   }
 
   const command = buildScriptCommand(chosen, packageManager);
   const port = detectPortFromCommand(scriptMap[chosen]) ?? fallbackPort;
-  return { command, port, script: chosen, scripts };
+  return {
+    command,
+    port,
+    script: chosen,
+    scripts,
+    project: "web",
+    projectFile: "package.json",
+  };
 }
 
 export function parsePortFromLogs(logs: string[]): number | null {
@@ -173,15 +249,27 @@ export function quoteShellArg(value: string): string {
 export function buildRemotePreviewStartCommand(input: {
   directory: string;
   command: string;
-  port: number;
+  port?: number | null;
   logFile: string;
+  pidFile?: string;
 }): string {
   const dir = quoteShellArg(input.directory);
   const log = quoteShellArg(input.logFile);
-  const run = quoteShellArg(
-    `PORT=${input.port} HOST=127.0.0.1 ${input.command}`,
-  );
-  return `cd -- ${dir} && (if command -v setsid >/dev/null 2>&1; then setsid nohup sh -c ${run} > ${log} 2>&1 < /dev/null & else nohup sh -c ${run} > ${log} 2>&1 < /dev/null & fi; echo $!)`;
+  const pidFile = quoteShellArg(input.pidFile ?? `${input.logFile}.pid`);
+  const env = input.port ? `PORT=${input.port} HOST=127.0.0.1 ` : "";
+  const run = quoteShellArg(`${env}${input.command}`);
+  // The inner shell records its own pid before exec'ing the command, so the pid
+  // is the process-group leader even when `setsid` has to fork.
+  const inner = quoteShellArg(`echo $$ > ${pidFile}; exec sh -c ${run}`);
+  const launch = (prefix: string) =>
+    `${prefix}nohup sh -c ${inner} > ${log} 2>&1 < /dev/null &`;
+  return [
+    `cd -- ${dir} && rm -f ${pidFile} && (`,
+    `if command -v setsid >/dev/null 2>&1; then ${launch("setsid ")}`,
+    `else ${launch("")} fi;`,
+    `i=0; while [ ! -s ${pidFile} ] && [ $i -lt 40 ]; do i=$((i+1)); sleep 0.05; done;`,
+    `cat ${pidFile} 2>/dev/null || echo $!)`,
+  ].join(" ");
 }
 
 export function parseRemotePid(stdout: string): number | null {
@@ -239,7 +327,7 @@ export function buildRemotePreviewDetectCommand(directory: string): string {
     `printf '${REMOTE_PREVIEW_PKG_MARKER}\\n'`,
     "cat -- package.json 2>/dev/null || true",
     `printf '\\n${REMOTE_PREVIEW_LOCK_MARKER}\\n'`,
-    "for f in pnpm-lock.yaml yarn.lock bun.lockb bun.lock package-lock.json; do [ -f \"$f\" ] && echo \"$f\"; done",
+    'for f in pnpm-lock.yaml yarn.lock bun.lockb bun.lock package-lock.json Cargo.toml Trunk.toml go.mod gradlew gradlew.bat AndroidManifest.xml app/src/main/AndroidManifest.xml; do [ -e "$f" ] && echo "$f"; done',
     "true",
   ].join("; ");
 }
@@ -318,6 +406,8 @@ export interface LocalPreviewManagerOptions {
 interface LocalEntry {
   info: PreviewServerInfo;
   child: ChildProcess | null;
+  /** Process-group leader pid, kept after the shell exits so stop() can still reach children. */
+  groupPid: number | null;
   userStopped: boolean;
   stdoutBuffer: string;
   stderrBuffer: string;
@@ -337,17 +427,12 @@ function isProcessGroupAlive(pid: number): boolean {
   }
 }
 
-function isLocalChildAlive(
-  child: ChildProcess,
-  groupKill: boolean,
-  pid: number | null,
-): boolean {
-  if (groupKill && pid) return isProcessGroupAlive(pid);
-  return child.exitCode === null && child.signalCode === null;
-}
-
-function signalLocalChildTree(child: ChildProcess, signal: NodeJS.Signals): void {
-  const pid = child.pid;
+function signalLocalChildTree(
+  child: ChildProcess | null,
+  signal: NodeJS.Signals,
+  groupPid: number | null = null,
+): void {
+  const pid = groupPid ?? child?.pid ?? null;
   if (pid && process.platform !== "win32") {
     try {
       process.kill(-pid, signal);
@@ -357,7 +442,7 @@ function signalLocalChildTree(child: ChildProcess, signal: NodeJS.Signals): void
     }
   }
   try {
-    child.kill(signal);
+    child?.kill(signal);
   } catch {
     // already exited
   }
@@ -387,18 +472,26 @@ export class LocalPreviewManager {
     return entry ? snapshot(entry) : null;
   }
 
+  hasActivePort(port: number): boolean {
+    return [...this.entries.values()].some(({ info }) =>
+      info.port === port && (info.status === "starting" || info.status === "running"),
+    );
+  }
+
   async start(input: {
     scopeId: string;
     directory: string;
     command: string;
-    port: number | string;
+    port: number | string | null;
     name?: string | null;
     connectionId?: number | null;
   }): Promise<PreviewServerInfo> {
     const command = input.command.trim();
     if (!command) throw new Error("Command is required");
-    const port = parsePort(input.port);
-    if (!port) throw new Error("Invalid port");
+    const portInput =
+      input.port === null || input.port === undefined ? "" : String(input.port).trim();
+    const port = portInput ? parsePort(portInput) : null;
+    if (portInput && !port) throw new Error("Invalid port");
 
     let info;
     try {
@@ -411,7 +504,7 @@ export class LocalPreviewManager {
     for (const entry of this.entries.values()) {
       const active =
         entry.info.status === "starting" || entry.info.status === "running";
-      if (active && entry.info.port === port) {
+      if (active && port !== null && entry.info.port === port) {
         throw new Error(
           `Port ${port} is already used by preview "${entry.info.name}"`,
         );
@@ -420,14 +513,12 @@ export class LocalPreviewManager {
 
     const id = this.id();
     const startedAt = new Date().toISOString();
-    const name = input.name?.trim() || `Preview ${port}`;
+    const name = input.name?.trim() || `Preview ${port ?? "command"}`;
     const child = spawn(command, [], {
       cwd: input.directory,
-      env: {
-        ...process.env,
-        PORT: String(port),
-        HOST: "127.0.0.1",
-      },
+      env: port
+        ? { ...process.env, PORT: String(port), HOST: "127.0.0.1" }
+        : { ...process.env },
       shell: true,
       // Own process group so stop() can signal the shell and every child it spawned.
       detached: process.platform !== "win32",
@@ -441,8 +532,8 @@ export class LocalPreviewManager {
         name,
         command,
         port,
-        url: previewUrl(port),
-        directUrl: previewUrl(port),
+        url: port ? previewUrl(port) : null,
+        directUrl: port ? previewUrl(port) : null,
         status: "starting",
         pid: child.pid ?? null,
         error: null,
@@ -455,6 +546,7 @@ export class LocalPreviewManager {
         remote: false,
       },
       child,
+      groupPid: process.platform !== "win32" ? child.pid ?? null : null,
       userStopped: false,
       stdoutBuffer: "",
       stderrBuffer: "",
@@ -510,8 +602,11 @@ export class LocalPreviewManager {
         clearTimeout(entry.startupTimer);
         entry.startupTimer = null;
       }
+      const groupPid = entry.groupPid;
+      const groupAlive = groupPid !== null && isProcessGroupAlive(groupPid);
       entry.child = null;
-      entry.info.pid = null;
+      entry.info.pid = groupAlive ? groupPid : null;
+      if (!groupAlive) entry.groupPid = null;
       entry.info.exitCode = code;
       entry.info.stoppedAt = new Date().toISOString();
       for (const key of ["stdoutBuffer", "stderrBuffer"] as const) {
@@ -520,7 +615,11 @@ export class LocalPreviewManager {
           entry[key] = "";
         }
       }
-      if (entry.userStopped || code === 0 || signal) {
+      if (groupAlive) {
+        // The shell exited but its children still own the port; keep it running
+        // so stop() can signal the process group.
+        entry.info.status = "running";
+      } else if (entry.userStopped || code === 0 || signal) {
         entry.info.status = "stopped";
       } else {
         entry.info.status = "error";
@@ -540,29 +639,33 @@ export class LocalPreviewManager {
       entry.startupTimer = null;
     }
     const child = entry.child;
-    const pid = child?.pid ?? null;
-    const groupKill = process.platform !== "win32" && pid !== null && pid > 1;
-    if (child && isLocalChildAlive(child, groupKill, pid)) {
-      const alive = () => isLocalChildAlive(child, groupKill, pid);
-      signalLocalChildTree(child, "SIGTERM");
+    const groupPid = entry.groupPid ?? entry.info.pid ?? null;
+    const groupKill = process.platform !== "win32" && groupPid !== null && groupPid > 1;
+    const alive = () =>
+      groupKill
+        ? isProcessGroupAlive(groupPid as number)
+        : Boolean(
+            child && child.exitCode === null && child.signalCode === null,
+          );
+    if (alive()) {
+      signalLocalChildTree(child, "SIGTERM", groupKill ? groupPid : null);
       const graceDeadline = Date.now() + 1500;
       while (Date.now() < graceDeadline && alive()) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       if (alive()) {
-        signalLocalChildTree(child, "SIGKILL");
+        signalLocalChildTree(child, "SIGKILL", groupKill ? groupPid : null);
         const killDeadline = Date.now() + 500;
         while (Date.now() < killDeadline && alive()) {
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
       }
     }
-    if (entry.info.status !== "stopped") {
-      entry.info.status = "stopped";
-      entry.info.stoppedAt = new Date().toISOString();
-      entry.info.pid = null;
-      entry.child = null;
-    }
+    entry.info.status = "stopped";
+    entry.info.stoppedAt = new Date().toISOString();
+    entry.info.pid = null;
+    entry.groupPid = null;
+    entry.child = null;
     return snapshot(entry);
   }
 
@@ -571,7 +674,6 @@ export class LocalPreviewManager {
     if (!existing) throw new Error("Preview server not found");
     const { scopeId, directory, command, port, name, connectionId } = existing.info;
     await this.stop(id);
-    if (!port) throw new Error("Invalid port");
     return this.start({ scopeId, directory, command, port, name, connectionId });
   }
 
@@ -581,9 +683,15 @@ export class LocalPreviewManager {
         clearTimeout(entry.startupTimer);
         entry.startupTimer = null;
       }
-      if (entry.child && entry.child.exitCode === null) {
+      const groupPid =
+        process.platform !== "win32" ? entry.groupPid ?? entry.info.pid : null;
+      if (groupPid || entry.child) {
         entry.userStopped = true;
-        signalLocalChildTree(entry.child, "SIGTERM");
+        signalLocalChildTree(entry.child, "SIGTERM", groupPid);
+        const timer = setTimeout(() => {
+          signalLocalChildTree(entry.child, "SIGKILL", groupPid);
+        }, 1500);
+        timer.unref?.();
       }
     }
   }

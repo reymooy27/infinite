@@ -29,6 +29,7 @@ services:
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
       HOME: /tmp
+      PREVIEW_PORT_3000: ${PREVIEW_PORT_3000:-13000}
     volumes:
       - infinite-data:/data
       # opencode runs on the host; mount its store read-only so the backend can
@@ -47,6 +48,8 @@ services:
     # (via the `server` DNS alias on the `infinite` network).
     ports:
       - "7891:7891"
+      # Publish the npm app on a separate browser origin.
+      - "${PREVIEW_PORT_3000:-13000}:${PREVIEW_PORT_3000:-13000}"
     # Host-bound services (9router on :20128, opencode hostd on :7890) are
     # reached through host.docker.internal; they must bind 0.0.0.0.
     extra_hosts:
