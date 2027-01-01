@@ -32,9 +32,11 @@ services:
       PREVIEW_PORT_3000: ${PREVIEW_PORT_3000:-13000}
     volumes:
       - infinite-data:/data
-      # opencode runs on the host; mount its store read-only so the backend can
-      # browse session history without spawning a serve.
-      - ${HOME}/.local/share/opencode:/opencode-data:ro
+      # opencode runs on the host; mount its store so the backend can browse
+      # session history without spawning a serve. Must be rw: SQLite creates
+      # the WAL -shm file to read, so a :ro mount fails with SQLITE_CANTOPEN
+      # ("unable to open database file") whenever no host serve holds it open.
+      - ${HOME}/.local/share/opencode:/opencode-data:rw
       - ${HOME}/.claude:/claude-data:ro
       - ${HOME}/.codex:/codex-data:ro
       # Projects live on the host. Mount the projects root at the same path so
