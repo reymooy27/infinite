@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.1.0](https://github.com/reymooy27/infinite/compare/infinite-v2.0.0...infinite-v2.1.0) (2027-01-01)
+
+
+### Features
+
+* **preview:** support rust go android projects ([89cfd50](https://github.com/reymooy27/infinite/commit/89cfd50d73de34399f9d9fe395ed9e8632633ab0))
+* **preview:** support rust go android projects ([dd633a8](https://github.com/reymooy27/infinite/commit/dd633a89f261d0af85e37357ce4b5c91598610b3))
+
+
+### Bug Fixes
+
+* **preview:** expose Docker port 3000 ([a801ab6](https://github.com/reymooy27/infinite/commit/a801ab61c696089117bad3cba273b67c2c26a01e))
+
 ## [2.0.0](https://github.com/reymooy27/infinite/compare/infinite-v1.34.1...infinite-v2.0.0) (2026-12-31)
 
 
