@@ -6,6 +6,7 @@ import ErrorBoundary from "@/components/ErrorBoundary";
 import FocusModeLayout from "@/components/FocusModeLayout";
 import CommandPalette from "@/components/CommandPalette";
 import NavigationBlockModal from "@/components/NavigationBlockModal";
+import NotificationSnackbar from "@/components/NotificationSnackbar";
 import Sidebar from "@/components/Sidebar";
 import SettingsSidebar from "@/components/SettingsSidebar";
 import ProjectSwitcher from "@/components/ProjectSwitcher";
@@ -133,6 +134,7 @@ export default function App() {
     <ErrorBoundary>
     <div className="h-[100dvh] overflow-hidden relative touch-none" style={{ backgroundColor: bgColor }}>
       <NavigationBlockModal />
+      <NotificationSnackbar />
       {showOnboarding && (
         <div className="fixed inset-0 z-[99997] bg-black/70 flex items-center justify-center p-6">
           <div className="bg-neutral-900 border border-neutral-700 rounded-2xl p-6 max-w-sm w-full space-y-4 text-center">

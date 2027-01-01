@@ -12,6 +12,7 @@ import {
   isNotificationKind,
   markAllNotificationsRead,
   markNotificationRead,
+  newNotifications,
   normalizeNotifications,
   notificationId,
   recordNotification,
@@ -208,5 +209,19 @@ assert.equal(formatNotificationTime(now - 2 * 3_600_000, now), "2h ago");
 assert.equal(formatNotificationTime(now - 3 * 86_400_000, now), "3d ago");
 assert.equal(formatNotificationTime(-1, now), "—");
 assert.equal(formatNotificationTime(Number.NaN, now), "—");
+
+// Snackbar queue: only alerts raised after mount, never the replayed history.
+const oldAlert = createNotification({ title: "old", body: "", tag: "a" }, 1_000, "n1")!;
+const freshAlert = createNotification({ title: "fresh", body: "", tag: "b" }, 5_000, "n2")!;
+const laterAlert = createNotification({ title: "later", body: "", tag: "c" }, 9_000, "n3")!;
+assert.deepEqual(
+  newNotifications([oldAlert, freshAlert, laterAlert], 5_000, new Set()).map((e) => e.id),
+  ["n2", "n3"],
+);
+assert.deepEqual(
+  newNotifications([oldAlert, freshAlert, laterAlert], 5_000, new Set(["n2"])).map((e) => e.id),
+  ["n3"],
+);
+assert.deepEqual(newNotifications([oldAlert], 5_000, new Set()), []);
 
 console.log("notifications.check: ok");
