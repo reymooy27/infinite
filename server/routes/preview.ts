@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { randomUUID } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { prisma } from "../lib/prisma.js";
 import { decrypt } from "../lib/crypto.js";
@@ -130,9 +130,15 @@ async function detectLocal(
   } catch {
     lockfiles = [];
   }
+  try {
+    await stat(join(directory, "app/src/main/AndroidManifest.xml"));
+    lockfiles.push("app/src/main/AndroidManifest.xml");
+  } catch {
+    // not an Android app module
+  }
   return detectPreviewCommand(
     pkg && typeof pkg === "object" ? (pkg as Record<string, unknown>) : null,
-    { fallbackPort, lockfiles },
+    { fallbackPort, lockfiles, files: lockfiles },
   );
 }
 
@@ -154,7 +160,7 @@ async function detectRemote(
     { timeoutMs: 10_000 },
   );
   const { pkg, lockfiles } = parseRemotePreviewDetectOutput(result.stdout);
-  return detectPreviewCommand(pkg, { fallbackPort, lockfiles });
+  return detectPreviewCommand(pkg, { fallbackPort, lockfiles, files: lockfiles });
 }
 
 async function detectForTarget(
@@ -218,7 +224,7 @@ async function startRemotePreview(input: {
   scopeId: string;
   directory: string;
   command: string;
-  port: number;
+  port: number | null;
   name: string;
   connectionId: number;
 }): Promise<PreviewServerInfo> {
@@ -240,6 +246,7 @@ async function startRemotePreview(input: {
         command: input.command,
         port: input.port,
         logFile,
+        pidFile: `/tmp/infinite-preview-${id}.pid`,
       }),
     },
     { timeoutMs: 10_000 },
@@ -251,20 +258,23 @@ async function startRemotePreview(input: {
       started.stderr.trim() || "Failed to start remote preview server",
     );
   }
-  let url = previewUrl(input.port);
-  try {
-    const tunnel = await ensureLocalTunnel(connection, "127.0.0.1", input.port);
-    url = tunnel.url;
-  } catch (error) {
-    await runRemote(
-      connection,
-      { posix: buildRemotePreviewStopCommand(pid) },
-      { timeoutMs: 5_000 },
-    ).catch(() => null);
-    throw new PreviewRouteError(
-      400,
-      error instanceof Error ? error.message : "Failed to open SSH tunnel",
-    );
+  let url: string | null = null;
+  if (input.port) {
+    url = previewUrl(input.port);
+    try {
+      const tunnel = await ensureLocalTunnel(connection, "127.0.0.1", input.port);
+      url = tunnel.url;
+    } catch (error) {
+      await runRemote(
+        connection,
+        { posix: buildRemotePreviewStopCommand(pid) },
+        { timeoutMs: 5_000 },
+      ).catch(() => null);
+      throw new PreviewRouteError(
+        400,
+        error instanceof Error ? error.message : "Failed to open SSH tunnel",
+      );
+    }
   }
   const info: PreviewServerInfo = {
     id,
@@ -275,7 +285,7 @@ async function startRemotePreview(input: {
     url,
     // The tunnel above only listens on the server host's loopback, so a
     // browser on another machine (or outside the container) cannot reach it.
-    directUrl: previewUrl(input.port, connection.host),
+    directUrl: input.port ? previewUrl(input.port, connection.host) : null,
     status: "running",
     pid,
     error: null,
@@ -371,7 +381,9 @@ async function startPreview(input: {
       input.fallbackPort,
     );
     if (!command) command = detected.command ?? "";
-    if (!port) port = detected.port ?? 3000;
+    if (!port) {
+      port = detected.port ?? (detected.project === "android" ? null : 3000);
+    }
   }
   if (!command) {
     throw new PreviewRouteError(
@@ -380,7 +392,7 @@ async function startPreview(input: {
     );
   }
   const rawName = typeof input.rawName === "string" ? input.rawName.trim() : "";
-  const name = rawName || `Preview ${port}`;
+  const name = rawName || `Preview ${port ?? "command"}`;
   if (input.connectionId) {
     return startRemotePreview({
       scopeId: input.scopeId,
@@ -521,7 +533,7 @@ router.post(
           scopeId: scope.id,
           directory: previous.directory,
           command: previous.command,
-          port: previous.port ?? 3000,
+          port: previous.port,
           name: previous.name,
           connectionId: remote.connectionId,
         });

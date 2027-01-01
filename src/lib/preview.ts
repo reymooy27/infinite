@@ -26,6 +26,8 @@ export interface PreviewDetection {
   port: number | null;
   script: string | null;
   scripts: string[];
+  project: string | null;
+  projectFile: string | null;
 }
 
 export interface PreviewListResponse {

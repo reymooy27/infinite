@@ -110,7 +110,13 @@ export default function PreviewPanel({
       setCommand(detected.command);
     }
     if (!portTouchedRef.current) {
-      setPort(String(detected.port ?? 3000));
+      setPort(
+        detected.port
+          ? String(detected.port)
+          : detected.project === "android"
+            ? ""
+            : "3000",
+      );
     }
   }, [data?.detected]);
 
@@ -125,7 +131,7 @@ export default function PreviewPanel({
   const handleStart = async () => {
     if (!scopeId || starting) return;
     const portValue = parsePreviewPort(port);
-    if (!portValue) {
+    if (port.trim() && !portValue) {
       setError("Enter a valid port (1–65535)");
       return;
     }
@@ -136,7 +142,7 @@ export default function PreviewPanel({
         `/api/projects/${encodeURIComponent(scopeId)}/preview${query}`,
         {
           command: command.trim(),
-          port: portValue,
+          port: portValue ?? undefined,
           connectionId,
           directory,
         },
@@ -301,7 +307,7 @@ export default function PreviewPanel({
             onKeyDown={(e) => {
               if (e.key === "Enter") void handleStart();
             }}
-            placeholder="Port"
+            placeholder="Port (optional)"
             inputMode="numeric"
             aria-label="Preview port"
             className="w-16 rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-center font-mono text-[11px] text-neutral-100 outline-none placeholder:text-neutral-600 focus:border-sky-600"
@@ -323,8 +329,8 @@ export default function PreviewPanel({
         </div>
         <p className="px-0.5 text-[10px] leading-snug text-neutral-500">
           {data?.detected.command
-            ? `Detected: ${data.detected.command}`
-            : "No dev script detected in package.json — enter a command to run."}
+            ? `Detected${data.detected.project ? ` (${data.detected.project})` : ""}: ${data.detected.command}`
+            : "No preview command detected in package.json, Cargo.toml, go.mod or Gradle files — enter a command."}
           {data?.detected.scripts.length
             ? ` · scripts: ${data.detected.scripts.slice(0, 6).join(", ")}`
             : ""}
