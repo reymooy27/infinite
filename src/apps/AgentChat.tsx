@@ -280,7 +280,7 @@ function applyHarnessEvent(
 export default function AgentChat({
   fixedProjectId,
   autoStart,
-  harness = "opencode",
+  harness: controlledHarness,
   onSelectHarness,
 }: {
   windowId?: string;
@@ -290,6 +290,9 @@ export default function AgentChat({
   harness?: HarnessId;
   onSelectHarness?: (harness: HarnessId) => void;
 }) {
+  const [localHarness, setLocalHarness] = useState<HarnessId>("opencode");
+  const harness = controlledHarness ?? localHarness;
+  const selectHarness = onSelectHarness ?? setLocalHarness;
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
   const activeTask = useProjectStore((s) =>
     s.tasks.find((t) => t.id === s.activeTaskId) ?? null,
@@ -440,7 +443,8 @@ export default function AgentChat({
   const harnessEventsRef = useRef<EventSource | null>(null);
   const activeThreadIdRef = useRef<string | null>(null);
   const openingThreadRef = useRef(false);
-  const pendingSendRef = useRef(false);
+  const pendingSendRef = useRef<{ text: string } | null>(null);
+  const switchingHarnessRef = useRef(false);
   const pendingBaseRef = useRef<Set<string>>(new Set());
   const sendRef = useRef<((text?: string) => void) | null>(null);
   const activeBusyRef = useRef(false);
@@ -776,9 +780,12 @@ export default function AgentChat({
         return data;
       } catch (err) {
         try {
-          const data = await ocReq<OcMessageEntry[]>(
-            `/api/harness/opencode/${encodeURIComponent(pid)}/history/sessions/${encodeURIComponent(sid)}`,
-          );
+          const threadId = activeSessionIdRef.current === sid ? activeThreadIdRef.current : null;
+          const data = threadId
+            ? await threadsApi.messages(threadId)
+            : await ocReq<OcMessageEntry[]>(
+                `/api/harness/opencode/${encodeURIComponent(pid)}/history/sessions/${encodeURIComponent(sid)}`,
+              );
           if (projectIdRef.current === pid && activeSessionIdRef.current === sid) {
             noteEcho(data);
             setMessages(data);
@@ -829,8 +836,10 @@ export default function AgentChat({
     setError(null);
     setNotice(null);
     setTodos([]);
-    setFiles([]);
-    setMentions([]);
+    if (!pendingSendRef.current) {
+      setFiles([]);
+      setMentions([]);
+    }
     setShowDiff(false);
     let stopped = false;
     const poll = async () => {
@@ -983,8 +992,12 @@ export default function AgentChat({
     setPermissionQueue([]);
     setQuestion(null);
     setShowDiff(false);
+    const continuing = !!pendingSendRef.current;
     if (isProxy) {
-      setActiveThreadId(null);
+      if (!continuing) {
+        activeThreadIdRef.current = null;
+        setActiveThreadId(null);
+      }
       setTodos([]);
       const draft = draftModelRef.current;
       setSelectedModel(draft && HARNESS_PROTOCOLS[draft.harnessId] === "proxy" ? draft : null);
@@ -1009,18 +1022,24 @@ export default function AgentChat({
     setSelectedVariant(undefined);
     setDraftHarness(harness);
     setDraftModel(null);
-    setActiveThreadId(null);
+    if (!continuing) {
+      activeThreadIdRef.current = null;
+      setActiveThreadId(null);
+      setMessages([]);
+    }
     activeSessionIdRef.current = null;
     setActiveSessionId(null);
-    setMessages([]);
     setTodos([]);
   }, [harness, isProxy, fetchMessages]);
 
   useEffect(() => {
     if (!pendingSendRef.current || harness !== draftHarness) return;
     if (selectedModel && selectedModel.harnessId !== harness) return;
-    pendingSendRef.current = false;
-    const id = setTimeout(() => sendRef.current?.(), 0);
+    const id = setTimeout(() => {
+      const pending = pendingSendRef.current;
+      pendingSendRef.current = null;
+      if (pending) sendRef.current?.(pending.text);
+    }, 0);
     return () => clearTimeout(id);
   }, [harness, draftHarness, selectedModel]);
 
@@ -1145,7 +1164,7 @@ export default function AgentChat({
 
   const autoSelectedRef = useRef(false);
   useEffect(() => {
-    if (!autoStart || autoSelectedRef.current) return;
+    if (!autoStart || autoSelectedRef.current || activeThreadIdRef.current || activeSessionIdRef.current) return;
     if (!projectId || sessions.length === 0) return;
     autoSelectedRef.current = true;
     const latest = [...sessions].sort(
@@ -1479,9 +1498,11 @@ export default function AgentChat({
     if (projectIdRef.current) persistModel(projectIdRef.current, label, variant);
   };
 
-  const selectSession = (s: OcSession | string) => {
+  const selectSession = (s: OcSession | string, threadId?: string) => {
     const id = typeof s === "string" ? s : s.id;
-    setActiveThreadId(null);
+    const linked = threadId ?? threads.find((t) => t.harnessId === "opencode" && t.providerSessionId === id)?.id ?? null;
+    activeThreadIdRef.current = linked;
+    setActiveThreadId(linked);
     const sess = typeof s === "string" ? sessions.find((x) => x.id === id) : s;
     repairRef.current = false;
     setActiveSessionId(id);
@@ -1586,6 +1607,7 @@ export default function AgentChat({
   const newSession = () => {
     repairRef.current = false;
     closeHarnessEvents();
+    activeThreadIdRef.current = null;
     setActiveThreadId(null);
     activeSessionIdRef.current = null;
     setActiveSessionId(null);
@@ -1604,12 +1626,13 @@ export default function AgentChat({
   const createSession = async (): Promise<string | null> => {
     if (!projectId) return null;
     setCreatingSession(true);
+    const threadId = activeThreadIdRef.current;
     const ctrl = track(new AbortController());
     try {
       const s = await withRestart(() =>
         ocReq<OcSession>(`/api/harness/opencode/${encodeURIComponent(projectId)}/proxy/session`, {
           method: "POST",
-          body: "{}",
+          body: JSON.stringify(threadId ? { threadId } : {}),
           signal: ctrl.signal,
         }),
       );
@@ -1617,7 +1640,7 @@ export default function AgentChat({
       if (projectId) void fetchThreads(projectId);
       activeSessionIdRef.current = s.id;
       setActiveSessionId(s.id);
-      setMessages([]);
+      if (!threadId) setMessages([]);
       setTodos([]);
       stickRef.current = true;
       return s.id;
@@ -1669,19 +1692,15 @@ export default function AgentChat({
     setDraftModel(null);
   };
 
-  const commitDraftHarness = () => {
-    if (draftHarness === harness) return;
-    onSelectHarness?.(draftHarness);
-  };
-
   const ensureHarnessThread = async (): Promise<AgentThread | null> => {
     if (!projectId) return null;
-    const existing = activeThreadId ? threads.find((t) => t.id === activeThreadId) : undefined;
-    if (existing && existing.harnessId === harness) {
-      activeThreadIdRef.current = existing.id;
-      return existing;
-    }
+    const existingId = activeThreadIdRef.current;
     try {
+      if (existingId) {
+        const existing = threads.find((t) => t.id === existingId) ?? await threadsApi.get(existingId);
+        if (existing.harnessId !== harness) throw new Error("The thread harness changed. Reopen the thread and try again");
+        return existing;
+      }
       const created = await threadsApi.create(projectId, {
         harnessId: harness,
         modelLabel: selectedModel?.label ?? null,
@@ -1740,6 +1759,7 @@ export default function AgentChat({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt,
+          harnessId: harness,
           ...(model ? { model } : {}),
           mode,
           ...(outgoingFiles.length > 0 ? { attachments: outgoingFiles } : {}),
@@ -1828,10 +1848,9 @@ export default function AgentChat({
     setQuestion(null);
     setHarnessBusy(false);
     if (thread.harnessId !== harness) openingThreadRef.current = true;
-    onSelectHarness?.(thread.harnessId);
+    selectHarness(thread.harnessId);
     if (HARNESS_PROTOCOLS[thread.harnessId] === "proxy" && thread.providerSessionId) {
-      selectSession(thread.providerSessionId);
-      setActiveThreadId(thread.id);
+      selectSession(thread.providerSessionId, thread.id);
       return;
     }
     activeSessionIdRef.current = null;
@@ -1968,9 +1987,37 @@ export default function AgentChat({
   const send = async (overrideText?: string) => {
     const text = (overrideText ?? input).trim();
     if ((!text && files.length === 0) || !projectId) return;
+    if (switchingHarnessRef.current || pendingSendRef.current) return;
     if (draftHarness !== harness) {
-      pendingSendRef.current = true;
-      commitDraftHarness();
+      if (activeBusy || activeCompacting || sendingFor || creatingSession || loadingHistory) return;
+      const threadId = activeThreadIdRef.current;
+      const openCodeSessionId = activeSessionIdRef.current;
+      switchingHarnessRef.current = true;
+      try {
+        if (threadId || openCodeSessionId) {
+          const switched = await threadsApi.switchHarness(projectId, {
+            harnessId: draftHarness,
+            ...(threadId ? { threadId } : {}),
+            ...(openCodeSessionId ? { openCodeSessionId } : {}),
+          });
+          if (projectIdRef.current !== projectId || activeThreadIdRef.current !== threadId ||
+              activeSessionIdRef.current !== openCodeSessionId) return;
+          setThreads((prev) => [switched, ...prev.filter((item) => item.id !== switched.id)]);
+          activeThreadIdRef.current = switched.id;
+          setActiveThreadId(switched.id);
+          activeSessionIdRef.current = switched.providerSessionId;
+          setActiveSessionId(switched.providerSessionId);
+          if (switched.providerSessionId === null && openCodeSessionId) {
+            setSessions((prev) => prev.filter((session) => session.id !== openCodeSessionId));
+          }
+        }
+        pendingSendRef.current = { text };
+        selectHarness(draftHarness);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not switch harnesses");
+      } finally {
+        switchingHarnessRef.current = false;
+      }
       return;
     }
     if (isProxy) {

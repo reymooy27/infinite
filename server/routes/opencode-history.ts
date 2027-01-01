@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { logger } from "../lib/logger.js";
+import { archivedProviderSessions, findOpenCodeThread, mergeOpenCodeMessages, type ThreadMessageDto } from "../lib/thread-store.js";
 import { resolveScope } from "../lib/scope.js";
 import {
   listSessions,
@@ -18,17 +19,11 @@ function truthy(value: unknown): boolean {
   return value === "1" || value === "true" || value === "yes";
 }
 
-// Accepts a project id or a task id: task history is scoped to the worktree,
-// which is exactly what the on-disk session stores are keyed by.
-async function resolveProjectDirectory(id: string): Promise<string | null> {
-  const scope = await resolveScope(id);
-  return scope?.directory || null;
-}
-
 router.get("/:projectId/history/sessions", async (req, res) => {
   try {
-    const directory = await resolveProjectDirectory(String(req.params.projectId));
-    if (!directory) {
+    const scope = await resolveScope(String(req.params.projectId));
+    const directory = scope?.directory;
+    if (!scope || !directory) {
       res.status(400).json({ error: "Project not found or has no directory" });
       return;
     }
@@ -40,7 +35,8 @@ router.get("/:projectId/history/sessions", async (req, res) => {
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const sessions =
       q.length >= 2 ? searchSessions(directory, q, opts) : listSessions(directory, opts);
-    res.json({ sessions, q, limit: Math.min(opts.limit ?? DEFAULT_LIMIT, MAX_LIMIT) });
+    const archived = await archivedProviderSessions(scope.projectId, "opencode");
+    res.json({ sessions: sessions.filter((session) => !archived.has(session.id)), q, limit: Math.min(opts.limit ?? DEFAULT_LIMIT, MAX_LIMIT) });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to read history";
     logger.error("[OpenCodeHistory] sessions error", { error: message });
@@ -50,7 +46,10 @@ router.get("/:projectId/history/sessions", async (req, res) => {
 
 router.get("/:projectId/history/sessions/:sid", async (req, res) => {
   try {
-    res.json(loadTranscript(String(req.params.sid)));
+    const sessionId = String(req.params.sid);
+    const messages = loadTranscript(sessionId);
+    const thread = await findOpenCodeThread(String(req.params.projectId), sessionId);
+    res.json(thread ? await mergeOpenCodeMessages(thread.id, messages as ThreadMessageDto[]) : messages);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to read transcript";
     logger.error("[OpenCodeHistory] transcript error", { error: message });

@@ -11,6 +11,10 @@ export const threadsApi = {
     scopeId: string,
     input: { harnessId: HarnessId; title?: string; modelLabel?: string | null; taskId?: string | null },
   ) => api.post<AgentThread>(`/api/projects/${enc(scopeId)}/threads`, input),
+  switchHarness: (
+    scopeId: string,
+    input: { harnessId: HarnessId; threadId?: string; openCodeSessionId?: string },
+  ) => api.post<AgentThread>(`/api/projects/${enc(scopeId)}/threads/switch`, input),
   get: (threadId: string) =>
     api.get<AgentThread>(`/api/threads/${enc(threadId)}`),
   messages: (threadId: string) =>

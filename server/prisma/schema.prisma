@@ -97,6 +97,8 @@ model AgentThread {
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
+  priorMessages Json? @map("prior_messages")
+
   events      ThreadEvent[]
   checkpoints ThreadCheckpoint[]
 
@@ -104,6 +106,16 @@ model AgentThread {
   @@index([projectId, updatedAt])
   @@index([projectId, taskId, updatedAt])
   @@map("agent_threads")
+}
+
+// Keep retired bindings out of provider imports, including after thread deletion.
+model ArchivedThreadSession {
+  projectId         String @map("project_id")
+  harnessId         String @map("harness_id")
+  providerSessionId String @map("provider_session_id")
+
+  @@id([projectId, harnessId, providerSessionId])
+  @@map("archived_thread_sessions")
 }
 
 model ThreadEvent {
