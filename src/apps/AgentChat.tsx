@@ -72,6 +72,7 @@ import {
 } from "./opencode-parts";
 import {
   buildModelCatalog,
+  shouldLoadOpenCodeCatalog,
   type OcModel,
   type ProviderCatalog,
 } from "./opencode-models";
@@ -400,7 +401,6 @@ export default function AgentChat({
     selectedVariant && selectedModel?.variants?.includes(selectedVariant)
       ? selectedVariant
       : undefined;
-  const [configDefault, setConfigDefault] = useState<string | null>(null);
   const [showPicker, setShowPicker] = useState(false);
   const [showSessionPicker, setShowSessionPicker] = useState(false);
   const [sessionQuery, setSessionQuery] = useState("");
@@ -428,6 +428,7 @@ export default function AgentChat({
   const [creatingSession, setCreatingSession] = useState(false);
   const [statusLoading, setStatusLoading] = useState(false);
   const [modelsLoading, setModelsLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [now, setNow] = useState(0);
   const [harnessBusy, setHarnessBusy] = useState(false);
   const [threads, setThreads] = useState<AgentThread[]>([]);
@@ -916,65 +917,64 @@ export default function AgentChat({
     void fetchHistorySessions(projectId);
   }, [projectId, running, fetchHistorySessions, isProxy]);
 
-  const loadCatalog = useCallback(
-    async (pid: string) => {
-      setModelsLoading(true);
-      const ctrl = track(new AbortController());
-      const ctrl2 = track(new AbortController());
+  const openModelPicker = () => setShowPicker(true);
+  const pickerNeedsCatalog = showPicker && HARNESS_PROTOCOLS[draftHarness] === "proxy";
+  const needsCatalog = shouldLoadOpenCodeCatalog(isProxy, running, showPicker, draftHarness);
+
+  // The picker can browse OpenCode before the next message switches harnesses.
+  useEffect(() => {
+    if (!projectId || !needsCatalog) {
+      setCommands(getCachedCommands());
+      setModels(getCachedCatalog());
+      setModelsLoading(false);
+      setCatalogError(null);
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    const proxy = `/api/harness/opencode/${encodeURIComponent(projectId)}/proxy`;
+    const fetchCatalog = () => ocReq<ProviderCatalog>(`${proxy}/provider`, { signal });
+
+    setModelsLoading(true);
+    setCatalogError(null);
+    void (async () => {
       try {
-        void ocReq<OcCommand[]>(`/api/harness/opencode/${encodeURIComponent(pid)}/proxy/command`, {
-          signal: ctrl.signal,
-        })
-          .then((d) => {
-            const list = Array.isArray(d) ? d : [];
+        const catalog = await fetchCatalog().catch(async (err: unknown) => {
+          const status = (err as { status?: number } | null)?.status;
+          if (signal.aborted || !pickerNeedsCatalog || (status !== 409 && status !== 502)) {
+            throw err;
+          }
+          const started = await startServer();
+          if (!started || signal.aborted) throw err;
+          return fetchCatalog();
+        });
+        if (signal.aborted) return;
+        const built = buildModelCatalog(catalog);
+        setModels(built);
+        if (built.length > 0) setCachedCatalog(built);
+
+        void ocReq<OcCommand[]>(`${proxy}/command`, { signal })
+          .then((data) => {
+            if (signal.aborted) return;
+            const list = Array.isArray(data) ? data : [];
             setCommands(list);
             if (list.length > 0)
               setCachedCommands(list.map((c) => ({ name: c.name, description: c.description })));
           })
-          .catch(() => setCommands(getCachedCommands()))
-          .finally(() => controllersRef.current.delete(ctrl));
-        const [catalog, cfg] = await Promise.all([
-          ocReq<ProviderCatalog>(`/api/harness/opencode/${encodeURIComponent(pid)}/proxy/provider`, {
-            signal: ctrl2.signal,
-          }),
-          ocReq<{ model?: string }>(`/api/harness/opencode/${encodeURIComponent(pid)}/proxy/config`, {
-            signal: ctrl2.signal,
-          }).catch(() => ({}) as { model?: string }),
-        ]);
-        const built = buildModelCatalog(catalog);
-        setModels(built);
-        if (built.length > 0) setCachedCatalog(built);
-        setConfigDefault(typeof cfg?.model === "string" ? cfg.model : null);
-      } catch {
+          .catch(() => {
+            if (!signal.aborted) setCommands(getCachedCommands());
+          });
+      } catch (err) {
+        if (signal.aborted) return;
+        setCommands(getCachedCommands());
         setModels(getCachedCatalog());
-        setConfigDefault(null);
+        setCatalogError(err instanceof Error ? err.message : "Failed to load OpenCode models.");
       } finally {
-        controllersRef.current.delete(ctrl2);
-        setModelsLoading(false);
+        if (!signal.aborted) setModelsLoading(false);
       }
-    },
-    [track],
-  );
-
-  const openModelPicker = useCallback(async () => {
-    setShowPicker(true);
-    if (!projectId) return;
-    if (running && models.length === 0) void loadCatalog(projectId);
-    if (!running && models.length === 0) void startServer();
-  }, [projectId, running, startServer, models.length, loadCatalog]);
-
-  // Load slash commands + model catalog whenever the server is up. While it is
-  // down the picker falls back to the last cached catalog so it stays usable.
-  useEffect(() => {
-    if (!projectId || !running || !isProxy) {
-      setCommands(getCachedCommands());
-      if (isProxy) setModels(getCachedCatalog());
-      if (isProxy) setConfigDefault(null);
-      if (isProxy) setModelsLoading(false);
-      return;
-    }
-    void loadCatalog(projectId);
-  }, [projectId, running, loadCatalog, isProxy]);
+    })();
+    return () => controller.abort();
+  }, [projectId, needsCatalog, pickerNeedsCatalog, startServer]);
 
   useEffect(() => {
     harnessAbortRef.current?.abort();
@@ -1047,28 +1047,25 @@ export default function AgentChat({
   // opencode's configured default so the chip is never blank on a new session
   // (POST /session returns model: null until first prompt).
   useEffect(() => {
-    if (selectedModel || models.length === 0 || !projectId) return;
+    if (!isProxy || selectedModel || models.length === 0 || !projectId) return;
     const saved = getSavedModel(projectId);
     const savedModel = saved ? models.find((m) => m.label === saved.label) : undefined;
-    const def =
-      savedModel ??
-      (configDefault ? models.find((m) => m.label === configDefault) : undefined) ??
-      models.find((m) => m.isDefault);
+    const def = savedModel ?? models.find((m) => m.isDefault);
     if (def) setSelectedModel(def);
     if (savedModel && saved?.variant && savedModel.variants?.includes(saved.variant)) {
       setSelectedVariant(saved.variant);
     }
-  }, [models, selectedModel, configDefault, projectId]);
+  }, [isProxy, models, selectedModel, projectId]);
 
   useEffect(() => {
-    if (!selectedModel || models.length === 0) return;
+    if (!isProxy || !selectedModel || models.length === 0) return;
     const known = models.find(
       (model) =>
         model.providerID === selectedModel.providerID &&
         model.modelID === selectedModel.modelID,
     );
     if (known && known !== selectedModel) setSelectedModel(known);
-  }, [models, selectedModel]);
+  }, [isProxy, models, selectedModel]);
 
   // Load history whenever the active session changes.
   useEffect(() => {
@@ -2031,7 +2028,7 @@ export default function AgentChat({
       const [modelArg = "", variantArg] = rawArg.split("#", 2);
       const arg = modelArg.toLowerCase();
       if (!arg) {
-        void openModelPicker();
+        openModelPicker();
         return;
       }
       const exact = catalogModels.find((m) => m.label.toLowerCase() === arg);
@@ -2985,9 +2982,7 @@ export default function AgentChat({
                   }}
                 />
                 <button
-                  onClick={() => {
-                    void openModelPicker();
-                  }}
+                  onClick={openModelPicker}
                   className="flex h-9 shrink-0 items-center gap-1 rounded-xl px-2 font-mono text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 cursor-pointer"
                   title={
                     draftPending
@@ -3153,6 +3148,8 @@ export default function AgentChat({
       {showPicker && (
         <ModelPicker
           models={HARNESS_PROTOCOLS[draftHarness] === "proxy" ? models : HARNESS_STATIC_MODELS[draftHarness]}
+          loading={pickerNeedsCatalog && modelsLoading}
+          error={pickerNeedsCatalog ? catalogError : null}
           selected={draftPending ? draftModel : selectedModel}
           selectedVariant={draftPending ? undefined : activeVariant}
           harness={draftHarness}
