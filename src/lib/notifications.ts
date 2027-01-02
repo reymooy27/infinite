@@ -273,6 +273,17 @@ export function summarizeNotifications(entries: AppNotification[]): {
   };
 }
 
+/** Alerts raised since `since` that the snackbar hasn't shown yet. */
+export function newNotifications(
+  entries: AppNotification[],
+  since: number,
+  shown: ReadonlySet<string>,
+): AppNotification[] {
+  return entries.filter(
+    (entry) => entry.createdAt >= since && !shown.has(entry.id),
+  );
+}
+
 export function unreadNotificationCount(entries: AppNotification[]): number {
   return entries.reduce((count, entry) => count + (entry.read ? 0 : 1), 0);
 }
