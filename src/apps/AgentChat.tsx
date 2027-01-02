@@ -87,6 +87,7 @@ import {
   getCachedCommands,
   setCachedCommands,
 } from "@/lib/modelPrefs";
+import { pickSessionToRestore } from "./session-restore";
 import type { Project } from "@/types";
 
 // Backend contract: /api/harness/opencode/:scopeId/{start,stop,status} + proxy
@@ -308,7 +309,8 @@ export default function AgentChat({
   // Scope: project root or the active task's worktree. Every agent API call is
   // keyed by this id, so a task gets its own sessions, serve, and history.
   const [scopeId, setScopeId] = useState<string | null>(null);
-  const projectId = scopeId;
+  const fixedScopeId = activeTask?.id ?? fixedProjectId ?? null;
+  const projectId = fixedScopeId ?? scopeId;
   const [running, setRunning] = useState(false);
   const [starting, setStarting] = useState(false);
   const [sessions, setSessions] = useState<OcSession[]>([]);
@@ -433,6 +435,7 @@ export default function AgentChat({
   const [harnessBusy, setHarnessBusy] = useState(false);
   const [threads, setThreads] = useState<AgentThread[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(false);
+  const [threadScopeLoaded, setThreadScopeLoaded] = useState<string | null>(null);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   // Harness/model picked in the picker is a composer draft: it does not switch
   // the live harness until the next message is sent (t3code control-plane flow).
@@ -444,6 +447,8 @@ export default function AgentChat({
   const harnessEventsRef = useRef<EventSource | null>(null);
   const activeThreadIdRef = useRef<string | null>(null);
   const openingThreadRef = useRef(false);
+  const autoSelectedRef = useRef(false);
+  const threadListRequestRef = useRef(0);
   const pendingSendRef = useRef<{ text: string } | null>(null);
   const switchingHarnessRef = useRef(false);
   const pendingBaseRef = useRef<Set<string>>(new Set());
@@ -674,23 +679,27 @@ export default function AgentChat({
   );
 
   const fetchThreads = useCallback(async (pid: string) => {
+    if (projectIdRef.current !== pid) return;
+    const request = ++threadListRequestRef.current;
+    const current = () => projectIdRef.current === pid && threadListRequestRef.current === request;
     setThreadsLoading(true);
     try {
       const list = await threadsApi.list(pid);
-      if (projectIdRef.current === pid) setThreads(list);
-    } catch {
-      // ignore
+      if (current()) setThreads(list);
+    } catch (err) {
+      if (current()) reportFetchError(err);
     } finally {
-      if (projectIdRef.current === pid) setThreadsLoading(false);
+      if (current()) {
+        setThreadScopeLoaded(pid);
+        setThreadsLoading(false);
+      }
     }
-  }, []);
+  }, [reportFetchError]);
 
   useEffect(() => {
-    if (!projectId) {
-      setThreads([]);
-      return;
-    }
-    void fetchThreads(projectId);
+    setThreads([]);
+    setThreadScopeLoaded(null);
+    if (projectId) void fetchThreads(projectId);
   }, [projectId, fetchThreads]);
 
   // /session/status returns { [sessionID]: { type: "busy" | "retry" | ... } };
@@ -1115,7 +1124,6 @@ export default function AgentChat({
   // Fixed-project mode (focus mode): the panel follows the active project,
   // no selector, and starts opencode serve by itself.
   const lastFixedRef = useRef<string | null>(null);
-  const fixedScopeId = activeTask?.id ?? fixedProjectId ?? null;
   useEffect(() => {
     if (!fixedScopeId || lastFixedRef.current === fixedScopeId) return;
     lastFixedRef.current = fixedScopeId;
@@ -1123,7 +1131,6 @@ export default function AgentChat({
     harnessAbortRef.current = null;
     closeHarnessEvents();
     activeThreadIdRef.current = null;
-    setScopeId(fixedScopeId);
     setActiveSessionId(null);
     activeSessionIdRef.current = null;
     setActiveThreadId(null);
@@ -1158,17 +1165,6 @@ export default function AgentChat({
     window.addEventListener("infinite-agent-prompt", handler);
     return () => window.removeEventListener("infinite-agent-prompt", handler);
   }, [fixedScopeId]);
-
-  const autoSelectedRef = useRef(false);
-  useEffect(() => {
-    if (!autoStart || autoSelectedRef.current || activeThreadIdRef.current || activeSessionIdRef.current) return;
-    if (!projectId || sessions.length === 0) return;
-    autoSelectedRef.current = true;
-    const latest = [...sessions].sort(
-      (a, b) => (b.time?.updated ?? 0) - (a.time?.updated ?? 0),
-    )[0];
-    selectSession(latest);
-  }, [autoStart, projectId, sessions]);
 
   // SSE: apply part events locally (incremental, CLI-like); debounced full
   // refetch only as fallback when an event can't be applied, plus a full
@@ -1496,7 +1492,10 @@ export default function AgentChat({
   };
 
   const selectSession = (s: OcSession | string, threadId?: string) => {
+    autoSelectedRef.current = true;
     const id = typeof s === "string" ? s : s.id;
+    const sameSession = activeSessionIdRef.current === id;
+    if (!sameSession) setMessages([]);
     const linked = threadId ?? threads.find((t) => t.harnessId === "opencode" && t.providerSessionId === id)?.id ?? null;
     activeThreadIdRef.current = linked;
     setActiveThreadId(linked);
@@ -1532,7 +1531,7 @@ export default function AgentChat({
       rememberModel(nextModel.label, sessionModel?.variant);
     }
     if (projectId) {
-      void fetchMessages(projectId, id);
+      if (sameSession) void fetchMessages(projectId, id);
       void fetchStatus(projectId);
     }
   };
@@ -1829,6 +1828,8 @@ export default function AgentChat({
   };
 
   const openThread = async (thread: AgentThread) => {
+    if (!projectId || (thread.taskId ?? thread.projectId) !== projectId) return;
+    autoSelectedRef.current = true;
     setShowSessionPicker(false);
     harnessAbortRef.current?.abort();
     harnessAbortRef.current = null;
@@ -1868,11 +1869,11 @@ export default function AgentChat({
     try {
       const fresh = await threadsApi.get(thread.id).catch(() => thread);
       const loaded = await threadsApi.messages(thread.id);
-      if (activeThreadIdRef.current !== thread.id) return;
+      if (projectIdRef.current !== projectId || activeThreadIdRef.current !== thread.id) return;
       setMessages(loaded);
       if (fresh.status === "running") subscribeThreadEvents(thread.id);
     } catch (err) {
-      if (activeThreadIdRef.current === thread.id) {
+      if (projectIdRef.current === projectId && activeThreadIdRef.current === thread.id) {
         setError(err instanceof Error ? err.message : "Failed to load session");
       }
     } finally {
@@ -1883,30 +1884,40 @@ export default function AgentChat({
 
   const pendingOpenThread = useProjectStore((s) => s.pendingOpenThread);
   useEffect(() => {
-    if (!pendingOpenThread) return;
-    // The store keys pending threads by owning project; scopeId is either the
-    // project root or a task worktree, so compare against the owning project.
-    const activeProjectNow = useProjectStore.getState().activeProjectId;
-    if (pendingOpenThread.projectId !== activeProjectNow) return;
+    if (!pendingOpenThread || !projectId || pendingOpenThread.projectId !== activeProjectId) return;
     const { threadId } = pendingOpenThread;
-    useProjectStore.getState().clearPendingOpenThread();
-    const existing = threads.find((t) => t.id === threadId);
-    if (existing) {
-      void openThread(existing);
-      return;
-    }
-    void threadsApi
-      .get(threadId)
-      .then((thread) => {
-        if (useProjectStore.getState().activeProjectId === pendingOpenThread.projectId) {
-          void openThread(thread);
-        }
-      })
-      .catch(() => {});
-  }, [pendingOpenThread, projectId, threads]);
+    const existing = threadScopeLoaded === projectId ? threads.find((t) => t.id === threadId) : undefined;
+    let cancelled = false;
+    const resolve = existing ? Promise.resolve(existing) : threadsApi.get(threadId);
+    void resolve.then((thread) => {
+      if (cancelled || projectIdRef.current !== projectId || (thread.taskId ?? thread.projectId) !== projectId) return;
+      const store = useProjectStore.getState();
+      if (store.pendingOpenThread !== pendingOpenThread) return;
+      store.clearPendingOpenThread();
+      void openThread(thread);
+    }).catch((err) => {
+      const store = useProjectStore.getState();
+      if (cancelled || projectIdRef.current !== projectId || store.pendingOpenThread !== pendingOpenThread) return;
+      store.clearPendingOpenThread();
+      reportFetchError(err);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingOpenThread, projectId, activeProjectId, threadScopeLoaded, threads, reportFetchError]);
+
+  useEffect(() => {
+    if (!autoStart || !projectId || threadScopeLoaded !== projectId) return;
+    if (pendingOpenThread?.projectId === activeProjectId || pendingOpenSession?.projectId === projectId) return;
+    if (autoSelectedRef.current || activeThreadIdRef.current || activeSessionIdRef.current) return;
+    const latest = pickSessionToRestore(threads, isProxy ? sessions : []);
+    if (latest?.thread) void openThread(latest.thread);
+    else if (latest?.session) selectSession(latest.session);
+  }, [autoStart, projectId, activeProjectId, threadScopeLoaded, pendingOpenThread, pendingOpenSession, threads, isProxy, sessions]);
 
   const newThread = async () => {
     if (!projectId) return;
+    autoSelectedRef.current = true;
     harnessAbortRef.current?.abort();
     harnessAbortRef.current = null;
     closeHarnessEvents();
@@ -1932,6 +1943,11 @@ export default function AgentChat({
     stickRef.current = true;
   };
   newThreadRef.current = newThread;
+
+  const openSessionPicker = () => {
+    setShowSessionPicker(true);
+    if (projectId && !threadsLoading) void fetchThreads(projectId);
+  };
 
   const deleteThreadRow = async (id: string) => {
     const thread = threads.find((t) => t.id === id);
@@ -2546,7 +2562,7 @@ export default function AgentChat({
       {(threads.length > 0 || running || !isProxy) && (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-neutral-800 px-2 py-1 sm:hidden">
           <button
-            onClick={() => setShowSessionPicker(true)}
+            onClick={openSessionPicker}
             className="flex min-w-0 flex-1 items-center gap-1.5 truncate rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-left text-xs text-neutral-100 cursor-pointer"
           >
             {mobileThreadBusy && (
