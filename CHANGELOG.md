@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.1](https://github.com/reymooy27/infinite/compare/infinite-v2.2.0...infinite-v2.2.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* refresh harness models and restore sessions ([#173](https://github.com/reymooy27/infinite/issues/173)) ([9389fa8](https://github.com/reymooy27/infinite/commit/9389fa8ef95c2a64fa743fb8a105f8c92ac38630))
+
 ## [2.2.0](https://github.com/reymooy27/infinite/compare/infinite-v2.1.1...infinite-v2.2.0) (2027-01-02)
 
 
