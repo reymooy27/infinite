@@ -10,6 +10,8 @@ import {
 
 interface ModelPickerProps {
   models: HarnessModel[];
+  loading?: boolean;
+  error?: string | null;
   selected: HarnessModel | null;
   onSelect: (model: HarnessModel) => void;
   selectedVariant?: string;
@@ -29,6 +31,8 @@ function fmtContext(n?: number): string {
 
 export default function ModelPicker({
   models,
+  loading,
+  error,
   selected,
   onSelect,
   selectedVariant,
@@ -138,11 +142,22 @@ export default function ModelPicker({
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto py-1">
+        {error && (
+          <p role="status" className="px-4 py-2 text-xs text-amber-300">{error}</p>
+        )}
+
+        <div className="min-h-0 flex-1 overflow-y-auto py-1" aria-busy={loading}>
+          {loading && (
+            <p role="status" className="px-4 py-6 text-center text-xs text-neutral-400">
+              Loading {HARNESS_LABELS[harness]} models…
+            </p>
+          )}
           {filtered.length === 0 ? (
-            <div className="px-4 py-6 text-center text-xs text-neutral-500">
-              {models.length === 0 ? "No models available." : "No models match your search."}
-            </div>
+            loading ? null : (
+              <div className="px-4 py-6 text-center text-xs text-neutral-500">
+                {models.length === 0 ? "No models available." : "No models match your search."}
+              </div>
+            )
           ) : (
             filtered.map((m) => {
               const active = selected?.label === m.label;

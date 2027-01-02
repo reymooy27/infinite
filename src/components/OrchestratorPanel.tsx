@@ -1,3 +1,4 @@
+import { resolveStoredCliModel, useHarnessModels } from "@/hooks/useHarnessModels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -28,7 +29,6 @@ import {
   HARNESS_CAPABILITIES,
   HARNESS_IDS,
   HARNESS_LABELS,
-  HARNESS_STATIC_MODELS,
   type HarnessEvent,
   type HarnessId,
   type HarnessQuestion,
@@ -906,16 +906,11 @@ export default function OrchestratorPanel({
     [projectId],
   );
 
-  const models = HARNESS_STATIC_MODELS[harnessId] ?? [];
+  const { models, loading: modelListLoading } = useHarnessModels(projectId, harnessId);
 
   useEffect(() => {
-    const list = HARNESS_STATIC_MODELS[harnessId] ?? [];
     const saved = getPref<string>(`orchestrator:model:${harnessId}`, "");
-    const found = list.find(
-      (m) => m.modelID === saved || m.label === saved,
-    );
-    const fallback = list.find((m) => m.isDefault) ?? list[0];
-    setModelId(found?.modelID ?? fallback?.modelID ?? "default");
+    setModelId(resolveStoredCliModel(harnessId, saved)?.modelID ?? "default");
   }, [harnessId]);
 
   const loadList = useCallback(
@@ -2017,7 +2012,7 @@ export default function OrchestratorPanel({
 
                 <label className="space-y-1">
                   <span className="block text-[10px] uppercase tracking-wider text-neutral-500">
-                    Lead model
+                    {modelListLoading ? "Loading lead models…" : "Lead model"}
                   </span>
                   <select
                     value={modelId}
@@ -2025,6 +2020,9 @@ export default function OrchestratorPanel({
                     disabled={creating || models.length === 0}
                     className="w-full rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-1.5 text-xs text-neutral-100 outline-none focus:border-neutral-700 disabled:opacity-50"
                   >
+                    {!models.some((model) => model.modelID === modelId) && (
+                      <option value={modelId}>{modelId}</option>
+                    )}
                     {models.map((model) => (
                       <option key={model.modelID} value={model.modelID}>
                         {model.name || model.label}

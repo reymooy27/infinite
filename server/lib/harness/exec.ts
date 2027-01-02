@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import path from "node:path";
 import { logger } from "../logger.js";
 import { hostdConfigured, hostdExec, HOSTD_UNREACHABLE } from "../hostd.js";
 import { resolveHarnessBin, type HarnessBin } from "../harness-bin.js";
@@ -92,9 +93,14 @@ export async function execHarness(opts: ExecOptions): Promise<RunHarnessResult> 
   }
 
   await new Promise<void>((resolve) => {
-    const proc = spawn(resolveHarnessBin(opts.bin), opts.args, {
+    const bin = resolveHarnessBin(opts.bin);
+    const env = withTaskEnv(process.env, opts.env);
+    if (path.isAbsolute(bin)) {
+      env.PATH = [path.dirname(bin), env.PATH].filter(Boolean).join(path.delimiter);
+    }
+    const proc = spawn(bin, opts.args, {
       cwd: opts.directory,
-      env: withTaskEnv(process.env, opts.env),
+      env,
       stdio: [opts.interactive ? "pipe" : "ignore", "pipe", "pipe"],
     });
 

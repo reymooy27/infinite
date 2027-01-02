@@ -1,4 +1,4 @@
-import type { HarnessModel } from "@infinite/shared";
+import { HARNESS_PROTOCOLS, type HarnessId, type HarnessModel } from "@infinite/shared";
 
 export type OcModel = HarnessModel;
 
@@ -20,6 +20,15 @@ export interface ProviderCatalog {
   all?: ProviderEntry[];
   connected?: string[];
   default?: Record<string, string>;
+}
+
+export function shouldLoadOpenCodeCatalog(
+  activeIsProxy: boolean,
+  running: boolean,
+  pickerOpen: boolean,
+  pickerHarness: HarnessId,
+): boolean {
+  return (activeIsProxy && running) || (pickerOpen && HARNESS_PROTOCOLS[pickerHarness] === "proxy");
 }
 
 export function buildModelCatalog(catalog: ProviderCatalog): OcModel[] {
