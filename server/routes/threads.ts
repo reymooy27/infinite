@@ -1,4 +1,6 @@
 import { Router, type Request, type Response } from "express";
+import { readOpenCodeHandoff } from "./opencode.js";
+import { resolveScope } from "../lib/scope.js";
 import { logger } from "../lib/logger.js";
 import { runHarnessStream } from "../lib/harness-run.js";
 import { materializeAttachments, cleanupAttachments } from "../lib/attachments.js";
@@ -28,6 +30,10 @@ import {
 } from "../lib/thread-runs.js";
 import {
   addCheckpoint,
+  archivedProviderSessions,
+  findOpenCodeThread,
+  registerOpenCodeThread,
+  switchThreadHarness,
   createThread,
   deleteThread,
   getCheckpoint,
@@ -83,6 +89,56 @@ router.post("/projects/:projectId/threads", async (req: Request, res: Response) 
     const message = err instanceof Error ? err.message : "Failed to create thread";
     logger.error("[Threads] create error", { error: message });
     res.status(500).json({ error: message });
+  }
+});
+
+router.post("/projects/:projectId/threads/switch", async (req: Request, res: Response) => {
+  const scopeId = String(req.params.projectId);
+  const harnessId = asHarness(req.body?.harnessId);
+  const threadId = typeof req.body?.threadId === "string" ? req.body.threadId : null;
+  const sessionId = typeof req.body?.openCodeSessionId === "string" ? req.body.openCodeSessionId : null;
+  if (!harnessId || (!threadId && !sessionId)) {
+    res.status(400).json({ error: "A target harness and an existing thread or OpenCode session are required" });
+    return;
+  }
+  try {
+    let thread = threadId ? await getThread(threadId) : await findOpenCodeThread(scopeId, sessionId!);
+    if (!thread && !threadId && sessionId) {
+      const scope = await resolveScope(scopeId);
+      if (scope) {
+        await listThreads(scopeId);
+        thread = await findOpenCodeThread(scopeId, sessionId);
+        if (!thread && !(await archivedProviderSessions(scope.projectId, "opencode")).has(sessionId)) {
+          const live = await readOpenCodeHandoff(scopeId, sessionId, true);
+          if (live) thread = await registerOpenCodeThread(scopeId, { id: sessionId, title: live.title });
+        }
+      }
+    }
+    if (!thread || (thread.taskId ?? thread.projectId) !== scopeId) {
+      res.status(404).json({ error: "Thread not found in this project or task" });
+      return;
+    }
+    const id = thread.id;
+    const run = createRun(id);
+    if (!run) {
+      res.status(409).json({ error: "Wait for the current turn to finish before switching harnesses" });
+      return;
+    }
+    try {
+      const current = await getThread(id);
+      if (!current || (sessionId && current.providerSessionId !== sessionId && current.harnessId !== harnessId)) {
+        res.status(409).json({ error: "The active session changed. Reopen the thread and try again" });
+        return;
+      }
+      const source = current.harnessId === "opencode" && current.harnessId !== harnessId && current.providerSessionId
+        ? await readOpenCodeHandoff(scopeId, current.providerSessionId, false)
+        : null;
+      res.json(await switchThreadHarness(current, harnessId, source?.messages));
+    } finally {
+      finishRun(id, run);
+    }
+  } catch (err) {
+    res.status(409).json({ error: err instanceof Error ? err.message : "Could not switch harnesses" });
   }
 });
 
@@ -347,6 +403,10 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
     res.status(400).json({ error: `${harness.label} threads stream through the ${harness.id} proxy` });
     return;
   }
+  if (req.body?.harnessId !== undefined && req.body.harnessId !== thread.harnessId) {
+    res.status(409).json({ error: "The thread harness changed. Reopen the thread and try again" });
+    return;
+  }
   const prompt = typeof req.body?.prompt === "string" ? req.body.prompt : "";
   if (!prompt.trim()) {
     res.status(400).json({ error: "prompt is required" });
@@ -398,8 +458,14 @@ router.post("/threads/:id/run", async (req: Request, res: Response) => {
   });
 
   try {
-    await executeThreadTurn(thread, run, { prompt: promptWithFiles, model, mode });
+    const current = await getThread(thread.id);
+    if (!current || current.harnessId !== thread.harnessId) {
+      writeEvent({ type: "error", message: "The thread harness changed. Reopen the thread and try again" });
+      return;
+    }
+    await executeThreadTurn(current, run, { prompt: promptWithFiles, model, mode });
   } finally {
+    finishRun(thread.id, run);
     if (heartbeat) clearInterval(heartbeat);
     removeSubscriber?.();
     cleanupAttachments(attachments.dir);

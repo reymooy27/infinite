@@ -1,5 +1,18 @@
 import { Router, type Request, type Response } from "express";
 import http from "http";
+import path from "node:path";
+import { cleanThreadMessages, continueThreadPrompt, hasThreadContext, stripThreadContext } from "../lib/thread-context.js";
+import { createRun, finishRun } from "../lib/thread-runs.js";
+import {
+  archivedProviderSessions,
+  bindOpenCodeThread,
+  findOpenCodeThread,
+  getThread,
+  mergeOpenCodeMessages,
+  priorThreadMessages,
+  registerOpenCodeThread,
+  type ThreadMessageDto,
+} from "../lib/thread-store.js";
 import { resolveScope } from "../lib/scope.js";
 import {
   OPENCODE_PROXY_HOST,
@@ -93,6 +106,8 @@ router.get("/:projectId/status", async (req, res) => {
 });
 
 interface ProxyContext {
+  scopeId: string;
+  projectId: string;
   port: number;
   password: string | null;
   directory: string;
@@ -110,7 +125,7 @@ async function resolveProxyContext(req: Request, res: Response): Promise<ProxyCo
     res.status(400).json({ error: "Project not found or has no directory" });
     return null;
   }
-  return { port, password: currentOpencodePassword(projectId), directory: scope.directory };
+  return { scopeId: scope.id, projectId: scope.projectId, port, password: currentOpencodePassword(projectId), directory: scope.directory };
 }
 
 interface UpstreamReply {
@@ -238,6 +253,49 @@ async function fetchAllMessages(
   return { messages };
 }
 
+export async function readOpenCodeHandoff(scopeId: string, sessionId: string, lookup: boolean) {
+  const port = currentOpencodePort(scopeId);
+  const scope = await resolveScope(scopeId);
+  if (!port || !scope?.directory) return null;
+  const ctx: ProxyContext = {
+    scopeId,
+    projectId: scope.projectId,
+    port,
+    password: currentOpencodePassword(scopeId),
+    directory: scope.directory,
+  };
+  const active = await requestV2(ctx, "GET", "/api/session/active");
+  if (!active.ok) throw new Error("Could not check OpenCode session status");
+  if (Object.hasOwn(toV1StatusMap(active.json), sessionId)) {
+    throw new Error("Wait for the OpenCode turn to finish before switching harnesses");
+  }
+
+  let title: string | undefined;
+  if (lookup) {
+    const session = await requestV2(ctx, "GET", `/api/session/${encodeSegment(sessionId)}`);
+    if (!session.ok) return null;
+    const data = toV1Session(dataOf(session.json));
+    if (data.id !== sessionId || typeof data.directory !== "string" ||
+        path.resolve(data.directory) !== path.resolve(ctx.directory)) return null;
+    if (typeof data.title === "string") title = data.title;
+  }
+  const history = await fetchAllMessages(ctx, sessionId);
+  if (history.error) throw new Error("Could not load the OpenCode conversation");
+  return { title, messages: translateV2Messages(history.messages) as unknown as ThreadMessageDto[] };
+}
+
+async function openCodeContinuation(ctx: ProxyContext, sessionId: string, threadId: string, prompt: string) {
+  const prior = await priorThreadMessages(threadId);
+  if (!prior.length) return prompt;
+  const history = await fetchAllMessages(ctx, sessionId);
+  if (history.error) throw new Error("Could not load the OpenCode conversation");
+  const seeded = history.messages.some((raw) => {
+    const message = asRecord(raw);
+    return message.type === "user" && typeof message.text === "string" && hasThreadContext(message.text);
+  });
+  return seeded ? prompt : continueThreadPrompt(prior, prompt);
+}
+
 function streamEvents(ctx: ProxyContext, res: Response): void {
   const headers = headersFor(ctx, { accept: "text/event-stream", "cache-control": "no-cache" });
   const upstream = http.request(
@@ -298,6 +356,10 @@ function streamEvents(ctx: ProxyContext, res: Response): void {
           return;
         }
         for (const frame of frames) {
+          const part = asRecord(frame.properties.part);
+          if (part.type === "text" && typeof part.text === "string") {
+            part.text = stripThreadContext(part.text);
+          }
           if (!res.writableEnded) res.write(`data: ${JSON.stringify(frame)}\n\n`);
         }
       };
@@ -502,21 +564,51 @@ router.use("/:projectId/proxy", async (req, res) => {
           });
           const reply = await requestV2(ctx, "GET", `/api/session?${query.toString()}`);
           if (!reply.ok) return sendUpstreamError(res, reply);
-          res.json(asArray(dataOf(reply.json)).map((session) => toV1Session(session)));
+          const archived = await archivedProviderSessions(ctx.projectId, "opencode");
+          res.json(asArray(dataOf(reply.json)).map(toV1Session)
+            .filter((session) => !archived.has(String(session.id))));
           return;
         }
         if (method === "POST") {
           const body = asRecord(req.body);
-          const payload: Record<string, unknown> = { location: { directory: ctx.directory } };
-          if (typeof body.title === "string") payload.title = body.title;
-          if (typeof body.agent === "string") payload.agent = body.agent;
-          if (typeof body.parentID === "string") payload.parentID = body.parentID;
-          const model = normalizeModelRef(body.model);
-          if (model) payload.model = model;
-          const reply = await requestV2(ctx, "POST", "/api/session", payload);
-          if (!reply.ok) return sendUpstreamError(res, reply);
-          res.json(toV1Session(dataOf(reply.json)));
-          return;
+          const threadId = typeof body.threadId === "string" ? body.threadId : null;
+          const run = threadId ? createRun(threadId) : null;
+          if (threadId && !run) {
+            res.status(409).json({ error: "Thread is already running" });
+            return;
+          }
+          try {
+            const thread = threadId ? await getThread(threadId) : null;
+            if (threadId && (!thread || (thread.taskId ?? thread.projectId) !== ctx.scopeId || thread.harnessId !== "opencode")) {
+              res.status(409).json({ error: "Thread is no longer using OpenCode in this project or task" });
+              return;
+            }
+            if (thread?.providerSessionId) {
+              res.json({ id: thread.providerSessionId, title: thread.title });
+              return;
+            }
+            const payload: Record<string, unknown> = { location: { directory: ctx.directory } };
+            if (thread) payload.title = thread.title;
+            else if (typeof body.title === "string") payload.title = body.title;
+            if (typeof body.agent === "string") payload.agent = body.agent;
+            if (typeof body.parentID === "string") payload.parentID = body.parentID;
+            const model = normalizeModelRef(body.model);
+            if (model) payload.model = model;
+            const reply = await requestV2(ctx, "POST", "/api/session", payload);
+            if (!reply.ok) return sendUpstreamError(res, reply);
+            const session = toV1Session(dataOf(reply.json));
+            if (typeof session.id === "string") {
+              if (thread) await bindOpenCodeThread(thread, session.id);
+              else if (!body.parentID) await registerOpenCodeThread(ctx.scopeId, {
+                id: session.id,
+                title: typeof session.title === "string" ? session.title : undefined,
+              });
+            }
+            res.json(session);
+            return;
+          } finally {
+            if (threadId && run) finishRun(threadId, run);
+          }
         }
       }
 
@@ -572,61 +664,55 @@ router.use("/:projectId/proxy", async (req, res) => {
         if (parts.length === 3 && method === "GET" && c === "message") {
           const result = await fetchAllMessages(ctx, sessionID);
           if (result.error) return sendUpstreamError(res, result.error);
-          res.json(translateV2Messages(result.messages));
+          const thread = await findOpenCodeThread(ctx.scopeId, sessionID);
+          const messages = translateV2Messages(result.messages);
+          res.json(thread
+            ? await mergeOpenCodeMessages(thread.id, messages as unknown as ThreadMessageDto[])
+            : messages);
           return;
         }
 
-        if (parts.length === 3 && method === "POST" && c === "message") {
-          const built = buildV2PromptRequest(req.body);
-          if (built.model) {
-            const reply = await requestV2(
-              ctx,
-              "POST",
-              `/api/session/${encodeSegment(sessionID)}/model`,
-              { model: built.model },
-            );
-            if (!reply.ok) return sendUpstreamError(res, reply);
+        if (parts.length === 3 && method === "POST" && (c === "message" || c === "command")) {
+          const thread = await findOpenCodeThread(ctx.scopeId, sessionID);
+          if (!thread && (await archivedProviderSessions(ctx.projectId, "opencode")).has(sessionID)) {
+            res.status(409).json({ error: "Thread has switched harnesses" });
+            return;
           }
-          if (built.agent) {
-            const reply = await requestV2(
-              ctx,
-              "POST",
-              `/api/session/${encodeSegment(sessionID)}/agent`,
-              { agent: built.agent },
-            );
-            if (!reply.ok) return sendUpstreamError(res, reply);
+          const run = thread ? createRun(thread.id) : null;
+          if (thread && !run) {
+            res.status(409).json({ error: "Thread is already running" });
+            return;
           }
-          const reply = await requestV2(
-            ctx,
-            "POST",
-            `/api/session/${encodeSegment(sessionID)}/prompt`,
-            built.prompt,
-          );
-          if (!reply.ok) return sendUpstreamError(res, reply);
-          res.json(promptResponseToV1Entry(reply.json));
-          return;
-        }
-
-        if (parts.length === 3 && method === "POST" && c === "command") {
-          const built = buildV2CommandRequest(req.body);
-          if (built.model) {
-            const reply = await requestV2(
-              ctx,
-              "POST",
-              `/api/session/${encodeSegment(sessionID)}/model`,
-              { model: built.model },
-            );
+          try {
+            if (thread && (await getThread(thread.id))?.providerSessionId !== sessionID) {
+              res.status(409).json({ error: "Thread has switched harnesses" });
+              return;
+            }
+            const sessionPath = `/api/session/${encodeSegment(sessionID)}`;
+            const built = c === "message" ? buildV2PromptRequest(req.body) : buildV2CommandRequest(req.body);
+            if (built.model) {
+              const reply = await requestV2(ctx, "POST", `${sessionPath}/model`, { model: built.model });
+              if (!reply.ok) return sendUpstreamError(res, reply);
+            }
+            if ("command" in built) {
+              const reply = await requestV2(ctx, "POST", `${sessionPath}/command`, built.command);
+              if (!reply.ok) return sendUpstreamError(res, reply);
+              res.json({});
+              return;
+            }
+            if (built.agent) {
+              const reply = await requestV2(ctx, "POST", `${sessionPath}/agent`, { agent: built.agent });
+              if (!reply.ok) return sendUpstreamError(res, reply);
+            }
+            if (thread) built.prompt.text = await openCodeContinuation(ctx, sessionID, thread.id, built.prompt.text);
+            const reply = await requestV2(ctx, "POST", `${sessionPath}/prompt`, built.prompt);
             if (!reply.ok) return sendUpstreamError(res, reply);
+            const entry = promptResponseToV1Entry(reply.json) as unknown as ThreadMessageDto;
+            res.json(cleanThreadMessages([entry])[0]);
+            return;
+          } finally {
+            if (thread && run) finishRun(thread.id, run);
           }
-          const reply = await requestV2(
-            ctx,
-            "POST",
-            `/api/session/${encodeSegment(sessionID)}/command`,
-            built.command,
-          );
-          if (!reply.ok) return sendUpstreamError(res, reply);
-          res.json({});
-          return;
         }
 
         if (parts.length === 3 && method === "POST" && c === "summarize") {

@@ -7,6 +7,7 @@ import { scopeEnv } from "./task-env.js";
 import { logger } from "./logger.js";
 import type { HarnessEvent } from "../routes/claude.js";
 import type { HarnessMcpServer } from "./harness/adapter.js";
+import { continueThreadPrompt } from "./thread-context.js";
 import { getHarness } from "./harness-registry.js";
 import {
   addPendingPermission,
@@ -20,6 +21,8 @@ import {
 import {
   addCheckpoint,
   appendThreadEvent,
+  loadThreadMessages,
+  preserveImportedThreadHistory,
   partsFromHarness,
   setProviderSession,
   updateThread,
@@ -141,6 +144,10 @@ export async function executeThreadTurn(
     }
 
     const prompt = input.prompt.trim();
+    const runPrompt = thread.providerSessionId
+      ? prompt
+      : continueThreadPrompt(await loadThreadMessages(thread), prompt);
+    await preserveImportedThreadHistory(thread);
     const checkpointLabel = prompt.slice(0, 60);
     const checkpoint = await createCheckpoint(directory, checkpointLabel).catch(() => null);
     if (checkpoint) await addCheckpoint(thread.id, checkpoint, checkpointLabel).catch(() => {});
@@ -202,7 +209,7 @@ export async function executeThreadTurn(
       harness: harness.id,
       directory,
       env: await scopeEnv(thread.taskId ?? undefined),
-      prompt,
+      prompt: runPrompt,
       model: input.model,
       resume: thread.providerSessionId ?? undefined,
       mode: input.mode,

@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
+import { cleanThreadMessages } from "./thread-context.js";
 import { prisma } from "./prisma.js";
 import { listSessions, loadTranscript } from "./opencodeDb.js";
 import { listDiskHarnessSessions, loadDiskTranscript } from "./harness-sessions.js";
@@ -108,10 +110,12 @@ async function importOpencodeThreads(scopeId: string, projectId: string, taskId:
       title: true,
       createdAt: true,
       updatedAt: true,
+      priorMessages: true,
     },
   });
   const known = new Map(existing.map((row) => [row.providerSessionId, row]));
-  const missing = sessions.filter((session) => !known.has(session.id));
+  const archived = await archivedProviderSessions(projectId, "opencode");
+  const missing = sessions.filter((session) => !known.has(session.id) && !archived.has(session.id));
   if (missing.length > 0) {
     try {
       await prisma.agentThread.createMany({
@@ -133,9 +137,11 @@ async function importOpencodeThreads(scopeId: string, projectId: string, taskId:
   for (const session of sessions) {
     const row = known.get(session.id);
     if (!row) continue;
-    const title = session.title ?? row.title;
-    const createdAt = session.created ? new Date(session.created) : row.createdAt;
-    const updatedAt = session.updated ? new Date(session.updated) : row.updatedAt;
+    const title = row.priorMessages === null ? session.title ?? row.title : row.title;
+    const createdAt = row.priorMessages === null && session.created ? new Date(session.created) : row.createdAt;
+    const updatedAt = session.updated
+      ? new Date(Math.max(row.updatedAt.getTime(), session.updated))
+      : row.updatedAt;
     if (
       title === row.title &&
       createdAt.getTime() === row.createdAt.getTime() &&
@@ -164,7 +170,8 @@ async function importDiskHarnessThreads(
     select: { id: true, providerSessionId: true, createdAt: true, updatedAt: true },
   });
   const known = new Map(existing.map((row) => [row.providerSessionId, row]));
-  const missing = sessions.filter((s) => !known.has(s.providerSessionId));
+  const archived = await archivedProviderSessions(projectId, harnessId);
+  const missing = sessions.filter((s) => !known.has(s.providerSessionId) && !archived.has(s.providerSessionId));
   const idBySession = new Map<string, string>();
   if (missing.length > 0) {
     try {
@@ -259,6 +266,111 @@ export async function getThread(threadId: string): Promise<ThreadDto | null> {
     where: { id: threadId, userId: "local-user" },
   });
   return row ? toThreadDto(row) : null;
+}
+
+export async function archivedProviderSessions(projectId: string, harnessId: HarnessId): Promise<Set<string>> {
+  const rows = await prisma.archivedThreadSession.findMany({
+    where: { projectId, harnessId },
+    select: { providerSessionId: true },
+  });
+  return new Set(rows.map((row) => row.providerSessionId));
+}
+
+export async function findOpenCodeThread(scopeId: string, providerSessionId: string): Promise<ThreadDto | null> {
+  const scope = await resolveScope(scopeId);
+  if (!scope) return null;
+  const row = await prisma.agentThread.findFirst({
+    where: {
+      projectId: scope.projectId,
+      taskId: scope.kind === "task" ? scope.id : null,
+      userId: "local-user",
+      harnessId: "opencode",
+      providerSessionId,
+    },
+  });
+  return row ? toThreadDto(row) : null;
+}
+
+export async function registerOpenCodeThread(
+  scopeId: string,
+  session: { id: string; title?: string },
+): Promise<ThreadDto> {
+  const scope = await resolveScope(scopeId);
+  if (!scope) throw new Error("Project or task not found");
+  const row = await prisma.agentThread.upsert({
+    where: {
+      projectId_harnessId_providerSessionId: {
+        projectId: scope.projectId,
+        harnessId: "opencode",
+        providerSessionId: session.id,
+      },
+    },
+    create: {
+      projectId: scope.projectId,
+      taskId: scope.kind === "task" ? scope.id : null,
+      harnessId: "opencode",
+      providerSessionId: session.id,
+      title: session.title || "Untitled",
+    },
+    update: {},
+  });
+  return toThreadDto(row);
+}
+
+export async function switchThreadHarness(
+  thread: ThreadDto,
+  harnessId: HarnessId,
+  openCodeMessages?: ThreadMessageDto[],
+): Promise<ThreadDto> {
+  if (thread.harnessId === harnessId) return thread;
+  const history = openCodeMessages === undefined
+    ? await loadThreadMessages(thread)
+    : await mergeOpenCodeMessages(thread.id, openCodeMessages);
+  return prisma.$transaction(async (tx) => {
+    if (thread.providerSessionId) {
+      await tx.archivedThreadSession.create({
+        data: {
+          projectId: thread.projectId,
+          harnessId: thread.harnessId,
+          providerSessionId: thread.providerSessionId,
+        },
+      });
+    }
+    const row = await tx.agentThread.update({
+      where: { id: thread.id, harnessId: thread.harnessId, providerSessionId: thread.providerSessionId },
+      data: {
+        harnessId,
+        providerSessionId: null,
+        modelLabel: null,
+        status: "idle",
+        priorMessages: history as unknown as Prisma.InputJsonValue,
+      },
+    });
+    await tx.threadEvent.deleteMany({ where: { threadId: thread.id } });
+    return toThreadDto(row);
+  });
+}
+
+export async function bindOpenCodeThread(thread: ThreadDto, providerSessionId: string): Promise<void> {
+  await prisma.agentThread.update({
+    where: { id: thread.id, harnessId: "opencode", providerSessionId: null },
+    data: { providerSessionId },
+  });
+}
+
+export async function priorThreadMessages(threadId: string): Promise<ThreadMessageDto[]> {
+  const row = await prisma.agentThread.findUnique({
+    where: { id: threadId },
+    select: { priorMessages: true },
+  });
+  return Array.isArray(row?.priorMessages) ? row.priorMessages as unknown as ThreadMessageDto[] : [];
+}
+
+export async function mergeOpenCodeMessages(
+  threadId: string,
+  messages: ThreadMessageDto[],
+): Promise<ThreadMessageDto[]> {
+  return [...await priorThreadMessages(threadId), ...cleanThreadMessages(messages)];
 }
 
 export async function createThread(input: {
@@ -444,24 +556,40 @@ export async function appendThreadEvent(
   });
 }
 
+export async function preserveImportedThreadHistory(thread: ThreadDto): Promise<void> {
+  if (!thread.providerSessionId || (thread.harnessId !== "claude" && thread.harnessId !== "codex")) return;
+  const row = await prisma.agentThread.findUnique({
+    where: { id: thread.id },
+    select: { priorMessages: true, _count: { select: { events: true } } },
+  });
+  if (!row || row.priorMessages !== null || row._count.events) return;
+  const history = await loadThreadMessages(thread);
+  await prisma.agentThread.update({
+    where: { id: thread.id },
+    data: { priorMessages: history as unknown as Prisma.InputJsonValue },
+  });
+}
+
 export async function loadThreadMessages(thread: ThreadDto): Promise<ThreadMessageDto[]> {
   if (getHarness(thread.harnessId)?.protocol === "proxy" && thread.providerSessionId) {
-    return loadTranscript(thread.providerSessionId) as ThreadMessageDto[];
+    return mergeOpenCodeMessages(thread.id, loadTranscript(thread.providerSessionId) as ThreadMessageDto[]);
   }
+  const prior = await priorThreadMessages(thread.id);
   const rows = await prisma.threadEvent.findMany({
     where: { threadId: thread.id },
     orderBy: { seq: "asc" },
   });
   if (rows.length > 0) {
-    return rows.map((row) => ({
+    return [...prior, ...rows.map((row) => ({
       info: {
         id: row.id,
         role: row.role,
         time: { created: row.createdAt.getTime() },
       },
       parts: Array.isArray(row.parts) ? (row.parts as unknown[]) : [],
-    }));
+    }))];
   }
+  if (prior.length) return prior;
   // Imported claude/codex sessions have no local events; replay the CLI's own
   // on-disk transcript so the sidebar shows the conversation without re-running.
   if (
