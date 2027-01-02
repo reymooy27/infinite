@@ -147,14 +147,17 @@ export default function ModelPicker({
         )}
 
         <div className="min-h-0 flex-1 overflow-y-auto py-1" aria-busy={loading}>
-          {loading && models.length === 0 ? (
+          {loading && (
             <p role="status" className="px-4 py-6 text-center text-xs text-neutral-400">
-              Loading OpenCode models…
+              Loading {HARNESS_LABELS[harness]} models…
             </p>
-          ) : filtered.length === 0 ? (
-            <div className="px-4 py-6 text-center text-xs text-neutral-500">
-              {models.length === 0 ? "No models available." : "No models match your search."}
-            </div>
+          )}
+          {filtered.length === 0 ? (
+            loading ? null : (
+              <div className="px-4 py-6 text-center text-xs text-neutral-500">
+                {models.length === 0 ? "No models available." : "No models match your search."}
+              </div>
+            )
           ) : (
             filtered.map((m) => {
               const active = selected?.label === m.label;

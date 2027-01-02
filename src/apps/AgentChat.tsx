@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { api, API_BASE } from "@/lib/api";
 import { threadsApi } from "@/lib/threads";
+import { resolveStoredCliModel, useHarnessModels } from "@/hooks/useHarnessModels";
 import { clip, notify } from "@/lib/notify";
 import {
   HARNESS_CAPABILITIES,
@@ -404,6 +405,7 @@ export default function AgentChat({
       ? selectedVariant
       : undefined;
   const [showPicker, setShowPicker] = useState(false);
+  const [catalogRefresh, setCatalogRefresh] = useState(0);
   const [showSessionPicker, setShowSessionPicker] = useState(false);
   const [sessionQuery, setSessionQuery] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -460,7 +462,10 @@ export default function AgentChat({
   const harnessSeqRef = useRef(0);
   const harnessQuestionRef = useRef<OcQuestion | null>(null);
   const harnessPermissionRef = useRef<OcPermission | null>(null);
-  const catalogModels = isProxy ? models : HARNESS_STATIC_MODELS[harness];
+  const catalogHarness = showPicker ? draftHarness : harness;
+  const cliCatalog = useHarnessModels(projectId, catalogHarness, catalogRefresh);
+  const catalogModels = isProxy ? models
+    : catalogHarness === harness ? cliCatalog.models : HARNESS_STATIC_MODELS[harness];
 
   const controllersRef = useRef<Set<AbortController>>(new Set());
   const falseStreakRef = useRef(0);
@@ -926,7 +931,10 @@ export default function AgentChat({
     void fetchHistorySessions(projectId);
   }, [projectId, running, fetchHistorySessions, isProxy]);
 
-  const openModelPicker = () => setShowPicker(true);
+  const openModelPicker = () => {
+    setCatalogRefresh((value) => value + 1);
+    setShowPicker(true);
+  };
   const pickerNeedsCatalog = showPicker && HARNESS_PROTOCOLS[draftHarness] === "proxy";
   const needsCatalog = shouldLoadOpenCodeCatalog(isProxy, running, showPicker, draftHarness);
 
@@ -1023,7 +1031,7 @@ export default function AgentChat({
     const draft = draftModelRef.current;
     setSelectedModel(
       (draft && draft.harnessId === harness ? draft : null) ||
-        (saved && list.find((m) => m.label === saved.label)) ||
+        resolveStoredCliModel(harness, saved?.label, list) ||
         list.find((m) => m.isDefault) ||
         list[0] ||
         null,
@@ -1075,6 +1083,14 @@ export default function AgentChat({
     );
     if (known && known !== selectedModel) setSelectedModel(known);
   }, [isProxy, models, selectedModel]);
+
+  useEffect(() => {
+    if (isProxy || catalogHarness !== harness) return;
+    setSelectedModel((current) => {
+      if (current?.harnessId !== harness) return current;
+      return cliCatalog.models.find((model) => model.modelID === current.modelID) ?? current;
+    });
+  }, [catalogHarness, cliCatalog.models, harness, isProxy]);
 
   // Load history whenever the active session changes.
   useEffect(() => {
@@ -1853,16 +1869,9 @@ export default function AgentChat({
     }
     activeSessionIdRef.current = null;
     setActiveSessionId(null);
-    const staticList = HARNESS_STATIC_MODELS[thread.harnessId];
-    const found = thread.modelLabel
-      ? staticList.find(
-          (m) =>
-            m.label === thread.modelLabel ||
-            m.modelID === thread.modelLabel ||
-            m.name === thread.modelLabel,
-        )
-      : undefined;
-    setSelectedModel(found ?? staticList.find((m) => m.isDefault) ?? staticList[0] ?? null);
+    const list = thread.harnessId === catalogHarness ? cliCatalog.models : HARNESS_STATIC_MODELS[thread.harnessId];
+    const found = resolveStoredCliModel(thread.harnessId, thread.modelLabel, list);
+    setSelectedModel(found ?? list.find((m) => m.isDefault) ?? list[0] ?? null);
     setSelectedVariant(undefined);
     setMessages([]);
     setLoadingHistory(true);
@@ -3163,9 +3172,9 @@ export default function AgentChat({
 
       {showPicker && (
         <ModelPicker
-          models={HARNESS_PROTOCOLS[draftHarness] === "proxy" ? models : HARNESS_STATIC_MODELS[draftHarness]}
-          loading={pickerNeedsCatalog && modelsLoading}
-          error={pickerNeedsCatalog ? catalogError : null}
+          models={pickerNeedsCatalog ? models : cliCatalog.models}
+          loading={pickerNeedsCatalog ? modelsLoading : cliCatalog.loading}
+          error={pickerNeedsCatalog ? catalogError : cliCatalog.error}
           selected={draftPending ? draftModel : selectedModel}
           selectedVariant={draftPending ? undefined : activeVariant}
           harness={draftHarness}

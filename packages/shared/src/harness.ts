@@ -112,9 +112,8 @@ function staticModel(
   };
 }
 
-// The claude/codex CLIs expose no model catalog, so their pickers list a small
-// static set. modelID "default" means "pass no model flag" — the CLI's own
-// default. opencode's list comes from its live /provider catalog instead.
+// Fallback choices for when live discovery is unavailable. The model ID
+// "default" leaves model selection to the CLI.
 export const HARNESS_STATIC_MODELS: Record<HarnessId, HarnessModel[]> = {
   opencode: [],
   claude: [
@@ -195,7 +194,7 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     questions: true,
     compact: true,
     attachments: true,
-    liveModels: false,
+    liveModels: true,
     interrupt: true,
     mcp: true,
   },
@@ -207,7 +206,7 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     questions: false,
     compact: false,
     attachments: true,
-    liveModels: false,
+    liveModels: true,
     interrupt: true,
     mcp: true,
   },
@@ -219,7 +218,7 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     questions: false,
     compact: false,
     attachments: true,
-    liveModels: false,
+    liveModels: true,
     interrupt: true,
     mcp: false,
   },
@@ -231,7 +230,7 @@ export const HARNESS_CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     questions: false,
     compact: false,
     attachments: true,
-    liveModels: false,
+    liveModels: true,
     interrupt: true,
     mcp: false,
   },
