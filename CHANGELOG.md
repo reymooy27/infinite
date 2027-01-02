@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.2.0](https://github.com/reymooy27/infinite/compare/infinite-v2.1.1...infinite-v2.2.0) (2027-01-02)
+
+
+### Features
+
+* **notifications:** show in-app snackbar for alerts ([#170](https://github.com/reymooy27/infinite/issues/170)) ([7dc1c83](https://github.com/reymooy27/infinite/commit/7dc1c83c6facb3360583113fa9d09cba2b103c13))
+
+
+### Bug Fixes
+
+* preserve threads across harness switches ([#171](https://github.com/reymooy27/infinite/issues/171)) ([6582e21](https://github.com/reymooy27/infinite/commit/6582e21fa68d8e29fcb2db0e8e55fb2ca72cf4b5))
+
 ## [2.1.1](https://github.com/reymooy27/infinite/compare/infinite-v2.1.0...infinite-v2.1.1) (2027-01-01)
 
 
